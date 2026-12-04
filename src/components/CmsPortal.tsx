@@ -1,22 +1,29 @@
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  AlertCircle,
   ArrowLeft,
+  Check,
   CheckCircle2,
   ChevronDown,
   CircleDot,
+  Copy,
   Download,
+  ExternalLink,
   Eye,
   FileText,
+  GitBranch,
   Globe,
   HelpCircle,
   Image as ImageIcon,
   Layers,
   LayoutGrid,
   List,
+  Loader2,
   MessageSquare,
   PanelLeft,
   Plus,
+  Rocket,
   RotateCcw,
   Search,
   Settings,
@@ -40,6 +47,15 @@ import {
   upsertBrandInContent,
   upsertProductInContent,
 } from '../data/cmsData';
+import {
+  GitHubSyncSettings,
+  clearGitHubTokenInStorage,
+  generateSiteDataFileContent,
+  loadGitHubSettings,
+  publishSiteDataToGitHub,
+  saveGitHubSettings,
+  validateGitHubSettings,
+} from '../data/githubSync';
 import { ShopCategoryId, ShopProduct } from '../data/shopData';
 import {
   CmsImageField,
@@ -47,6 +63,7 @@ import {
   CmsTextField,
   CmsToggleField,
 } from './CmsFieldControls';
+import { CmsGitHubSyncPanel, PublishStatusState } from './CmsGitHubSyncPanel';
 
 type SidebarSection =
   | 'overview'
@@ -55,7 +72,8 @@ type SidebarSection =
   | 'about'
   | 'shop'
   | 'global'
-  | 'media';
+  | 'media'
+  | 'github';
 
 type ViewMode = 'cards' | 'list';
 type FieldKindFilter = 'all' | 'text' | 'media';
@@ -75,7 +93,7 @@ interface CmsCardDescriptor {
   statusKind: 'done' | 'active';
   previewLine: string;
   hasImage: boolean;
-  pageScope: Exclude<SidebarSection, 'overview' | 'media'>;
+  pageScope: Exclude<SidebarSection, 'overview' | 'media' | 'github'>;
 }
 
 interface CmsPortalProps {
@@ -102,7 +120,15 @@ const LANDING_SUBTABS = [
 ] as const;
 
 export function CmsPortal({ onBackToSite }: CmsPortalProps) {
-  const { content, updateContent, resetContent, replaceAllContent, storageError } = useCms();
+  const {
+    content,
+    hasUnsavedChanges,
+    updateContent,
+    resetContent,
+    replaceAllContent,
+    markAsPublished,
+    storageError,
+  } = useCms();
 
   const [sidebarArea, setSidebarArea] = useState<SidebarSection>('overview');
   const [landingSubtab, setLandingSubtab] = useState<string>('All Sections');
@@ -113,6 +139,12 @@ export function CmsPortal({ onBackToSite }: CmsPortalProps) {
   const [confirmReset, setConfirmReset] = useState(false);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  const [githubSettings, setGithubSettings] = useState<GitHubSyncSettings>(() =>
+    loadGitHubSettings()
+  );
+  const [publishStatus, setPublishStatus] = useState<PublishStatusState>({ kind: 'idle' });
+  const [copiedCode, setCopiedCode] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -631,6 +663,99 @@ export function CmsPortal({ onBackToSite }: CmsPortalProps) {
     };
     reader.readAsText(file);
     e.target.value = '';
+  };
+
+  const handleChangeGitHubSettings = (next: GitHubSyncSettings) => {
+    setGithubSettings(next);
+    saveGitHubSettings(next);
+  };
+
+  const handleClearGitHubToken = () => {
+    clearGitHubTokenInStorage();
+    setGithubSettings((prev) => ({ ...prev, token: '' }));
+  };
+
+  const handleCopyUpdatedCode = async () => {
+    const code = generateSiteDataFileContent(content);
+    let copied = false;
+
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(code);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+
+    if (!copied && typeof document !== 'undefined') {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = code;
+        textarea.setAttribute('readonly', 'true');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(textarea);
+      } catch {
+        copied = false;
+      }
+    }
+
+    if (copied) {
+      setCopiedCode(true);
+      setImportStatus('Copied src/data/siteData.ts to clipboard.');
+      setTimeout(() => {
+        setCopiedCode(false);
+        setImportStatus(null);
+      }, 2800);
+    } else {
+      setPublishStatus({
+        kind: 'error',
+        message:
+          'Clipboard access was blocked by the browser. Open GitHub Sync & Publish to inspect and copy the generated code manually.',
+      });
+      setSidebarArea('github');
+    }
+  };
+
+  const handlePublishToLiveSite = async () => {
+    const validation = validateGitHubSettings(githubSettings);
+    if (!validation.isValid) {
+      setPublishStatus({
+        kind: 'error',
+        message:
+          validation.error ||
+          'Please configure your GitHub Personal Access Token, repository, branch, and file path before publishing.',
+      });
+      setSidebarArea('github');
+      return;
+    }
+
+    setPublishStatus({
+      kind: 'loading',
+      message: `Fetching latest SHA and committing ${validation.settings.filePath} to ${validation.settings.repo} (${validation.settings.branch})...`,
+    });
+
+    try {
+      const result = await publishSiteDataToGitHub(validation.settings, content);
+      markAsPublished();
+      setPublishStatus({
+        kind: 'success',
+        message: `Live site updated! ${result.action === 'created' ? 'Created' : 'Updated'} ${validation.settings.filePath} on ${validation.settings.repo}@${validation.settings.branch}. Vercel will deploy automatically across all devices.`,
+        result,
+      });
+    } catch (error) {
+      setPublishStatus({
+        kind: 'error',
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Unable to publish to GitHub. Check your token permissions and repository settings.',
+      });
+    }
   };
 
   const renderDrawerContent = () => {
@@ -2429,6 +2554,28 @@ export function CmsPortal({ onBackToSite }: CmsPortalProps) {
 
             <button
               type="button"
+              data-testid="sidebar-github-sync"
+              onClick={() => {
+                setSidebarArea('github');
+                setMobileSidebarOpen(false);
+              }}
+              className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[13.5px] transition-all cursor-pointer ${
+                sidebarArea === 'github'
+                  ? 'bg-white text-[#111111] font-medium shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                  : 'text-[#4B5563] hover:bg-black/[0.04] hover:text-[#111111]'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <GitBranch className="w-4 h-4 shrink-0" />
+                <span>GitHub Sync</span>
+              </span>
+              {hasUnsavedChanges && (
+                <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" aria-label="Unpublished changes" />
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={handleExportJson}
               className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13.5px] text-[#4B5563] hover:bg-black/[0.04] hover:text-[#111111] transition-all cursor-pointer"
             >
@@ -2557,7 +2704,7 @@ export function CmsPortal({ onBackToSite }: CmsPortalProps) {
           <div className="flex flex-wrap items-center gap-2">
             {confirmReset ? (
               <div className="flex items-center gap-1.5 bg-red-50 px-2.5 py-1 rounded-lg border border-red-200 whitespace-nowrap shrink-0">
-                <span className="text-[12px] text-red-700">Reset all?</span>
+                <span className="text-[12px] text-red-700">Revert edits?</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -2584,7 +2731,7 @@ export function CmsPortal({ onBackToSite }: CmsPortalProps) {
                 className="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg border border-black/[0.08] bg-white hover:bg-[#FAFAFB] text-[12px] sm:text-[12.5px] font-medium text-[#4B5563] whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                <span>Reset Defaults</span>
+                <span>Revert Changes</span>
               </button>
             )}
 
@@ -2600,10 +2747,49 @@ export function CmsPortal({ onBackToSite }: CmsPortalProps) {
             <button
               type="button"
               onClick={handleAddNewProduct}
-              className="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A] text-[12px] sm:text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg border border-black/[0.1] bg-white hover:bg-[#FAFAFB] text-[#0A0A0A] text-[12px] sm:text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5 shrink-0" />
               <span>Add Product</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="copy-updated-code-btn"
+              onClick={handleCopyUpdatedCode}
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg border border-black/[0.12] bg-white hover:bg-[#FAFAFB] text-[#111111] text-[12px] sm:text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {copiedCode ? (
+                <>
+                  <Check className="w-3.5 h-3.5 shrink-0 text-[#16A34A]" />
+                  <span>Copied Code!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5 shrink-0" />
+                  <span>Copy Updated Code</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              data-testid="publish-live-site-btn"
+              disabled={publishStatus.kind === 'loading'}
+              onClick={handlePublishToLiveSite}
+              className="inline-flex items-center gap-1.5 h-8 px-3 sm:px-3.5 rounded-lg bg-[#FFFE54] hover:bg-[#FFFF7A] disabled:opacity-60 disabled:cursor-not-allowed text-[#0A0A0A] text-[12px] sm:text-[12.5px] font-semibold border border-black/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {publishStatus.kind === 'loading' ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
+                  <span>Publishing...</span>
+                </>
+              ) : (
+                <>
+                  <Rocket className="w-3.5 h-3.5 shrink-0" />
+                  <span>Publish to Live Site</span>
+                </>
+              )}
             </button>
 
             <button
@@ -2617,6 +2803,68 @@ export function CmsPortal({ onBackToSite }: CmsPortalProps) {
           </div>
         </header>
 
+        {/* Global Publish Status Banner */}
+        {publishStatus.kind !== 'idle' && sidebarArea !== 'github' && (
+          <div className="px-4 sm:px-7 pt-1 pb-2">
+            <div
+              role="status"
+              aria-live="polite"
+              data-testid="topbar-publish-status"
+              className={`rounded-xl px-4 py-2.5 border text-[12.5px] flex flex-wrap items-center justify-between gap-2 ${
+                publishStatus.kind === 'loading'
+                  ? 'bg-blue-50 border-blue-200 text-blue-900'
+                  : publishStatus.kind === 'success'
+                  ? 'bg-green-50 border-green-200 text-green-900'
+                  : 'bg-red-50 border-red-200 text-red-900'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                {publishStatus.kind === 'loading' ? (
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0 text-blue-700" />
+                ) : publishStatus.kind === 'success' ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-green-700" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 shrink-0 text-red-700" />
+                )}
+                <span className="font-medium">{publishStatus.message}</span>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {publishStatus.kind === 'success' && publishStatus.result && (
+                  <a
+                    href={publishStatus.result.commitUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[12px] underline font-medium"
+                  >
+                    <span>View Commit</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+                {publishStatus.kind === 'error' && (
+                  <button
+                    type="button"
+                    onClick={() => setSidebarArea('github')}
+                    className="px-2.5 py-1 rounded-md bg-white border border-red-200 text-[11.5px] font-medium text-red-800 hover:bg-red-100/50 cursor-pointer"
+                  >
+                    GitHub Settings
+                  </button>
+                )}
+                {publishStatus.kind !== 'loading' && (
+                  <button
+                    type="button"
+                    aria-label="Dismiss publish status"
+                    onClick={() => setPublishStatus({ kind: 'idle' })}
+                    className="p-1 rounded hover:bg-black/5 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Horizontal Sub-Tabs Bar matching Overview | Tasks | Projects | Workload | Team */}
         <div className="px-5 sm:px-7 border-b border-black/[0.07] flex items-center gap-6 overflow-x-auto">
           {(
@@ -2628,6 +2876,7 @@ export function CmsPortal({ onBackToSite }: CmsPortalProps) {
               { id: 'shop', label: 'Shop Products', icon: Tag },
               { id: 'global', label: 'Logo & Footer', icon: FileText },
               { id: 'media', label: 'All Images', icon: Sparkles },
+              { id: 'github', label: 'GitHub Sync', icon: GitBranch },
             ] as const
           ).map((tab) => {
             const Icon = tab.icon;
@@ -2654,83 +2903,114 @@ export function CmsPortal({ onBackToSite }: CmsPortalProps) {
         </div>
 
         {/* Filter Chips & View Mode Bar */}
-        <div className="px-5 sm:px-7 py-3.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {sidebarArea === 'landing' && (
-              <div className="relative">
-                <select
-                  aria-label="Filter landing section"
-                  value={landingSubtab}
-                  onChange={(e) => setLandingSubtab(e.target.value)}
-                  className="appearance-none h-8 pl-3 pr-7 rounded-lg border border-black/[0.09] bg-white text-[12.5px] font-medium text-[#374151] cursor-pointer focus:outline-none"
-                >
-                  {LANDING_SUBTABS.map((sub) => (
-                    <option key={sub} value={sub}>
-                      {sub}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="w-3.5 h-3.5 text-[#6B7280] absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-              </div>
-            )}
+        {sidebarArea !== 'github' && (
+          <div className="px-5 sm:px-7 py-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {sidebarArea === 'landing' && (
+                <div className="relative">
+                  <select
+                    aria-label="Filter landing section"
+                    value={landingSubtab}
+                    onChange={(e) => setLandingSubtab(e.target.value)}
+                    className="appearance-none h-8 pl-3 pr-7 rounded-lg border border-black/[0.09] bg-white text-[12.5px] font-medium text-[#374151] cursor-pointer focus:outline-none"
+                  >
+                    {LANDING_SUBTABS.map((sub) => (
+                      <option key={sub} value={sub}>
+                        {sub}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="w-3.5 h-3.5 text-[#6B7280] absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+              )}
 
-            <button
-              type="button"
-              onClick={() =>
-                setFieldFilter((prev) =>
-                  prev === 'all' ? 'media' : prev === 'media' ? 'text' : 'all'
-                )
-              }
-              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-black/[0.09] bg-white hover:bg-[#FAFAFB] text-[12.5px] text-[#374151] cursor-pointer"
-            >
-              <span>
-                Filter:{' '}
-                {fieldFilter === 'all'
-                  ? 'All Fields'
-                  : fieldFilter === 'media'
-                  ? 'With Images'
-                  : 'Copy & Pricing'}
-              </span>
-              <ChevronDown className="w-3.5 h-3.5 text-[#6B7280]" />
-            </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setFieldFilter((prev) =>
+                    prev === 'all' ? 'media' : prev === 'media' ? 'text' : 'all'
+                  )
+                }
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-black/[0.09] bg-white hover:bg-[#FAFAFB] text-[12.5px] text-[#374151] cursor-pointer"
+              >
+                <span>
+                  Filter:{' '}
+                  {fieldFilter === 'all'
+                    ? 'All Fields'
+                    : fieldFilter === 'media'
+                    ? 'With Images'
+                    : 'Copy & Pricing'}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 text-[#6B7280]" />
+              </button>
 
-            <span className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-black/[0.09] bg-white text-[12.5px] text-[#6B7280]">
-              <Activity className="w-3.5 h-3.5 text-[#16A34A]" />
-              <span>Auto-saved to browser</span>
-            </span>
+              <button
+                type="button"
+                data-testid="source-status-chip"
+                onClick={() => setSidebarArea('github')}
+                className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-[12.5px] cursor-pointer transition-colors ${
+                  hasUnsavedChanges
+                    ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100/70'
+                    : 'border-black/[0.09] bg-white text-[#6B7280] hover:bg-[#FAFAFB]'
+                }`}
+              >
+                <Activity
+                  className={`w-3.5 h-3.5 ${
+                    hasUnsavedChanges ? 'text-amber-600' : 'text-[#16A34A]'
+                  }`}
+                />
+                <span>
+                  {hasUnsavedChanges
+                    ? 'Unpublished edits — Publish to Live Site'
+                    : 'Source: src/data/siteData.ts'}
+                </span>
+              </button>
+            </div>
+
+            <div className="flex items-center rounded-lg border border-black/[0.09] bg-[#F7F7F8] p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewMode('cards')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors cursor-pointer ${
+                  viewMode === 'cards'
+                    ? 'bg-white text-[#111111] shadow-xs'
+                    : 'text-[#6B7280] hover:text-[#111111]'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>Cards</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors cursor-pointer ${
+                  viewMode === 'list'
+                    ? 'bg-white text-[#111111] shadow-xs'
+                    : 'text-[#6B7280] hover:text-[#111111]'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+                <span>List</span>
+              </button>
+            </div>
           </div>
+        )}
 
-          <div className="flex items-center rounded-lg border border-black/[0.09] bg-[#F7F7F8] p-0.5">
-            <button
-              type="button"
-              onClick={() => setViewMode('cards')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors cursor-pointer ${
-                viewMode === 'cards'
-                  ? 'bg-white text-[#111111] shadow-xs'
-                  : 'text-[#6B7280] hover:text-[#111111]'
-              }`}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              <span>Cards</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('list')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors cursor-pointer ${
-                viewMode === 'list'
-                  ? 'bg-white text-[#111111] shadow-xs'
-                  : 'text-[#6B7280] hover:text-[#111111]'
-              }`}
-            >
-              <List className="w-3.5 h-3.5" />
-              <span>List</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Grouped CMS Cards Area */}
-        <div className="flex-1 overflow-y-auto px-5 sm:px-7 pb-10 space-y-8">
-          {groupedCards.length === 0 ? (
+        {/* Main Workspace Body */}
+        <div className="flex-1 overflow-y-auto px-5 sm:px-7 pb-10 pt-2 space-y-8">
+          {sidebarArea === 'github' ? (
+            <CmsGitHubSyncPanel
+              settings={githubSettings}
+              content={content}
+              hasUnsavedChanges={hasUnsavedChanges}
+              publishStatus={publishStatus}
+              copiedCode={copiedCode}
+              onChangeSettings={handleChangeGitHubSettings}
+              onClearToken={handleClearGitHubToken}
+              onPublishToGitHub={handlePublishToLiveSite}
+              onCopyUpdatedCode={handleCopyUpdatedCode}
+            />
+          ) : groupedCards.length === 0 ? (
             <div className="py-16 text-center rounded-2xl border border-dashed border-black/15">
               <HelpCircle className="w-8 h-8 text-[#9CA3AF] mx-auto mb-2.5" />
               <p className="text-[15px] font-medium text-[#111111]">
@@ -2891,7 +3171,7 @@ export function CmsPortal({ onBackToSite }: CmsPortalProps) {
                     {activeCardDescriptor.title}
                   </p>
                   <p className="text-[12px] text-[#6B7280] truncate">
-                    {activeCardDescriptor.group} • Live auto-save
+                    {activeCardDescriptor.group} • Ready to publish
                   </p>
                 </div>
               </div>
@@ -2908,9 +3188,9 @@ export function CmsPortal({ onBackToSite }: CmsPortalProps) {
             <div className="flex-1 overflow-y-auto px-5 py-5">{renderDrawerContent()}</div>
 
             <div className="px-5 py-3.5 border-t border-black/[0.07] bg-[#FAFAFB] flex items-center justify-between gap-3">
-              <span className="inline-flex items-center gap-1.5 text-[12px] text-[#16A34A] font-medium">
-                <MessageSquare className="w-3.5 h-3.5" />
-                Synced with live site
+              <span className="inline-flex items-center gap-1.5 text-[12px] text-[#4B5563] font-medium">
+                <MessageSquare className="w-3.5 h-3.5 text-[#16A34A]" />
+                Preview updated — publish to save live
               </span>
               <button
                 type="button"

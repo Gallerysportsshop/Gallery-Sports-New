@@ -32,6 +32,14 @@ import {
   upsertBrandInContent,
   upsertProductInContent,
 } from './cmsData';
+import {
+  encodeUtf8ToBase64,
+  generateSiteDataFileContent,
+  publishSiteDataToGitHub,
+  sanitizeGitHubSettings,
+  validateGitHubSettings,
+} from './githubSync';
+import { SITE_DATA } from './siteData';
 
 test('carousel index wraps cleanly forward and backward', () => {
   assert.equal(nextSlideIndex(0, 5), 1);
@@ -257,3 +265,152 @@ test('CMS supports company logo override and partner brand add, edit, and delete
   const prunedBrands = deleteBrandFromContent(updatedBrands, 'asics');
   assert.equal(prunedBrands.length, 10);
 });
+
+test('SITE_DATA serves as canonical DEFAULT_SITE_CONTENT and generates valid TS code with Unicode', () => {
+  assert.strictEqual(DEFAULT_SITE_CONTENT, SITE_DATA);
+
+  const edited = mergeSiteContent({
+    hero: { headline: 'Gallery Sports® — Live Club' },
+  });
+  const tsCode = generateSiteDataFileContent(edited);
+  assert.ok(tsCode.startsWith("import type { SiteContent } from './cmsData';"));
+  assert.ok(tsCode.includes('export const SITE_DATA: SiteContent ='));
+  assert.ok(tsCode.includes('Gallery Sports® — Live Club'));
+  assert.ok(tsCode.includes('€29'));
+
+  const encoded = encodeUtf8ToBase64('PADELON® €59 — “Play”');
+  const decoded = Buffer.from(encoded, 'base64').toString('utf8');
+  assert.equal(decoded, 'PADELON® €59 — “Play”');
+});
+
+test('GitHub Sync settings sanitize repo URLs and validate required fields', () => {
+  const sanitized = sanitizeGitHubSettings({
+    token: '  ghp_secret123  ',
+    repo: 'https://github.com/shoikotzaman-gss/gallery-sports.git/',
+    branch: '  ',
+    filePath: '/src/data/siteData.ts',
+    commitMessage: '',
+  });
+  assert.equal(sanitized.token, 'ghp_secret123');
+  assert.equal(sanitized.repo, 'shoikotzaman-gss/gallery-sports');
+  assert.equal(sanitized.branch, 'main');
+  assert.equal(sanitized.filePath, 'src/data/siteData.ts');
+
+  const missingToken = validateGitHubSettings({ repo: 'shoikotzaman-gss/gallery-sports' });
+  assert.equal(missingToken.isValid, false);
+  assert.ok(missingToken.error?.includes('Token'));
+
+  const badRepo = validateGitHubSettings({ token: 'ghp_abc', repo: 'invalid-repo' });
+  assert.equal(badRepo.isValid, false);
+  assert.ok(badRepo.error?.includes('owner/repo'));
+
+  const valid = validateGitHubSettings({
+    token: 'ghp_abc',
+    repo: 'shoikotzaman-gss/gallery-sports',
+    branch: 'main',
+    filePath: 'src/data/siteData.ts',
+  });
+  assert.equal(valid.isValid, true);
+});
+
+test('publishSiteDataToGitHub fetches latest SHA and commits UTF-8 base64 payload', async () => {
+  const calls: Array<{ url: string; method: string; body?: string }> = [];
+  const mockFetch: typeof fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    const method = init?.method ?? 'GET';
+    calls.push({ url, method, body: typeof init?.body === 'string' ? init.body : undefined });
+
+    if (method === 'GET') {
+      return new Response(JSON.stringify({ sha: 'existing-sha-999' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    return new Response(
+      JSON.stringify({
+        commit: {
+          sha: 'new-commit-sha-1234567',
+          html_url: 'https://github.com/shoikotzaman-gss/gallery-sports/commit/new-commit-sha-1234567',
+        },
+        content: {
+          html_url: 'https://github.com/shoikotzaman-gss/gallery-sports/blob/main/src/data/siteData.ts',
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  };
+
+  const result = await publishSiteDataToGitHub(
+    {
+      token: 'ghp_testtoken',
+      repo: 'shoikotzaman-gss/gallery-sports',
+      branch: 'main',
+      filePath: 'src/data/siteData.ts',
+      commitMessage: 'Publish test update',
+    },
+    SITE_DATA,
+    mockFetch
+  );
+
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].method, 'GET');
+  assert.ok(calls[0].url.includes('/repos/shoikotzaman-gss/gallery-sports/contents/src/data/siteData.ts?ref=main'));
+  assert.equal(calls[1].method, 'PUT');
+  const putBody = JSON.parse(calls[1].body!);
+  assert.equal(putBody.sha, 'existing-sha-999');
+  assert.equal(putBody.branch, 'main');
+  assert.equal(putBody.message, 'Publish test update');
+  const decodedContent = Buffer.from(putBody.content, 'base64').toString('utf8');
+  assert.ok(decodedContent.includes('export const SITE_DATA: SiteContent ='));
+  assert.equal(result.action, 'updated');
+  assert.equal(result.commitSha, 'new-commit-sha-1234567');
+});
+
+test('publishSiteDataToGitHub handles 404 new file creation and surfaces API errors', async () => {
+  const createFetch: typeof fetch = async (_input, init) => {
+    if ((init?.method ?? 'GET') === 'GET') {
+      return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
+    }
+    const body = JSON.parse(String(init?.body));
+    assert.equal(body.sha, undefined);
+    return new Response(
+      JSON.stringify({
+        commit: { sha: 'created-sha-111' },
+      }),
+      { status: 201 }
+    );
+  };
+
+  const created = await publishSiteDataToGitHub(
+    {
+      token: 'ghp_testtoken',
+      repo: 'shoikotzaman-gss/gallery-sports',
+      branch: 'main',
+      filePath: 'src/data/siteData.ts',
+      commitMessage: 'Create file',
+    },
+    SITE_DATA,
+    createFetch
+  );
+  assert.equal(created.action, 'created');
+
+  const failingFetch: typeof fetch = async () =>
+    new Response(JSON.stringify({ message: 'Bad credentials' }), { status: 401 });
+
+  await assert.rejects(
+    publishSiteDataToGitHub(
+      {
+        token: 'ghp_bad',
+        repo: 'shoikotzaman-gss/gallery-sports',
+        branch: 'main',
+        filePath: 'src/data/siteData.ts',
+        commitMessage: 'Fail test',
+      },
+      SITE_DATA,
+      failingFetch
+    ),
+    /GitHub read failed \(401\): Bad credentials/
+  );
+});
+

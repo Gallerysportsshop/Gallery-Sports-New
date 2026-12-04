@@ -1,32 +1,14 @@
-import {
-  ABOUT_HIGHLIGHTS,
-  LEADERSHIP_TEAM,
-  LeaderProfile,
-  STORY_PILLARS,
-  StoryPillar,
-} from './aboutData';
-import {
-  ASSETS,
-  COACHES,
+import type { LeaderProfile, StoryPillar } from './aboutData';
+import type {
   CoachItem,
-  FAQS,
   FaqItem,
-  JOIN_STEPS,
   JoinStep,
-  MEMBERSHIP_PLANS,
   MembershipPlan,
-  SERVICES,
   ServiceItem,
-  TESTIMONIALS,
   TestimonialItem,
-  WHY_US_SLIDES,
 } from './padelonData';
-import {
-  SHOP_CATEGORIES,
-  SHOP_PRODUCTS,
-  ShopCategoryMeta,
-  ShopProduct,
-} from './shopData';
+import type { ShopCategoryMeta, ShopProduct } from './shopData';
+import { SITE_DATA } from './siteData';
 
 export interface HeroContent {
   topBlurb: string;
@@ -224,191 +206,7 @@ export interface SiteContent {
   contactPage: ContactPageContent;
 }
 
-export const CMS_STORAGE_KEY = 'padelon_cms_content_v1';
-
-export const DEFAULT_SITE_CONTENT: SiteContent = {
-  global: {
-    brandName: 'Padelon',
-    brandLogoUrl: '',
-    showBrandTextWithLogo: true,
-    navbarJoinLabel: 'Join the club',
-    navHomeLabel: 'Home',
-    navAboutLabel: 'About',
-    navShopLabel: 'Shop',
-    navMembershipLabel: 'Membership',
-    navContactLabel: 'Contact',
-    ctaTitle: 'Train smarter. Play stronger. Win more.',
-    ctaSubtitle:
-      'Play with purpose, improve with every session, and become part of a community that loves the game as much as you do.',
-    ctaPrimaryLabel: 'Join the community',
-    ctaSecondaryLabel: 'Book a court',
-    ctaBackgroundImage: ASSETS.overheadCourt,
-    ctaCardImagePoster: ASSETS.racketCourt,
-    ctaCardCopy: 'Play together. Connect beyond the game. Build your community.',
-    ctaCardButtonLabel: 'Join the club',
-    footerDescription:
-      'Experience padel like never before — friendly matches, skill-building sessions, and a community that feels like home.',
-    copyrightText: '© 2026 PADELON®. All rights reserved.',
-    socialLinks: [
-      { id: 'instagram', label: 'Instagram', href: 'https://instagram.com' },
-      { id: 'twitter', label: 'Twitter', href: 'https://x.com' },
-      { id: 'facebook', label: 'Facebook', href: 'https://facebook.com' },
-      { id: 'linkedin', label: 'LinkedIn', href: 'https://linkedin.com' },
-    ],
-  },
-  brandMarquee: {
-    sectionLabel: 'Official Brands Available In Store',
-    brands: [
-      { id: 'nike', name: 'Nike', logoUrl: '', builtinKey: 'nike' },
-      { id: 'adidas', name: 'Adidas', logoUrl: '', builtinKey: 'adidas' },
-      { id: 'speedo', name: 'Speedo', logoUrl: '', builtinKey: 'speedo' },
-      { id: 'kookaburra', name: 'Kookaburra', logoUrl: '', builtinKey: 'kookaburra' },
-      { id: 'yonex', name: 'Yonex', logoUrl: '', builtinKey: 'yonex' },
-      { id: 'wilson', name: 'Wilson', logoUrl: '', builtinKey: 'wilson' },
-      { id: 'puma', name: 'Puma', logoUrl: '', builtinKey: 'puma' },
-      { id: 'babolat', name: 'Babolat', logoUrl: '', builtinKey: 'babolat' },
-      { id: 'head', name: 'HEAD', logoUrl: '', builtinKey: 'head' },
-      { id: 'under-armour', name: 'Under Armour', logoUrl: '', builtinKey: 'under-armour' },
-    ],
-  },
-  hero: {
-    topBlurb: 'Play more. Improve faster. Belong to a community that loves the game.',
-    headline: 'Play better. Connect deeper. Go further.',
-    subtitle:
-      'Premium courts, expert coaching, and a community built for players who want more from every match.',
-    primaryCtaLabel: 'Book a court',
-    secondaryCtaLabel: 'Explore the club',
-    backgroundImage: ASSETS.heroPlayer,
-    avatarImages: [
-      ASSETS.heroPlayer,
-      ASSETS.femalePlayer,
-      ASSETS.actionBlur,
-      ASSETS.coachPortrait,
-    ],
-  },
-  impact: {
-    statementPart1: 'We',
-    statementPart2: 'believe padel is more than',
-    statementPart3: 'a game. It’s a place to play with purpose, build your skills, meet',
-    statementPart4: 'your people, and make every match count.',
-    believeCutoutImage: '/assets/padel/player-believe.png',
-    playerPillImage: '/assets/padel/player-pill.png',
-    racketPillImage: '/assets/padel/racket-pill.png',
-    ourPeopleLabel: 'OUR PEOPLE',
-    ourPeopleTitle: 'Expert coaches, personal guidance, and a better way to play.',
-    ourPeopleSubLine1: 'A growing team',
-    ourPeopleSubLine2: 'of padel enthusiasts.',
-    ourPeopleButtonLabel: 'ABOUT US',
-    peopleCardAvatars: [ASSETS.coachPortrait, ASSETS.heroPlayer, ASSETS.femalePlayer],
-    peopleCountBadge: '12+',
-    middleCardBadge: 'Sport • Community • Growth',
-    middleCardImage: ASSETS.racketCourt,
-    middleCardStatTarget: 2.6,
-    middleCardStatDecimals: 1,
-    middleCardStatSuffix: 'K+',
-    middleCardStatLabel: 'Matches Played',
-    middleCardTitleLine1: 'Play more.',
-    middleCardTitleLine2: 'Connect more.',
-    impactCardLabel: 'OUR IMPACT',
-    impactCardTarget: 67,
-    impactCardSuffix: '%',
-    impactCardSubtitle: 'Matches Played',
-    impactCardBottomCopy: 'Members who would recommend Padelon to a friend',
-    numbersHeading: 'Our impact in numbers',
-    numbersMetrics: [
-      { target: 2.2, decimals: 1, suffix: 'K+', label: 'Club Members' },
-      { target: 140, suffix: '+', label: 'Matches Played Monthly' },
-      { target: 5, suffix: '+', label: 'Events Hosted' },
-      { target: 58, suffix: '%', label: 'Member Satisfaction' },
-    ],
-  },
-  servicesHeader: {
-    badge: '• SERVICES',
-    title: 'Made for every part of your game.',
-    subtitle:
-      'Book your court, sharpen your skills, join the competition, and find everything you need to enjoy the game at PADELON®.',
-  },
-  services: SERVICES.map((s) => ({ ...s })),
-  howToJoinHeader: {
-    badge: '• How to Join',
-    title: 'From booking to your best game.',
-  },
-  joinSteps: JOIN_STEPS.map((s) => ({ ...s })),
-  whyUs: {
-    badge: '• Why us',
-    title: 'More than a game. A better experience.',
-    slides: WHY_US_SLIDES.map((s) => ({ ...s })),
-    trophyImage: '/assets/padel/trophy.png',
-    trophyTarget: 24,
-    trophySuffix: '+',
-    trophyLabel: 'Pro tournaments every year',
-    membersTarget: 3850,
-    membersSuffix: '+',
-    membersLabel: 'Active members',
-    membersAvatars: [
-      ASSETS.heroPlayer,
-      ASSETS.femalePlayer,
-      ASSETS.actionBlur,
-      ASSETS.coachPortrait,
-    ],
-    socialPlayTitle: 'Social play',
-    socialPlaySubtitle: 'Meet. Play. Connect.',
-    socialPlayImage: ASSETS.femalePlayer,
-    coachingTitle: 'Expert coaching',
-    coachingSubtitle: 'Learn. Improve. Perform.',
-    coachingImage: ASSETS.actionBlur,
-  },
-  testimonials: TESTIMONIALS.map((t) => ({ ...t })),
-  coachesHeader: {
-    badge: '• Our coaches',
-    title: 'Train with the best.',
-  },
-  coaches: COACHES.map((c) => ({ ...c })),
-  pricingHeader: {
-    badge: '• Membership',
-    title: 'Find the perfect plan for your padel journey',
-  },
-  pricingPlans: MEMBERSHIP_PLANS.map((p) => ({ ...p, features: [...p.features] })),
-  faqHeader: {
-    badge: '• FAQ',
-    title: 'Got Questions? We’ve Got You Covered.',
-    cardImage: ASSETS.femalePlayer,
-    cardTitlePrefix: 'More Than a Game.',
-    cardTitleHighlight: 'A Community.',
-    cardSubtitle: 'Play. Connect. Belong.',
-  },
-  faqs: FAQS.map((f) => ({ ...f })),
-  aboutPage: {
-    eyebrow: '[ Leadership ]',
-    headingMuted: 'Built together by',
-    headingStrong: 'two partners driving PADELON',
-    leaders: LEADERSHIP_TEAM.map((l) => ({ ...l })),
-    storyEyebrow: '[ Our story ]',
-    storyTitle: 'Built by two partners who wanted more from every session.',
-    storyDescription:
-      'PADELON® unites founder-led hospitality, global sports brands, and dedicated coaching inside one cohesive club ecosystem.',
-    founderQuote:
-      '“We didn’t want another warehouse with four lines painted on concrete. We designed a club and pro shop where your kit, your coach, and your court meet the highest benchmark.”',
-    bookTourButtonLabel: 'Book a club tour',
-    visitShopButtonLabel: 'Visit Pro Shop',
-    storyPillars: STORY_PILLARS.map((p) => ({ ...p })),
-    highlights: ABOUT_HIGHLIGHTS.map((h) => ({ ...h })),
-  },
-  shopPage: {
-    title: 'All Sports Gear',
-    categories: SHOP_CATEGORIES.map((c) => ({ ...c })),
-    products: SHOP_PRODUCTS.map((p) => ({
-      ...p,
-      variants: [...p.variants],
-      specs: [...p.specs],
-    })),
-  },
-  contactPage: {
-    title: 'Let’s Start Your Padel Journey',
-    image: ASSETS.actionBlur,
-    formTitle: 'Send us a message',
-  },
-};
+export const DEFAULT_SITE_CONTENT: SiteContent = SITE_DATA;
 
 export function recordLogoClick(
   previousTimestamps: number[],

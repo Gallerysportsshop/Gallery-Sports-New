@@ -1,65 +1,67 @@
-import { ReactNode, createContext, useContext, useEffect, useState } from 'react';
-import {
-  CMS_STORAGE_KEY,
-  DEFAULT_SITE_CONTENT,
-  SiteContent,
-  mergeSiteContent,
-} from '../data/cmsData';
+import { ReactNode, createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { SiteContent, mergeSiteContent } from '../data/cmsData';
+import { SITE_DATA } from '../data/siteData';
+
+const LEGACY_CMS_STORAGE_KEY = 'padelon_cms_content_v1';
 
 interface CmsContextValue {
   content: SiteContent;
+  hasUnsavedChanges: boolean;
   updateContent: (updater: (prev: SiteContent) => SiteContent) => void;
   resetContent: () => void;
   replaceAllContent: (next: SiteContent) => void;
+  markAsPublished: () => void;
   storageError: string | null;
 }
 
 const CmsContext = createContext<CmsContextValue | null>(null);
 
 export function CmsProvider({ children }: { children: ReactNode }) {
-  const [content, setContent] = useState<SiteContent>(() => {
-    try {
-      const saved = window.localStorage.getItem(CMS_STORAGE_KEY);
-      if (!saved) return DEFAULT_SITE_CONTENT;
-      return mergeSiteContent(JSON.parse(saved));
-    } catch {
-      return DEFAULT_SITE_CONTENT;
-    }
-  });
-  const [storageError, setStorageError] = useState<string | null>(null);
+  // Always load live codebase SITE_DATA (src/data/siteData.ts) as the single source of truth
+  const [content, setContent] = useState<SiteContent>(() => SITE_DATA);
+  const [publishedSnapshot, setPublishedSnapshot] = useState<SiteContent>(() => SITE_DATA);
 
   useEffect(() => {
+    // Clear any legacy visitor localStorage overrides from earlier builds
     try {
-      window.localStorage.setItem(CMS_STORAGE_KEY, JSON.stringify(content));
-      setStorageError(null);
+      window.localStorage.removeItem(LEGACY_CMS_STORAGE_KEY);
     } catch {
-      setStorageError(
-        'Browser storage limit reached for embedded images. Try using smaller images or image URLs.'
-      );
+      // Ignore storage access errors
     }
-  }, [content]);
+  }, []);
+
+  const hasUnsavedChanges = useMemo(
+    () => JSON.stringify(content) !== JSON.stringify(publishedSnapshot),
+    [content, publishedSnapshot]
+  );
 
   const updateContent = (updater: (prev: SiteContent) => SiteContent) => {
     setContent((prev) => updater(prev));
   };
 
   const resetContent = () => {
-    setContent(DEFAULT_SITE_CONTENT);
-    try {
-      window.localStorage.removeItem(CMS_STORAGE_KEY);
-      setStorageError(null);
-    } catch {
-      // Ignore storage error
-    }
+    setContent(publishedSnapshot);
   };
 
   const replaceAllContent = (next: SiteContent) => {
     setContent(mergeSiteContent(next));
   };
 
+  const markAsPublished = () => {
+    setPublishedSnapshot(content);
+  };
+
   return (
     <CmsContext.Provider
-      value={{ content, updateContent, resetContent, replaceAllContent, storageError }}
+      value={{
+        content,
+        hasUnsavedChanges,
+        updateContent,
+        resetContent,
+        replaceAllContent,
+        markAsPublished,
+        storageError: null,
+      }}
     >
       {children}
     </CmsContext.Provider>

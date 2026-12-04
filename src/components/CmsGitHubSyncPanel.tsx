@@ -1,0 +1,379 @@
+import { useState } from 'react';
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  Code2,
+  Copy,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  GitBranch,
+  KeyRound,
+  Loader2,
+  Rocket,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
+import {
+  GitHubPublishResult,
+  GitHubSyncSettings,
+  generateSiteDataFileContent,
+} from '../data/githubSync';
+import type { SiteContent } from '../data/cmsData';
+
+export interface PublishStatusState {
+  kind: 'idle' | 'loading' | 'success' | 'error';
+  message?: string;
+  result?: GitHubPublishResult;
+}
+
+interface CmsGitHubSyncPanelProps {
+  settings: GitHubSyncSettings;
+  content: SiteContent;
+  hasUnsavedChanges: boolean;
+  publishStatus: PublishStatusState;
+  copiedCode: boolean;
+  onChangeSettings: (next: GitHubSyncSettings) => void;
+  onClearToken: () => void;
+  onPublishToGitHub: () => void;
+  onCopyUpdatedCode: () => void;
+}
+
+export function CmsGitHubSyncPanel({
+  settings,
+  content,
+  hasUnsavedChanges,
+  publishStatus,
+  copiedCode,
+  onChangeSettings,
+  onClearToken,
+  onPublishToGitHub,
+  onCopyUpdatedCode,
+}: CmsGitHubSyncPanelProps) {
+  const [showToken, setShowToken] = useState(false);
+  const [showCodePreview, setShowCodePreview] = useState(false);
+
+  const generatedCode = generateSiteDataFileContent(content);
+
+  const updateField = <K extends keyof GitHubSyncSettings>(
+    key: K,
+    value: GitHubSyncSettings[K]
+  ) => {
+    onChangeSettings({
+      ...settings,
+      [key]: value,
+    });
+  };
+
+  return (
+    <div className="max-w-[920px] space-y-6">
+      {/* Architecture Overview Banner */}
+      <div className="rounded-2xl border border-black/[0.08] bg-[#FAFAFB] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-[#16A34A]" />
+            <h2 className="text-[15px] font-medium text-[#111111]">
+              Live Codebase Single Source of Truth
+            </h2>
+          </div>
+          <p className="text-[13px] text-[#4B5563] leading-[1.5]">
+            Visitors always load directly from <code className="px-1.5 py-0.5 rounded bg-black/[0.05] text-[#111111] text-[12px]">src/data/siteData.ts</code> with zero stale browser overrides. Publish via GitHub Sync below to trigger an automatic Vercel deploy across all devices.
+          </p>
+        </div>
+        <span
+          className={`px-3 py-1 rounded-full text-[12px] font-medium whitespace-nowrap self-start sm:self-center ${
+            hasUnsavedChanges
+              ? 'bg-amber-100 text-amber-800 border border-amber-200'
+              : 'bg-green-50 text-green-700 border border-green-200'
+          }`}
+        >
+          {hasUnsavedChanges ? 'Unpublished edits ready' : 'In sync with live code'}
+        </span>
+      </div>
+
+      {/* Direct GitHub Sync Settings Card */}
+      <section
+        aria-label="Direct GitHub Sync Settings"
+        className="rounded-2xl border border-black/[0.08] bg-white p-5 sm:p-6 space-y-5"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-black/[0.06] pb-4">
+          <div>
+            <h3 className="text-[16px] font-medium text-[#111111] flex items-center gap-2">
+              <GitBranch className="w-4 h-4 text-[#111111]" />
+              <span>Direct GitHub Sync (Publish to Live Site)</span>
+            </h3>
+            <p className="mt-1 text-[13px] text-[#6B7280]">
+              Fetches the latest file SHA from GitHub REST API and commits updated{' '}
+              <code className="text-[12px] text-[#111111]">{settings.filePath || 'src/data/siteData.ts'}</code>{' '}
+              directly to your repository.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* GitHub Personal Access Token */}
+          <div className="md:col-span-2">
+            <div className="flex items-center justify-between mb-1.5">
+              <label
+                htmlFor="github-pat-input"
+                className="text-[12.5px] font-medium text-[#111111] flex items-center gap-1.5"
+              >
+                <KeyRound className="w-3.5 h-3.5 text-[#4B5563]" />
+                <span>GitHub Personal Access Token</span>
+              </label>
+              {settings.token && (
+                <button
+                  type="button"
+                  onClick={onClearToken}
+                  className="inline-flex items-center gap-1 text-[11.5px] text-red-600 hover:text-red-700 cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>Clear Saved Token</span>
+                </button>
+              )}
+            </div>
+            <div className="relative">
+              <input
+                id="github-pat-input"
+                type={showToken ? 'text' : 'password'}
+                value={settings.token}
+                onChange={(e) => updateField('token', e.target.value)}
+                placeholder="ghp_... or github_pat_..."
+                autoComplete="off"
+                spellCheck={false}
+                className="w-full h-10 pl-3.5 pr-10 rounded-lg border border-black/[0.12] bg-white text-[13.5px] text-[#111111] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#111111]/15"
+              />
+              <button
+                type="button"
+                aria-label={showToken ? 'Hide GitHub token' : 'Show GitHub token'}
+                onClick={() => setShowToken((prev) => !prev)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md hover:bg-black/5 flex items-center justify-center text-[#6B7280] cursor-pointer"
+              >
+                {showToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+            <p className="mt-1.5 text-[11.5px] text-[#6B7280]">
+              Saved securely in this admin browser only (<code className="text-[11px]">localStorage</code>). Requires repository <code className="text-[11px]">Contents: Read &amp; Write</code> permission.
+            </p>
+          </div>
+
+          {/* GitHub Repository Name */}
+          <div>
+            <label
+              htmlFor="github-repo-input"
+              className="block text-[12.5px] font-medium text-[#111111] mb-1.5"
+            >
+              GitHub Repository (owner/repo)
+            </label>
+            <input
+              id="github-repo-input"
+              type="text"
+              value={settings.repo}
+              onChange={(e) => updateField('repo', e.target.value)}
+              placeholder="shoikotzaman-gss/gallery-sports"
+              spellCheck={false}
+              className="w-full h-10 px-3.5 rounded-lg border border-black/[0.12] bg-white text-[13.5px] text-[#111111] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#111111]/15"
+            />
+          </div>
+
+          {/* Branch */}
+          <div>
+            <label
+              htmlFor="github-branch-input"
+              className="block text-[12.5px] font-medium text-[#111111] mb-1.5"
+            >
+              Target Branch
+            </label>
+            <input
+              id="github-branch-input"
+              type="text"
+              value={settings.branch}
+              onChange={(e) => updateField('branch', e.target.value)}
+              placeholder="main"
+              spellCheck={false}
+              className="w-full h-10 px-3.5 rounded-lg border border-black/[0.12] bg-white text-[13.5px] text-[#111111] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#111111]/15"
+            />
+          </div>
+
+          {/* Target Data File Path */}
+          <div>
+            <label
+              htmlFor="github-filepath-input"
+              className="block text-[12.5px] font-medium text-[#111111] mb-1.5"
+            >
+              Target Data File Path
+            </label>
+            <input
+              id="github-filepath-input"
+              type="text"
+              value={settings.filePath}
+              onChange={(e) => updateField('filePath', e.target.value)}
+              placeholder="src/data/siteData.ts"
+              spellCheck={false}
+              className="w-full h-10 px-3.5 rounded-lg border border-black/[0.12] bg-white text-[13.5px] text-[#111111] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#111111]/15"
+            />
+          </div>
+
+          {/* Commit Message */}
+          <div>
+            <label
+              htmlFor="github-commit-message-input"
+              className="block text-[12.5px] font-medium text-[#111111] mb-1.5"
+            >
+              Commit Message
+            </label>
+            <input
+              id="github-commit-message-input"
+              type="text"
+              value={settings.commitMessage}
+              onChange={(e) => updateField('commitMessage', e.target.value)}
+              placeholder="Update live site content from Admin Portal"
+              className="w-full h-10 px-3.5 rounded-lg border border-black/[0.12] bg-white text-[13.5px] text-[#111111] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#111111]/15"
+            />
+          </div>
+        </div>
+
+        {/* Status Message Box */}
+        {publishStatus.kind !== 'idle' && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="github-publish-status"
+            className={`rounded-xl p-4 border text-[13px] flex items-start gap-3 ${
+              publishStatus.kind === 'loading'
+                ? 'bg-blue-50 border-blue-200 text-blue-900'
+                : publishStatus.kind === 'success'
+                ? 'bg-green-50 border-green-200 text-green-900'
+                : 'bg-red-50 border-red-200 text-red-900'
+            }`}
+          >
+            {publishStatus.kind === 'loading' ? (
+              <Loader2 className="w-4 h-4 animate-spin shrink-0 mt-0.5 text-blue-700" />
+            ) : publishStatus.kind === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-green-700" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-700" />
+            )}
+
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="font-medium leading-[1.4]">{publishStatus.message}</p>
+              {publishStatus.kind === 'success' && publishStatus.result && (
+                <div className="flex flex-wrap items-center gap-3 text-[12px] text-green-800/90 pt-0.5">
+                  {publishStatus.result.commitSha && (
+                    <span className="font-mono bg-green-100 px-2 py-0.5 rounded">
+                      SHA: {publishStatus.result.commitSha.slice(0, 7)}
+                    </span>
+                  )}
+                  <a
+                    href={publishStatus.result.commitUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 underline hover:no-underline font-medium"
+                  >
+                    <span>View Commit on GitHub</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Primary Action Row */}
+        <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-[12px] text-[#6B7280]">
+            Settings save automatically to this browser as you type.
+          </p>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onCopyUpdatedCode}
+              data-testid="panel-copy-code-btn"
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-black/[0.12] bg-white hover:bg-[#FAFAFB] text-[13px] font-medium text-[#111111] transition-colors cursor-pointer"
+            >
+              {copiedCode ? (
+                <>
+                  <Check className="w-4 h-4 text-[#16A34A]" />
+                  <span>Copied Code!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-4 h-4" />
+                  <span>Copy Updated Code</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={publishStatus.kind === 'loading'}
+              onClick={onPublishToGitHub}
+              data-testid="panel-publish-live-btn"
+              className="inline-flex items-center gap-2 h-10 px-5 rounded-xl bg-[#FFFE54] hover:bg-[#FFFF7A] disabled:opacity-60 disabled:cursor-not-allowed text-[#0A0A0A] text-[13.5px] font-semibold border border-black/10 transition-colors cursor-pointer"
+            >
+              {publishStatus.kind === 'loading' ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Publishing to GitHub...</span>
+                </>
+              ) : (
+                <>
+                  <Rocket className="w-4 h-4" />
+                  <span>Publish to Live Site</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Manual Code Backup Card */}
+      <section
+        aria-label="Manual Code Backup"
+        className="rounded-2xl border border-black/[0.08] bg-white p-5 sm:p-6 space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-[15px] font-medium text-[#111111] flex items-center gap-2">
+              <Code2 className="w-4 h-4 text-[#111111]" />
+              <span>Manual Backup: Complete Updated {settings.filePath || 'src/data/siteData.ts'}</span>
+            </h3>
+            <p className="mt-1 text-[12.5px] text-[#6B7280]">
+              Copy the complete generated TypeScript data file with 1 click and paste it directly into{' '}
+              <code className="text-[11.5px] text-[#111111]">src/data/siteData.ts</code> anytime.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowCodePreview((prev) => !prev)}
+              className="h-9 px-3 rounded-lg border border-black/[0.1] bg-[#FAFAFB] hover:bg-[#F3F4F6] text-[12.5px] font-medium text-[#374151] cursor-pointer"
+            >
+              {showCodePreview ? 'Hide Code Preview' : 'Inspect Generated Code'}
+            </button>
+            <button
+              type="button"
+              onClick={onCopyUpdatedCode}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#111111] hover:bg-[#01233E] text-white text-[12.5px] font-medium cursor-pointer"
+            >
+              {copiedCode ? <Check className="w-3.5 h-3.5 text-[#FFFE54]" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedCode ? 'Copied!' : 'Copy Updated Code'}</span>
+            </button>
+          </div>
+        </div>
+
+        {showCodePreview && (
+          <pre
+            data-testid="generated-sitedata-preview"
+            className="max-h-[360px] overflow-auto rounded-xl bg-[#0F172A] text-[#E2E8F0] p-4 text-[12px] leading-[1.55] font-mono border border-black/15"
+          >
+            {generatedCode}
+          </pre>
+        )}
+      </section>
+    </div>
+  );
+}
