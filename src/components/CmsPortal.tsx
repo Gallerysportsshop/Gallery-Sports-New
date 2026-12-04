@@ -20,6 +20,7 @@ import {
   LayoutGrid,
   List,
   Loader2,
+  Lock,
   MessageSquare,
   PanelLeft,
   Plus,
@@ -98,6 +99,8 @@ interface CmsCardDescriptor {
 
 interface CmsPortalProps {
   onBackToSite: () => void;
+  adminEmail?: string;
+  onLockPortal?: () => void;
 }
 
 const PROGRESS_BAR_CLASS: Record<CmsCardDescriptor['barColor'], string> = {
@@ -119,7 +122,7 @@ const LANDING_SUBTABS = [
   'FAQ',
 ] as const;
 
-export function CmsPortal({ onBackToSite }: CmsPortalProps) {
+export function CmsPortal({ onBackToSite, adminEmail, onLockPortal }: CmsPortalProps) {
   const {
     content,
     hasUnsavedChanges,
@@ -2689,6 +2692,15 @@ export function CmsPortal({ onBackToSite }: CmsPortalProps) {
             <h1 className="text-[18px] sm:text-[20px] font-medium tracking-[-0.02em] text-[#111111] truncate">
               {content.global.brandName}® Studio
             </h1>
+            {adminEmail && (
+              <span
+                data-testid="cms-admin-badge"
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#F3F4F6] text-[#374151] text-[11.5px] font-medium border border-black/[0.06] whitespace-nowrap"
+              >
+                <Lock className="w-3 h-3 text-[#16A34A]" />
+                <span>{adminEmail}</span>
+              </span>
+            )}
             {importStatus && (
               <span className="px-2.5 py-0.5 rounded-full bg-green-50 text-green-700 text-[11.5px] font-medium whitespace-nowrap">
                 {importStatus}
@@ -2791,6 +2803,18 @@ export function CmsPortal({ onBackToSite }: CmsPortalProps) {
                 </>
               )}
             </button>
+
+            {onLockPortal && (
+              <button
+                type="button"
+                data-testid="lock-cms-btn"
+                onClick={onLockPortal}
+                className="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg border border-black/[0.12] bg-white hover:bg-red-50 hover:border-red-200 hover:text-red-700 text-[#111111] text-[12px] sm:text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                <span>Lock CMS</span>
+              </button>
+            )}
 
             <button
               type="button"

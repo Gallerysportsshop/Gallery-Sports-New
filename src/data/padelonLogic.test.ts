@@ -40,6 +40,12 @@ import {
   validateGitHubSettings,
 } from './githubSync';
 import { SITE_DATA } from './siteData';
+import {
+  createCmsAuthService,
+  hashPasswordScrypt,
+  isAuthorizedAdminEmail,
+  verifyPasswordScrypt,
+} from '../server/cmsAuth';
 
 test('carousel index wraps cleanly forward and backward', () => {
   assert.equal(nextSlideIndex(0, 5), 1);
@@ -413,4 +419,113 @@ test('publishSiteDataToGitHub handles 404 new file creation and surfaces API err
     /GitHub read failed \(401\): Bad credentials/
   );
 });
+
+test('CMS auth enforces shoikotzaman@gmail.com allowlist and locks setup after first-run claim', () => {
+  assert.equal(isAuthorizedAdminEmail('shoikotzaman@gmail.com', {}), true);
+  assert.equal(isAuthorizedAdminEmail('  SHOIKOTZAMAN@GMAIL.COM ', {}), true);
+  assert.equal(isAuthorizedAdminEmail('someoneelse@gmail.com', {}), false);
+
+  const auth = createCmsAuthService({});
+  assert.deepEqual(auth.getStatus(), { configured: false, mode: 'setup' });
+
+  // Login blocked until setup is claimed
+  const preSetupLogin = auth.login({
+    email: 'shoikotzaman@gmail.com',
+    password: 'AnyPassword123',
+  });
+  assert.equal(preSetupLogin.ok, false);
+  assert.equal(preSetupLogin.status, 409);
+
+  // Wrong email cannot claim admin access
+  const badEmailClaim = auth.claimAdminPassword({
+    email: 'intruder@gmail.com',
+    password: 'StrongPassword!1',
+    confirmPassword: 'StrongPassword!1',
+  });
+  assert.equal(badEmailClaim.ok, false);
+  assert.equal(badEmailClaim.status, 403);
+
+  // Authorized email claims password and receives valid Bearer session token
+  const claim = auth.claimAdminPassword({
+    email: 'shoikotzaman@gmail.com',
+    password: 'StrongPassword!1',
+    confirmPassword: 'StrongPassword!1',
+  });
+  assert.equal(claim.ok, true);
+  assert.equal(claim.status, 201);
+  assert.equal(claim.email, 'shoikotzaman@gmail.com');
+  assert.ok(claim.token);
+  assert.deepEqual(auth.getStatus(), { configured: true, mode: 'claimed' });
+
+  // Setup route is locked once claimed
+  const secondClaim = auth.claimAdminPassword({
+    email: 'shoikotzaman@gmail.com',
+    password: 'AnotherPassword!1',
+    confirmPassword: 'AnotherPassword!1',
+  });
+  assert.equal(secondClaim.ok, false);
+  assert.equal(secondClaim.status, 409);
+
+  // Valid token verifies, logout revokes it
+  const verified = auth.verifyBearerToken(`Bearer ${claim.token}`);
+  assert.equal(verified.valid, true);
+  auth.logout(`Bearer ${claim.token}`);
+  assert.equal(auth.verifyBearerToken(`Bearer ${claim.token}`).valid, false);
+});
+
+test('CMS auth in env mode verifies password, blocks wrong credentials, and rate-limits brute force', () => {
+  const hashRecord = hashPasswordScrypt('test-pass-123');
+  assert.equal(verifyPasswordScrypt('test-pass-123', hashRecord), true);
+  assert.equal(verifyPasswordScrypt('wrong-pass', hashRecord), false);
+
+  const auth = createCmsAuthService({
+    CMS_ADMIN_EMAIL: 'shoikotzaman@gmail.com',
+    CMS_ADMIN_PASSWORD: 'EnvTestPassword!9',
+  });
+  assert.deepEqual(auth.getStatus(), { configured: true, mode: 'env' });
+
+  const wrongEmail = auth.login({
+    email: 'other@gmail.com',
+    password: 'EnvTestPassword!9',
+    clientIp: '10.0.0.5',
+  });
+  assert.equal(wrongEmail.ok, false);
+  assert.equal(wrongEmail.status, 401);
+
+  const wrongPass = auth.login({
+    email: 'shoikotzaman@gmail.com',
+    password: 'wrong',
+    clientIp: '10.0.0.5',
+  });
+  assert.equal(wrongPass.ok, false);
+  assert.equal(wrongPass.status, 401);
+
+  const success = auth.login({
+    email: 'shoikotzaman@gmail.com',
+    password: 'EnvTestPassword!9',
+    clientIp: '10.0.0.5',
+  });
+  assert.equal(success.ok, true);
+  assert.equal(success.status, 200);
+  assert.ok(success.token);
+  assert.equal(auth.verifyBearerToken(`Bearer ${success.token}`).valid, true);
+  assert.equal(auth.verifyBearerToken(`Bearer ${success.token}tampered`).valid, false);
+
+  // Trigger rate limit after 10 failures on a new IP
+  for (let i = 0; i < 10; i++) {
+    auth.login({
+      email: 'shoikotzaman@gmail.com',
+      password: 'bad',
+      clientIp: '10.0.0.99',
+    });
+  }
+  const rateLimited = auth.login({
+    email: 'shoikotzaman@gmail.com',
+    password: 'EnvTestPassword!9',
+    clientIp: '10.0.0.99',
+  });
+  assert.equal(rateLimited.ok, false);
+  assert.equal(rateLimited.status, 429);
+});
+
 

@@ -4,6 +4,7 @@ import { AboutPage } from './components/AboutPage';
 import { BottomCtaAndFooter } from './components/BottomCtaAndFooter';
 import { BrandMarquee } from './components/BrandMarquee';
 import { CartDrawer } from './components/CartDrawer';
+import { CmsAuthGate, CmsAuthSession } from './components/CmsAuthGate';
 import { CmsPortal } from './components/CmsPortal';
 import { CoachesSection } from './components/CoachesSection';
 import { ContactPage } from './components/ContactPage';
@@ -42,6 +43,7 @@ function AppShell() {
     resolveRouteFromPath(window.location.pathname)
   );
   const [selectedPlan, setSelectedPlan] = useState<string | undefined>(undefined);
+  const [cmsSession, setCmsSession] = useState<CmsAuthSession | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
@@ -128,8 +130,37 @@ function AppShell() {
     setCart([]);
   };
 
+  const handleLockCmsPortal = async () => {
+    const token = cmsSession?.token;
+    setCmsSession(null);
+    if (token) {
+      try {
+        await fetch('/api/cms-auth/logout', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      } catch {
+        // Ignore network errors on logout after clearing memory token
+      }
+    }
+  };
+
   if (route === 'cms') {
-    return <CmsPortal onBackToSite={() => navigate('home')} />;
+    return (
+      <CmsAuthGate
+        session={cmsSession}
+        onSessionChange={setCmsSession}
+        onBackToSite={() => navigate('home')}
+      >
+        {(activeSession) => (
+          <CmsPortal
+            adminEmail={activeSession.email}
+            onLockPortal={handleLockCmsPortal}
+            onBackToSite={() => navigate('home')}
+          />
+        )}
+      </CmsAuthGate>
+    );
   }
 
   return (
