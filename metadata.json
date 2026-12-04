@@ -1,0 +1,6 @@
+{
+  "name": "Padelon® — Padel Club & Community",
+  "description": "Premium padel courts, expert coaching, and a vibrant community built for players who want more from every match.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

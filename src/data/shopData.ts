@@ -1,0 +1,434 @@
+import { ASSETS } from './padelonData';
+
+export type ShopCategoryId = 'jersey' | 'accessories' | 'indoor' | 'outdoor';
+
+export interface ShopCategoryMeta {
+  id: ShopCategoryId;
+  number: string;
+  label: string;
+  description: string;
+}
+
+export interface ShopProduct {
+  id: string;
+  name: string;
+  category: ShopCategoryId;
+  edition: string;
+  price: number;
+  image: string;
+  objectPosition?: string;
+  imageTransform?: string;
+  variants: string[];
+  description: string;
+  specs: string[];
+}
+
+export interface CartItem {
+  key: string;
+  productId: string;
+  name: string;
+  category: ShopCategoryId;
+  variant: string;
+  price: number;
+  image: string;
+  quantity: number;
+}
+
+export interface CheckoutFormValues {
+  fullName: string;
+  email: string;
+  phone: string;
+  address: string;
+  city: string;
+  paymentMethod: 'card' | 'cod';
+}
+
+export interface CheckoutFormErrors {
+  fullName?: string;
+  email?: string;
+  phone?: string;
+  address?: string;
+  city?: string;
+}
+
+export interface OrderConfirmation {
+  orderId: string;
+  customerName: string;
+  email: string;
+  address: string;
+  city: string;
+  paymentMethod: 'card' | 'cod';
+  items: CartItem[];
+  subtotal: number;
+  shipping: number;
+  total: number;
+  placedAt: string;
+}
+
+export const SHOP_ASSETS = {
+  heroGear: '/src/assets/images/shop_hero_gear_1796310422718.jpg',
+  jerseyMatch: '/src/assets/images/product_jersey_match_1796310424484.jpg',
+  jerseyTraining: '/src/assets/images/product_jersey_training_1796310423800.jpg',
+  accessoriesKit: '/src/assets/images/product_accessories_kit_1796310425106.jpg',
+  indoorGames: '/src/assets/images/product_indoor_games_1796310425314.jpg',
+  outdoorGames: '/src/assets/images/product_outdoor_games_1796310425790.jpg',
+} as const;
+
+export const SHOP_CATEGORIES: ShopCategoryMeta[] = [
+  {
+    id: 'jersey',
+    number: '01',
+    label: 'Jersey',
+    description:
+      'Featherweight match kits and breathable training jerseys tailored for full shoulder rotation.',
+  },
+  {
+    id: 'accessories',
+    number: '02',
+    label: 'Sports Accessories',
+    description:
+      'Tour duffle bags, tackified carbon overgrips, insulated bottles, and court essentials.',
+  },
+  {
+    id: 'indoor',
+    number: '03',
+    label: 'Indoor Games',
+    description:
+      'Tournament-grade table tennis paddles, ultralight badminton rackets, and indoor rally sets.',
+  },
+  {
+    id: 'outdoor',
+    number: '04',
+    label: 'Outdoor Games',
+    description:
+      'Championship padel rackets, match footballs, pickleball sets, and sun-ready court gear.',
+  },
+];
+
+export const SHOP_PRODUCTS: ShopProduct[] = [
+  // 01. Jersey
+  {
+    id: 'padelon-navy-match-jersey',
+    name: 'Padelon® Match Pro Jersey',
+    category: 'jersey',
+    edition: 'Tournament Cut',
+    price: 58,
+    image: SHOP_ASSETS.jerseyMatch,
+    variants: ['S', 'M', 'L', 'XL'],
+    description:
+      'Signature deep navy technical match jersey with electric lime collar trim and moisture-wicking micro-mesh back panel.',
+    specs: ['135gsm laser-perforated knit', '4-way mechanical stretch', 'Anti-chafe flatlock seams'],
+  },
+  {
+    id: 'padelon-cobalt-training-kit',
+    name: 'AeroFlow Training Jersey',
+    category: 'jersey',
+    edition: 'Court Series',
+    price: 48,
+    image: SHOP_ASSETS.jerseyTraining,
+    variants: ['S', 'M', 'L', 'XL'],
+    description:
+      'Crisp white and royal blue paneled training top engineered for rapid sweat evaporation during high-intensity drills.',
+    specs: ['Quick-dry breathable weave', 'Raglan shoulder articulation', 'UPF 40+ sun protection'],
+  },
+  {
+    id: 'padelon-apex-club-tee',
+    name: 'Club Horizon Warmup Tee',
+    category: 'jersey',
+    edition: 'Limited Run',
+    price: 64,
+    image: SHOP_ASSETS.heroGear,
+    objectPosition: '82% 46%',
+    imageTransform: 'scale(1.65)',
+    variants: ['S', 'M', 'L', 'XL'],
+    description:
+      'Contrast navy and neon lime club jersey worn by Padelon academy coaches across regional league fixtures.',
+    specs: ['Dual-zone ventilation', 'Recycled performance poly', 'Tailored athletic drape'],
+  },
+
+  // 02. Sports Accessories
+  {
+    id: 'padelon-carbon-grip-pack',
+    name: 'Carbon Tack Overgrip Trio',
+    category: 'accessories',
+    edition: 'Pro Accessory',
+    price: 18,
+    image: SHOP_ASSETS.accessoriesKit,
+    objectPosition: '60% 64%',
+    imageTransform: 'scale(2.1)',
+    variants: ['3-Pack', '6-Pack'],
+    description:
+      'Micro-textured cushioned carbon overgrips that lock racket feel in humid or fast-paced match conditions.',
+    specs: ['0.6mm shock absorption layer', 'Sweat-resistant PU coat', 'Includes finishing tape'],
+  },
+  {
+    id: 'padelon-thermal-flask-kit',
+    name: 'Court Hydration & Band Kit',
+    category: 'accessories',
+    edition: 'Everyday Gear',
+    price: 36,
+    image: SHOP_ASSETS.accessoriesKit,
+    objectPosition: '20% 52%',
+    imageTransform: 'scale(1.85)',
+    variants: ['750ml Set', '1L Set'],
+    description:
+      'Matte navy vacuum-insulated stainless flask paired with high-absorption charcoal knit wristbands and perforated cap.',
+    specs: ['24h cold retention', 'Double-wall 18/8 steel', 'Breathable micro-rib bands'],
+  },
+  {
+    id: 'padelon-tour-duffle-bag',
+    name: 'Club Heritage Court Duffle',
+    category: 'accessories',
+    edition: 'Travel Grade',
+    price: 125,
+    image: SHOP_ASSETS.heroGear,
+    objectPosition: '14% 58%',
+    imageTransform: 'scale(1.55)',
+    variants: ['38L', '48L'],
+    description:
+      'Structured water-repellent travel bag with dedicated padded racket sleeve, ventilated shoe pocket, and leather trim.',
+    specs: ['Thermal-lined racket bay', 'Separate vented shoe tunnel', 'Padded detachable strap'],
+  },
+
+  // 03. Indoor Games
+  {
+    id: 'padelon-carbon-tt-set',
+    name: 'Velocity 7-Ply Table Tennis Duo',
+    category: 'indoor',
+    edition: 'Indoor Pro',
+    price: 74,
+    image: SHOP_ASSETS.indoorGames,
+    objectPosition: '22% 58%',
+    imageTransform: 'scale(1.75)',
+    variants: ['Flared Grip', 'Straight Grip'],
+    description:
+      'Two 7-ply carbon-reinforced paddles with high-spin competition rubbers and six seamless 3-star indoor match balls.',
+    specs: ['Dual carbon-fiber core', '2.0mm ITTF-profile sponge', '6x ABS 40+ 3-star balls'],
+  },
+  {
+    id: 'padelon-aero-badminton-racket',
+    name: 'FeatherLite Nano Badminton Set',
+    category: 'indoor',
+    edition: 'Indoor Court',
+    price: 92,
+    image: SHOP_ASSETS.indoorGames,
+    objectPosition: '82% 52%',
+    imageTransform: 'scale(1.65)',
+    variants: ['4U (82g)', '3U (86g)'],
+    description:
+      'Ultralight high-modulus graphite frame pre-strung at 24 lbs with a tube of tournament natural feather shuttlecocks.',
+    specs: ['High-tension isometric head', 'Aerodynamic shaft whip', 'Includes 6 feather shuttles'],
+  },
+  {
+    id: 'padelon-indoor-academy-pack',
+    name: 'All-Weather Indoor Practice Balls',
+    category: 'indoor',
+    edition: 'Clinic Pack',
+    price: 29,
+    image: ASSETS.racketCourt,
+    objectPosition: '50% 62%',
+    variants: ['3-Ball Tube', '12-Ball Case'],
+    description:
+      'Precision-pressurized indoor court balls engineered for consistent bounce velocity on panoramic glass courts.',
+    specs: ['High-density woven felt', 'Uniform pressure core', 'Resealable travel tube'],
+  },
+
+  // 04. Outdoor Games
+  {
+    id: 'padelon-apex-carbon-racket',
+    name: 'Apex 12K Carbon Padel Racket',
+    category: 'outdoor',
+    edition: 'Flagship Frame',
+    price: 185,
+    image: SHOP_ASSETS.heroGear,
+    objectPosition: '49% 42%',
+    imageTransform: 'scale(1.55)',
+    variants: ['360g Control', '375g Power'],
+    description:
+      'Teardrop 12K braided carbon padel racket balancing crisp volley responsiveness with explosive overhead smash power.',
+    specs: ['12K aerospace carbon face', 'Multi-EVA hybrid core', '3D sand-grit spin finish'],
+  },
+  {
+    id: 'padelon-tempest-match-football',
+    name: 'Tempest Pro Match Football',
+    category: 'outdoor',
+    edition: 'Size 5 Official',
+    price: 44,
+    image: SHOP_ASSETS.outdoorGames,
+    objectPosition: '38% 28%',
+    imageTransform: 'scale(1.75)',
+    variants: ['Size 5', 'Size 4'],
+    description:
+      'Hand-stitched PU outdoor match football offering true flight stability across natural grass and artificial turf.',
+    specs: ['32-panel aero geometry', 'Butyl air-lock bladder', 'Water-sealed outer shell'],
+  },
+  {
+    id: 'padelon-orbit-pickleball-duo',
+    name: 'Orbit Composite Pickleball Set',
+    category: 'outdoor',
+    edition: 'Outdoor Social',
+    price: 88,
+    image: SHOP_ASSETS.outdoorGames,
+    objectPosition: '82% 54%',
+    imageTransform: 'scale(1.7)',
+    variants: ['2 Paddles + 4 Balls'],
+    description:
+      'Dual honeycomb composite pickleball paddles with cushioned octagon grips and high-visibility perforated outdoor balls.',
+    specs: ['Polymer honeycomb core', 'Raw carbon spin texture', 'Edge-guard bumper shield'],
+  },
+];
+
+export type PriceRangeFilter = 'all' | 'under-50' | '50-100' | 'over-100';
+export type SortOption = 'featured' | 'price-asc' | 'price-desc';
+
+export const FREE_SHIPPING_THRESHOLD = 80;
+export const STANDARD_SHIPPING_FEE = 8;
+
+export function filterProducts(
+  products: ShopProduct[],
+  category: ShopCategoryId | 'all',
+  query: string
+): ShopProduct[] {
+  const normalizedQuery = query.trim().toLowerCase();
+  return products.filter((item) => {
+    const matchesCategory = category === 'all' || item.category === category;
+    if (!matchesCategory) return false;
+    if (!normalizedQuery) return true;
+    return (
+      item.name.toLowerCase().includes(normalizedQuery) ||
+      item.edition.toLowerCase().includes(normalizedQuery) ||
+      item.description.toLowerCase().includes(normalizedQuery)
+    );
+  });
+}
+
+export function queryProducts(
+  products: ShopProduct[],
+  options: {
+    category: ShopCategoryId | 'all';
+    priceRange: PriceRangeFilter;
+    sortBy: SortOption;
+    query: string;
+  }
+): ShopProduct[] {
+  const baseFiltered = filterProducts(products, options.category, options.query).filter((item) => {
+    if (options.priceRange === 'under-50') return item.price < 50;
+    if (options.priceRange === '50-100') return item.price >= 50 && item.price <= 100;
+    if (options.priceRange === 'over-100') return item.price > 100;
+    return true;
+  });
+
+  if (options.sortBy === 'price-asc') {
+    return [...baseFiltered].sort((a, b) => a.price - b.price);
+  }
+  if (options.sortBy === 'price-desc') {
+    return [...baseFiltered].sort((a, b) => b.price - a.price);
+  }
+  return baseFiltered;
+}
+
+export function makeCartKey(productId: string, variant: string): string {
+  return `${productId}__${variant}`;
+}
+
+export function addCartItem(
+  cart: CartItem[],
+  product: ShopProduct,
+  variant: string,
+  quantity = 1
+): CartItem[] {
+  const qtyToAdd = Math.max(1, Math.floor(quantity));
+  const key = makeCartKey(product.id, variant);
+  const existing = cart.find((item) => item.key === key);
+  if (existing) {
+    return cart.map((item) =>
+      item.key === key ? { ...item, quantity: item.quantity + qtyToAdd } : item
+    );
+  }
+  return [
+    ...cart,
+    {
+      key,
+      productId: product.id,
+      name: product.name,
+      category: product.category,
+      variant,
+      price: product.price,
+      image: product.image,
+      quantity: qtyToAdd,
+    },
+  ];
+}
+
+export function updateCartQuantity(
+  cart: CartItem[],
+  cartKey: string,
+  delta: number
+): CartItem[] {
+  return cart
+    .map((item) =>
+      item.key === cartKey ? { ...item, quantity: item.quantity + delta } : item
+    )
+    .filter((item) => item.quantity > 0);
+}
+
+export function removeCartItem(cart: CartItem[], cartKey: string): CartItem[] {
+  return cart.filter((item) => item.key !== cartKey);
+}
+
+export function calculateCartTotals(cart: CartItem[]): {
+  itemCount: number;
+  subtotal: number;
+  shipping: number;
+  total: number;
+  freeShippingRemaining: number;
+} {
+  const itemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const shipping =
+    subtotal === 0 || subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : STANDARD_SHIPPING_FEE;
+  const total = subtotal + shipping;
+  const freeShippingRemaining = Math.max(0, FREE_SHIPPING_THRESHOLD - subtotal);
+
+  return {
+    itemCount,
+    subtotal,
+    shipping,
+    total,
+    freeShippingRemaining,
+  };
+}
+
+export function validateCheckoutForm(values: CheckoutFormValues): {
+  isValid: boolean;
+  errors: CheckoutFormErrors;
+} {
+  const errors: CheckoutFormErrors = {};
+
+  if (!values.fullName.trim() || values.fullName.trim().length < 2) {
+    errors.fullName = 'Please enter your full name.';
+  }
+
+  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!values.email.trim() || !emailPattern.test(values.email.trim())) {
+    errors.email = 'Please enter a valid email address.';
+  }
+
+  const digitsOnly = values.phone.replace(/[^0-9]/g, '');
+  if (!values.phone.trim() || digitsOnly.length < 7) {
+    errors.phone = 'Please enter a valid phone number.';
+  }
+
+  if (!values.address.trim() || values.address.trim().length < 5) {
+    errors.address = 'Please enter your street delivery address.';
+  }
+
+  if (!values.city.trim() || values.city.trim().length < 2) {
+    errors.city = 'Please enter your city.';
+  }
+
+  return {
+    isValid: Object.keys(errors).length === 0,
+    errors,
+  };
+}

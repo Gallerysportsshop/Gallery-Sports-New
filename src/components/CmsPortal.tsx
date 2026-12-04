@@ -1,0 +1,2928 @@
+import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Activity,
+  ArrowLeft,
+  CheckCircle2,
+  ChevronDown,
+  CircleDot,
+  Download,
+  Eye,
+  FileText,
+  Globe,
+  HelpCircle,
+  Image as ImageIcon,
+  Layers,
+  LayoutGrid,
+  List,
+  MessageSquare,
+  PanelLeft,
+  Plus,
+  RotateCcw,
+  Search,
+  Settings,
+  ShoppingBag,
+  Sparkles,
+  Tag,
+  Trash2,
+  Upload,
+  Users,
+  X,
+  Award,
+  Zap,
+} from 'lucide-react';
+import { useCms } from '../context/CmsContext';
+import {
+  DEFAULT_SITE_CONTENT,
+  PartnerBrandItem,
+  SiteContent,
+  deleteBrandFromContent,
+  deleteProductFromContent,
+  upsertBrandInContent,
+  upsertProductInContent,
+} from '../data/cmsData';
+import { ShopCategoryId, ShopProduct } from '../data/shopData';
+import {
+  CmsImageField,
+  CmsNumberField,
+  CmsTextField,
+  CmsToggleField,
+} from './CmsFieldControls';
+
+type SidebarSection =
+  | 'overview'
+  | 'landing'
+  | 'brands'
+  | 'about'
+  | 'shop'
+  | 'global'
+  | 'media';
+
+type ViewMode = 'cards' | 'list';
+type FieldKindFilter = 'all' | 'text' | 'media';
+
+interface CmsCardDescriptor {
+  id: string;
+  group: string;
+  title: string;
+  subtitle: string;
+  thumbnail: string;
+  isLogoThumb?: boolean;
+  monogram?: string;
+  metricLeft: string;
+  metricRight: string;
+  progressPercent: number;
+  barColor: 'green' | 'blue' | 'amber' | 'red';
+  statusKind: 'done' | 'active';
+  previewLine: string;
+  hasImage: boolean;
+  pageScope: Exclude<SidebarSection, 'overview' | 'media'>;
+}
+
+interface CmsPortalProps {
+  onBackToSite: () => void;
+}
+
+const PROGRESS_BAR_CLASS: Record<CmsCardDescriptor['barColor'], string> = {
+  green: 'bg-[#16A34A]',
+  blue: 'bg-[#2563EB]',
+  amber: 'bg-[#F59E0B]',
+  red: 'bg-[#EF4444]',
+};
+
+const LANDING_SUBTABS = [
+  'All Sections',
+  'Hero',
+  'Impact & Numbers',
+  'Services',
+  'How to Join',
+  'Why Us',
+  'Testimonials & Coaches',
+  'Pricing Plans',
+  'FAQ',
+] as const;
+
+export function CmsPortal({ onBackToSite }: CmsPortalProps) {
+  const { content, updateContent, resetContent, replaceAllContent, storageError } = useCms();
+
+  const [sidebarArea, setSidebarArea] = useState<SidebarSection>('overview');
+  const [landingSubtab, setLandingSubtab] = useState<string>('All Sections');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [fieldFilter, setFieldFilter] = useState<FieldKindFilter>('all');
+  const [viewMode, setViewMode] = useState<ViewMode>('cards');
+  const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === 'Escape') {
+        setEditingCardId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const allCards = useMemo<CmsCardDescriptor[]>(() => {
+    const cards: CmsCardDescriptor[] = [];
+
+    // Company Logo & Navbar
+    cards.push({
+      id: 'company-logo',
+      group: 'Company Logo & Navigation',
+      title: 'Company Logo & Top Navbar',
+      subtitle: 'Header Logo Upload, Brand Name & Menu Links',
+      thumbnail: content.global.brandLogoUrl,
+      isLogoThumb: true,
+      monogram: content.global.brandName.charAt(0).toUpperCase() || 'P',
+      metricLeft: '8 fields',
+      metricRight: content.global.brandLogoUrl ? 'Custom logo' : 'Wordmark',
+      progressPercent: 100,
+      barColor: 'green',
+      statusKind: 'done',
+      previewLine: `${content.global.brandName}® • ${content.global.navbarJoinLabel}`,
+      hasImage: true,
+      pageScope: 'global',
+    });
+
+    // Partner Brand Logos Marquee
+    cards.push({
+      id: 'brand-marquee-settings',
+      group: 'Partner Brand Logos',
+      title: 'Brand Showcase Strip Settings',
+      subtitle: 'Heading below Navbar & in Shop',
+      thumbnail: '',
+      isLogoThumb: true,
+      monogram: String(content.brandMarquee.brands.length),
+      metricLeft: `${content.brandMarquee.brands.length} brands`,
+      metricRight: 'Marquee',
+      progressPercent: 100,
+      barColor: 'amber',
+      statusKind: 'active',
+      previewLine: content.brandMarquee.sectionLabel,
+      hasImage: false,
+      pageScope: 'brands',
+    });
+
+    content.brandMarquee.brands.forEach((brand, idx) => {
+      cards.push({
+        id: `brand:${brand.id}`,
+        group: 'Partner Brand Logos',
+        title: brand.name,
+        subtitle: brand.logoUrl ? 'Custom Uploaded Logo' : 'Built-in / Wordmark Logo',
+        thumbnail: brand.logoUrl,
+        isLogoThumb: true,
+        monogram: brand.name.trim().slice(0, 2).toUpperCase() || 'BR',
+        metricLeft: `Slot #${idx + 1}`,
+        metricRight: brand.logoUrl ? 'Custom PNG/SVG' : 'Active',
+        progressPercent: 100,
+        barColor: brand.logoUrl ? 'green' : 'blue',
+        statusKind: 'done',
+        previewLine: brand.logoUrl ? `Custom image • ${brand.name}` : `Marquee logo • ${brand.name}`,
+        hasImage: true,
+        pageScope: 'brands',
+      });
+    });
+
+    // Hero
+    cards.push({
+      id: 'hero-main',
+      group: 'Hero',
+      title: 'Hero Headline & Background',
+      subtitle: 'Landing Fold #1',
+      thumbnail: content.hero.backgroundImage,
+      metricLeft: '7 fields',
+      metricRight: '100%',
+      progressPercent: 100,
+      barColor: 'green',
+      statusKind: 'done',
+      previewLine: content.hero.headline,
+      hasImage: true,
+      pageScope: 'landing',
+    });
+
+    // Impact
+    cards.push({
+      id: 'impact-statement',
+      group: 'Impact & Numbers',
+      title: 'Editorial Statement & Cutouts',
+      subtitle: 'About Impact Banner',
+      thumbnail: content.impact.playerPillImage,
+      metricLeft: '7 fields',
+      metricRight: '100%',
+      progressPercent: 100,
+      barColor: 'blue',
+      statusKind: 'done',
+      previewLine: `${content.impact.statementPart1} ${content.impact.statementPart2}`,
+      hasImage: true,
+      pageScope: 'landing',
+    });
+
+    cards.push({
+      id: 'impact-bento',
+      group: 'Impact & Numbers',
+      title: 'Impact Bento Cards & Counters',
+      subtitle: '3 Cards + 4 Bottom Metrics',
+      thumbnail: content.impact.middleCardImage,
+      metricLeft: '14 fields',
+      metricRight: '100%',
+      progressPercent: 100,
+      barColor: 'green',
+      statusKind: 'done',
+      previewLine: `${content.impact.ourPeopleTitle}`,
+      hasImage: true,
+      pageScope: 'landing',
+    });
+
+    // Services
+    cards.push({
+      id: 'services-header',
+      group: 'Services',
+      title: 'Services Section Header',
+      subtitle: 'Section Copy',
+      thumbnail: content.services[0]?.image ?? content.hero.backgroundImage,
+      metricLeft: '3 fields',
+      metricRight: '100%',
+      progressPercent: 100,
+      barColor: 'amber',
+      statusKind: 'active',
+      previewLine: content.servicesHeader.title,
+      hasImage: false,
+      pageScope: 'landing',
+    });
+
+    content.services.forEach((srv, idx) => {
+      cards.push({
+        id: `service:${idx}`,
+        group: 'Services',
+        title: srv.title,
+        subtitle: `Service Card 0${idx + 1}`,
+        thumbnail: srv.image,
+        metricLeft: '3 fields',
+        metricRight: '100%',
+        progressPercent: 95,
+        barColor: idx % 2 === 0 ? 'green' : 'blue',
+        statusKind: 'done',
+        previewLine: srv.description,
+        hasImage: true,
+        pageScope: 'landing',
+      });
+    });
+
+    // How to Join
+    cards.push({
+      id: 'join-header',
+      group: 'How to Join',
+      title: 'How to Join Header',
+      subtitle: 'Section Heading',
+      thumbnail: content.joinSteps[0]?.image ?? content.hero.backgroundImage,
+      metricLeft: '2 fields',
+      metricRight: '100%',
+      progressPercent: 100,
+      barColor: 'amber',
+      statusKind: 'active',
+      previewLine: content.howToJoinHeader.title,
+      hasImage: false,
+      pageScope: 'landing',
+    });
+
+    content.joinSteps.forEach((step, idx) => {
+      cards.push({
+        id: `join:${idx}`,
+        group: 'How to Join',
+        title: `${step.number}. ${step.title}`,
+        subtitle: 'Onboarding Step',
+        thumbnail: step.image,
+        metricLeft: '4 fields',
+        metricRight: '100%',
+        progressPercent: 90,
+        barColor: 'blue',
+        statusKind: 'done',
+        previewLine: step.description,
+        hasImage: true,
+        pageScope: 'landing',
+      });
+    });
+
+    // Why Us
+    cards.push({
+      id: 'whyus-main',
+      group: 'Why Us',
+      title: 'Why Us Gallery & Stats',
+      subtitle: 'Tournaments, Members & Cards',
+      thumbnail: content.whyUs.slides[0]?.image ?? content.hero.backgroundImage,
+      metricLeft: '14 fields',
+      metricRight: '100%',
+      progressPercent: 100,
+      barColor: 'green',
+      statusKind: 'done',
+      previewLine: content.whyUs.title,
+      hasImage: true,
+      pageScope: 'landing',
+    });
+
+    // Testimonials & Coaches
+    content.testimonials.forEach((item, idx) => {
+      cards.push({
+        id: `testimonial:${idx}`,
+        group: 'Testimonials & Coaches',
+        title: item.name,
+        subtitle: item.role,
+        thumbnail: item.avatar,
+        metricLeft: '4 fields',
+        metricRight: '100%',
+        progressPercent: 92,
+        barColor: 'amber',
+        statusKind: 'done',
+        previewLine: item.quote,
+        hasImage: true,
+        pageScope: 'landing',
+      });
+    });
+
+    content.coaches.forEach((coach, idx) => {
+      cards.push({
+        id: `coach:${idx}`,
+        group: 'Testimonials & Coaches',
+        title: coach.name,
+        subtitle: `Coach — ${coach.role}`,
+        thumbnail: coach.image,
+        metricLeft: '3 fields',
+        metricRight: '100%',
+        progressPercent: 96,
+        barColor: 'blue',
+        statusKind: 'done',
+        previewLine: `${coach.name} • ${coach.role}`,
+        hasImage: true,
+        pageScope: 'landing',
+      });
+    });
+
+    // Pricing Plans
+    content.pricingPlans.forEach((plan, idx) => {
+      cards.push({
+        id: `plan:${idx}`,
+        group: 'Pricing Plans',
+        title: `${plan.name} Membership`,
+        subtitle: `${plan.price} ${plan.period}`,
+        thumbnail: content.impact.middleCardImage,
+        metricLeft: `${plan.features.length} perks`,
+        metricRight: '100%',
+        progressPercent: 100,
+        barColor: 'green',
+        statusKind: 'done',
+        previewLine: plan.subtitle,
+        hasImage: false,
+        pageScope: 'landing',
+      });
+    });
+
+    // FAQ
+    cards.push({
+      id: 'faq-header',
+      group: 'FAQ',
+      title: 'FAQ Heading & Showcase Card',
+      subtitle: 'Left Column Image & Copy',
+      thumbnail: content.faqHeader.cardImage,
+      metricLeft: '6 fields',
+      metricRight: '100%',
+      progressPercent: 100,
+      barColor: 'blue',
+      statusKind: 'done',
+      previewLine: content.faqHeader.title,
+      hasImage: true,
+      pageScope: 'landing',
+    });
+
+    content.faqs.forEach((faq, idx) => {
+      cards.push({
+        id: `faq:${idx}`,
+        group: 'FAQ',
+        title: faq.question,
+        subtitle: `FAQ Item 0${idx + 1}`,
+        thumbnail: content.faqHeader.cardImage,
+        metricLeft: '2 fields',
+        metricRight: '100%',
+        progressPercent: 88,
+        barColor: 'amber',
+        statusKind: 'done',
+        previewLine: faq.answer,
+        hasImage: false,
+        pageScope: 'landing',
+      });
+    });
+
+    // About Page
+    content.aboutPage.leaders.forEach((leader, idx) => {
+      cards.push({
+        id: `leader:${idx}`,
+        group: 'About Leadership',
+        title: leader.name,
+        subtitle: leader.role,
+        thumbnail: leader.image,
+        metricLeft: '5 fields',
+        metricRight: '100%',
+        progressPercent: 100,
+        barColor: 'green',
+        statusKind: 'done',
+        previewLine: leader.bio,
+        hasImage: true,
+        pageScope: 'about',
+      });
+    });
+
+    cards.push({
+      id: 'about-story',
+      group: 'About Story & Highlights',
+      title: 'About Copy, Founder Quote & Metrics',
+      subtitle: 'Headings, Pillars & 3 Highlight Cards',
+      thumbnail: content.aboutPage.leaders[0]?.image ?? content.hero.backgroundImage,
+      metricLeft: '12 fields',
+      metricRight: '100%',
+      progressPercent: 100,
+      barColor: 'blue',
+      statusKind: 'done',
+      previewLine: content.aboutPage.founderQuote,
+      hasImage: false,
+      pageScope: 'about',
+    });
+
+    // Shop Page
+    cards.push({
+      id: 'shop-header',
+      group: 'Shop Storefront',
+      title: 'Shop Title & Category Headers',
+      subtitle: `${content.shopPage.categories.length} Categories`,
+      thumbnail: content.shopPage.products[0]?.image ?? content.hero.backgroundImage,
+      metricLeft: '9 fields',
+      metricRight: '100%',
+      progressPercent: 100,
+      barColor: 'amber',
+      statusKind: 'done',
+      previewLine: content.shopPage.title,
+      hasImage: false,
+      pageScope: 'shop',
+    });
+
+    content.shopPage.products.forEach((prod) => {
+      cards.push({
+        id: `product:${prod.id}`,
+        group: `Shop — ${prod.category.toUpperCase()}`,
+        title: prod.name,
+        subtitle: `${prod.edition} • €${prod.price}`,
+        thumbnail: prod.image,
+        metricLeft: `€${prod.price}`,
+        metricRight: `${prod.variants.length} variants`,
+        progressPercent: 95,
+        barColor: prod.price > 100 ? 'blue' : 'green',
+        statusKind: 'done',
+        previewLine: prod.description,
+        hasImage: true,
+        pageScope: 'shop',
+      });
+    });
+
+    // Global & Contact
+    cards.push({
+      id: 'global-brand',
+      group: 'Navigation, CTA & Footer',
+      title: 'Bottom CTA Banner, Footer & Socials',
+      subtitle: 'CTA Buttons, Community Card, Social Links & Copyright',
+      thumbnail: content.global.ctaBackgroundImage,
+      metricLeft: '14 fields',
+      metricRight: '100%',
+      progressPercent: 100,
+      barColor: 'green',
+      statusKind: 'done',
+      previewLine: content.global.ctaTitle,
+      hasImage: true,
+      pageScope: 'global',
+    });
+
+    cards.push({
+      id: 'contact-page',
+      group: 'Contact Page',
+      title: 'Contact Page Headline & Image',
+      subtitle: 'Booking & Inquiry Page',
+      thumbnail: content.contactPage.image,
+      metricLeft: '3 fields',
+      metricRight: '100%',
+      progressPercent: 100,
+      barColor: 'blue',
+      statusKind: 'done',
+      previewLine: content.contactPage.title,
+      hasImage: true,
+      pageScope: 'global',
+    });
+
+    return cards;
+  }, [content]);
+
+  const filteredCards = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return allCards.filter((card) => {
+      if (sidebarArea === 'landing' && card.pageScope !== 'landing') return false;
+      if (sidebarArea === 'brands' && card.pageScope !== 'brands') return false;
+      if (sidebarArea === 'about' && card.pageScope !== 'about') return false;
+      if (sidebarArea === 'shop' && card.pageScope !== 'shop') return false;
+      if (sidebarArea === 'global' && card.pageScope !== 'global') return false;
+      if (sidebarArea === 'media' && !card.hasImage) return false;
+
+      if (sidebarArea === 'landing' && landingSubtab !== 'All Sections' && card.group !== landingSubtab) {
+        return false;
+      }
+
+      if (fieldFilter === 'media' && !card.hasImage) return false;
+      if (fieldFilter === 'text' && card.hasImage && card.group === 'Shop — JERSEY') return false;
+
+      if (q) {
+        const hay = `${card.title} ${card.subtitle} ${card.group} ${card.previewLine}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allCards, sidebarArea, landingSubtab, fieldFilter, searchQuery]);
+
+  const groupedCards = useMemo(() => {
+    const map = new Map<string, CmsCardDescriptor[]>();
+    for (const card of filteredCards) {
+      const list = map.get(card.group) ?? [];
+      list.push(card);
+      map.set(card.group, list);
+    }
+    return Array.from(map.entries());
+  }, [filteredCards]);
+
+  const handleAddNewBrand = () => {
+    const id = `brand-${Date.now()}`;
+    const nextBrand: PartnerBrandItem = {
+      id,
+      name: 'New Partner Brand',
+      logoUrl: '',
+    };
+    updateContent((prev) => ({
+      ...prev,
+      brandMarquee: {
+        ...prev.brandMarquee,
+        brands: upsertBrandInContent(prev.brandMarquee.brands, nextBrand),
+      },
+    }));
+    setSidebarArea('brands');
+    setEditingCardId(`brand:${id}`);
+  };
+
+  const handleAddNewProduct = () => {
+    const id = `custom-product-${Date.now()}`;
+    const nextProduct: ShopProduct = {
+      id,
+      name: 'New Pro Sports Gear',
+      category: 'accessories',
+      edition: 'NEW DROP 2026',
+      price: 45,
+      image: content.hero.backgroundImage,
+      objectPosition: 'center center',
+      variants: ['Standard', 'Pro'],
+      description: 'Newly added product from PADELON® Studio CMS.',
+      specs: ['Club Grade', 'Official Stock'],
+    };
+    updateContent((prev) => ({
+      ...prev,
+      shopPage: {
+        ...prev.shopPage,
+        products: upsertProductInContent(prev.shopPage.products, nextProduct),
+      },
+    }));
+    setSidebarArea('shop');
+    setEditingCardId(`product:${id}`);
+  };
+
+  const handleExportJson = () => {
+    const blob = new Blob([JSON.stringify(content, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'padelon-cms-content.json';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportJson = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        replaceAllContent(parsed as SiteContent);
+        setImportStatus('Content imported cleanly.');
+        setTimeout(() => setImportStatus(null), 3000);
+      } catch {
+        setImportStatus('Invalid JSON file.');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const renderDrawerContent = () => {
+    if (!editingCardId) return null;
+
+    if (editingCardId === 'hero-main') {
+      return (
+        <div className="space-y-4">
+          <CmsTextField
+            label="Hero Main Headline"
+            value={content.hero.headline}
+            onChange={(val) =>
+              updateContent((p) => ({ ...p, hero: { ...p.hero, headline: val } }))
+            }
+          />
+          <CmsTextField
+            label="Hero Subtitle"
+            multiline
+            value={content.hero.subtitle}
+            onChange={(val) =>
+              updateContent((p) => ({ ...p, hero: { ...p.hero, subtitle: val } }))
+            }
+          />
+          <CmsTextField
+            label="Top Community Blurb"
+            multiline
+            value={content.hero.topBlurb}
+            onChange={(val) =>
+              updateContent((p) => ({ ...p, hero: { ...p.hero, topBlurb: val } }))
+            }
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <CmsTextField
+              label="Primary CTA Label"
+              value={content.hero.primaryCtaLabel}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  hero: { ...p.hero, primaryCtaLabel: val },
+                }))
+              }
+            />
+            <CmsTextField
+              label="Secondary CTA Label"
+              value={content.hero.secondaryCtaLabel}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  hero: { ...p.hero, secondaryCtaLabel: val },
+                }))
+              }
+            />
+          </div>
+          <CmsImageField
+            label="Hero Full-Bleed Background Photo"
+            value={content.hero.backgroundImage}
+            defaultUrl={DEFAULT_SITE_CONTENT.hero.backgroundImage}
+            onChange={(url) =>
+              updateContent((p) => ({
+                ...p,
+                hero: { ...p.hero, backgroundImage: url },
+              }))
+            }
+          />
+          <div className="space-y-2.5 pt-2 border-t border-black/[0.06]">
+            <p className="text-[12px] font-semibold text-[#111111]">Hero Avatar Cluster</p>
+            {content.hero.avatarImages.map((imgUrl, i) => (
+              <CmsImageField
+                key={i}
+                label={`Avatar ${i + 1}`}
+                value={imgUrl}
+                defaultUrl={DEFAULT_SITE_CONTENT.hero.avatarImages[i]}
+                onChange={(url) =>
+                  updateContent((p) => {
+                    const next = [...p.hero.avatarImages];
+                    next[i] = url;
+                    return { ...p, hero: { ...p.hero, avatarImages: next } };
+                  })
+                }
+              />
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    if (editingCardId === 'impact-statement') {
+      return (
+        <div className="space-y-4">
+          <CmsTextField
+            label="Statement Part 1"
+            value={content.impact.statementPart1}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                impact: { ...p.impact, statementPart1: val },
+              }))
+            }
+          />
+          <CmsTextField
+            label="Statement Part 2"
+            value={content.impact.statementPart2}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                impact: { ...p.impact, statementPart2: val },
+              }))
+            }
+          />
+          <CmsTextField
+            label="Statement Part 3"
+            multiline
+            value={content.impact.statementPart3}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                impact: { ...p.impact, statementPart3: val },
+              }))
+            }
+          />
+          <CmsTextField
+            label="Statement Part 4"
+            value={content.impact.statementPart4}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                impact: { ...p.impact, statementPart4: val },
+              }))
+            }
+          />
+          <CmsImageField
+            label="Inline Player Cutout"
+            value={content.impact.believeCutoutImage}
+            defaultUrl={DEFAULT_SITE_CONTENT.impact.believeCutoutImage}
+            onChange={(url) =>
+              updateContent((p) => ({
+                ...p,
+                impact: { ...p.impact, believeCutoutImage: url },
+              }))
+            }
+          />
+          <CmsImageField
+            label="Inline Player Pill"
+            value={content.impact.playerPillImage}
+            defaultUrl={DEFAULT_SITE_CONTENT.impact.playerPillImage}
+            onChange={(url) =>
+              updateContent((p) => ({
+                ...p,
+                impact: { ...p.impact, playerPillImage: url },
+              }))
+            }
+          />
+          <CmsImageField
+            label="Inline Racket Pill"
+            value={content.impact.racketPillImage}
+            defaultUrl={DEFAULT_SITE_CONTENT.impact.racketPillImage}
+            onChange={(url) =>
+              updateContent((p) => ({
+                ...p,
+                impact: { ...p.impact, racketPillImage: url },
+              }))
+            }
+          />
+        </div>
+      );
+    }
+
+    if (editingCardId === 'impact-bento') {
+      return (
+        <div className="space-y-4">
+          <CmsTextField
+            label="Card 1 Label"
+            value={content.impact.ourPeopleLabel}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                impact: { ...p.impact, ourPeopleLabel: val },
+              }))
+            }
+          />
+          <CmsTextField
+            label="Card 1 Title"
+            multiline
+            value={content.impact.ourPeopleTitle}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                impact: { ...p.impact, ourPeopleTitle: val },
+              }))
+            }
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <CmsTextField
+              label="Card 1 Button"
+              value={content.impact.ourPeopleButtonLabel}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  impact: { ...p.impact, ourPeopleButtonLabel: val },
+                }))
+              }
+            />
+            <CmsTextField
+              label="Avatar Count Badge"
+              value={content.impact.peopleCountBadge}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  impact: { ...p.impact, peopleCountBadge: val },
+                }))
+              }
+            />
+          </div>
+          <CmsImageField
+            label="Card 2 Background Photo"
+            value={content.impact.middleCardImage}
+            defaultUrl={DEFAULT_SITE_CONTENT.impact.middleCardImage}
+            onChange={(url) =>
+              updateContent((p) => ({
+                ...p,
+                impact: { ...p.impact, middleCardImage: url },
+              }))
+            }
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <CmsNumberField
+              label="Card 2 Counter"
+              step={0.1}
+              value={content.impact.middleCardStatTarget}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  impact: { ...p.impact, middleCardStatTarget: val },
+                }))
+              }
+            />
+            <CmsTextField
+              label="Card 2 Counter Suffix"
+              value={content.impact.middleCardStatSuffix}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  impact: { ...p.impact, middleCardStatSuffix: val },
+                }))
+              }
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <CmsNumberField
+              label="Card 3 Percentage"
+              value={content.impact.impactCardTarget}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  impact: { ...p.impact, impactCardTarget: val },
+                }))
+              }
+            />
+            <CmsTextField
+              label="Numbers Row Heading"
+              value={content.impact.numbersHeading}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  impact: { ...p.impact, numbersHeading: val },
+                }))
+              }
+            />
+          </div>
+          <div className="space-y-3 pt-2 border-t border-black/[0.06]">
+            <p className="text-[12px] font-semibold text-[#111111]">Bottom 4 Metrics</p>
+            {content.impact.numbersMetrics.map((m, idx) => (
+              <div key={idx} className="grid grid-cols-3 gap-2">
+                <CmsNumberField
+                  label={`Metric ${idx + 1}`}
+                  step={0.1}
+                  value={m.target}
+                  onChange={(val) =>
+                    updateContent((p) => {
+                      const next = p.impact.numbersMetrics.map((item, i) =>
+                        i === idx ? { ...item, target: val } : item
+                      );
+                      return { ...p, impact: { ...p.impact, numbersMetrics: next } };
+                    })
+                  }
+                />
+                <CmsTextField
+                  label="Suffix"
+                  value={m.suffix}
+                  onChange={(val) =>
+                    updateContent((p) => {
+                      const next = p.impact.numbersMetrics.map((item, i) =>
+                        i === idx ? { ...item, suffix: val } : item
+                      );
+                      return { ...p, impact: { ...p.impact, numbersMetrics: next } };
+                    })
+                  }
+                />
+                <CmsTextField
+                  label="Label"
+                  value={m.label}
+                  onChange={(val) =>
+                    updateContent((p) => {
+                      const next = p.impact.numbersMetrics.map((item, i) =>
+                        i === idx ? { ...item, label: val } : item
+                      );
+                      return { ...p, impact: { ...p.impact, numbersMetrics: next } };
+                    })
+                  }
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    if (editingCardId === 'services-header') {
+      return (
+        <div className="space-y-4">
+          <CmsTextField
+            label="Section Badge"
+            value={content.servicesHeader.badge}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                servicesHeader: { ...p.servicesHeader, badge: val },
+              }))
+            }
+          />
+          <CmsTextField
+            label="Section Heading"
+            value={content.servicesHeader.title}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                servicesHeader: { ...p.servicesHeader, title: val },
+              }))
+            }
+          />
+          <CmsTextField
+            label="Section Subtitle"
+            multiline
+            value={content.servicesHeader.subtitle}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                servicesHeader: { ...p.servicesHeader, subtitle: val },
+              }))
+            }
+          />
+        </div>
+      );
+    }
+
+    if (editingCardId.startsWith('service:')) {
+      const idx = Number(editingCardId.split(':')[1]);
+      const srv = content.services[idx];
+      if (!srv) return null;
+      return (
+        <div className="space-y-4">
+          <CmsTextField
+            label="Service Title"
+            value={srv.title}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                services: p.services.map((s, i) => (i === idx ? { ...s, title: val } : s)),
+              }))
+            }
+          />
+          <CmsTextField
+            label="Service Description"
+            multiline
+            value={srv.description}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                services: p.services.map((s, i) =>
+                  i === idx ? { ...s, description: val } : s
+                ),
+              }))
+            }
+          />
+          <CmsImageField
+            label="Service Card Photo"
+            value={srv.image}
+            defaultUrl={DEFAULT_SITE_CONTENT.services[idx]?.image}
+            onChange={(url) =>
+              updateContent((p) => ({
+                ...p,
+                services: p.services.map((s, i) => (i === idx ? { ...s, image: url } : s)),
+              }))
+            }
+          />
+        </div>
+      );
+    }
+
+    if (editingCardId === 'join-header') {
+      return (
+        <div className="space-y-4">
+          <CmsTextField
+            label="Badge"
+            value={content.howToJoinHeader.badge}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                howToJoinHeader: { ...p.howToJoinHeader, badge: val },
+              }))
+            }
+          />
+          <CmsTextField
+            label="Heading"
+            value={content.howToJoinHeader.title}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                howToJoinHeader: { ...p.howToJoinHeader, title: val },
+              }))
+            }
+          />
+        </div>
+      );
+    }
+
+    if (editingCardId.startsWith('join:')) {
+      const idx = Number(editingCardId.split(':')[1]);
+      const step = content.joinSteps[idx];
+      if (!step) return null;
+      return (
+        <div className="space-y-4">
+          <CmsTextField
+            label="Step Number"
+            value={step.number}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                joinSteps: p.joinSteps.map((s, i) => (i === idx ? { ...s, number: val } : s)),
+              }))
+            }
+          />
+          <CmsTextField
+            label="Step Title"
+            value={step.title}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                joinSteps: p.joinSteps.map((s, i) => (i === idx ? { ...s, title: val } : s)),
+              }))
+            }
+          />
+          <CmsTextField
+            label="Step Description"
+            multiline
+            value={step.description}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                joinSteps: p.joinSteps.map((s, i) =>
+                  i === idx ? { ...s, description: val } : s
+                ),
+              }))
+            }
+          />
+          <CmsImageField
+            label="Step Showcase Photo"
+            value={step.image}
+            defaultUrl={DEFAULT_SITE_CONTENT.joinSteps[idx]?.image}
+            onChange={(url) =>
+              updateContent((p) => ({
+                ...p,
+                joinSteps: p.joinSteps.map((s, i) => (i === idx ? { ...s, image: url } : s)),
+              }))
+            }
+          />
+        </div>
+      );
+    }
+
+    if (editingCardId === 'whyus-main') {
+      return (
+        <div className="space-y-4">
+          <CmsTextField
+            label="Section Badge"
+            value={content.whyUs.badge}
+            onChange={(val) =>
+              updateContent((p) => ({ ...p, whyUs: { ...p.whyUs, badge: val } }))
+            }
+          />
+          <CmsTextField
+            label="Section Title"
+            value={content.whyUs.title}
+            onChange={(val) =>
+              updateContent((p) => ({ ...p, whyUs: { ...p.whyUs, title: val } }))
+            }
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <CmsNumberField
+              label="Tournaments Count"
+              value={content.whyUs.trophyTarget}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  whyUs: { ...p.whyUs, trophyTarget: val },
+                }))
+              }
+            />
+            <CmsTextField
+              label="Tournaments Label"
+              value={content.whyUs.trophyLabel}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  whyUs: { ...p.whyUs, trophyLabel: val },
+                }))
+              }
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <CmsNumberField
+              label="Active Members Count"
+              value={content.whyUs.membersTarget}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  whyUs: { ...p.whyUs, membersTarget: val },
+                }))
+              }
+            />
+            <CmsTextField
+              label="Active Members Label"
+              value={content.whyUs.membersLabel}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  whyUs: { ...p.whyUs, membersLabel: val },
+                }))
+              }
+            />
+          </div>
+          {content.whyUs.slides.map((slide, idx) => (
+            <CmsImageField
+              key={slide.id}
+              label={`Slideshow Image ${idx + 1}`}
+              value={slide.image}
+              defaultUrl={DEFAULT_SITE_CONTENT.whyUs.slides[idx]?.image}
+              onChange={(url) =>
+                updateContent((p) => ({
+                  ...p,
+                  whyUs: {
+                    ...p.whyUs,
+                    slides: p.whyUs.slides.map((s, i) =>
+                      i === idx ? { ...s, image: url } : s
+                    ),
+                  },
+                }))
+              }
+            />
+          ))}
+          <CmsImageField
+            label="Social Play Card Image"
+            value={content.whyUs.socialPlayImage}
+            defaultUrl={DEFAULT_SITE_CONTENT.whyUs.socialPlayImage}
+            onChange={(url) =>
+              updateContent((p) => ({
+                ...p,
+                whyUs: { ...p.whyUs, socialPlayImage: url },
+              }))
+            }
+          />
+          <CmsImageField
+            label="Expert Coaching Card Image"
+            value={content.whyUs.coachingImage}
+            defaultUrl={DEFAULT_SITE_CONTENT.whyUs.coachingImage}
+            onChange={(url) =>
+              updateContent((p) => ({
+                ...p,
+                whyUs: { ...p.whyUs, coachingImage: url },
+              }))
+            }
+          />
+        </div>
+      );
+    }
+
+    if (editingCardId.startsWith('testimonial:')) {
+      const idx = Number(editingCardId.split(':')[1]);
+      const t = content.testimonials[idx];
+      if (!t) return null;
+      return (
+        <div className="space-y-4">
+          <CmsTextField
+            label="Member Name"
+            value={t.name}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                testimonials: p.testimonials.map((x, i) =>
+                  i === idx ? { ...x, name: val } : x
+                ),
+              }))
+            }
+          />
+          <CmsTextField
+            label="Role / Subtitle"
+            value={t.role}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                testimonials: p.testimonials.map((x, i) =>
+                  i === idx ? { ...x, role: val } : x
+                ),
+              }))
+            }
+          />
+          <CmsTextField
+            label="Quote"
+            multiline
+            value={t.quote}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                testimonials: p.testimonials.map((x, i) =>
+                  i === idx ? { ...x, quote: val } : x
+                ),
+              }))
+            }
+          />
+          <CmsImageField
+            label="Member Avatar"
+            value={t.avatar}
+            defaultUrl={DEFAULT_SITE_CONTENT.testimonials[idx]?.avatar}
+            onChange={(url) =>
+              updateContent((p) => ({
+                ...p,
+                testimonials: p.testimonials.map((x, i) =>
+                  i === idx ? { ...x, avatar: url } : x
+                ),
+              }))
+            }
+          />
+        </div>
+      );
+    }
+
+    if (editingCardId.startsWith('coach:')) {
+      const idx = Number(editingCardId.split(':')[1]);
+      const c = content.coaches[idx];
+      if (!c) return null;
+      return (
+        <div className="space-y-4">
+          <CmsTextField
+            label="Coach Section Badge"
+            value={content.coachesHeader.badge}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                coachesHeader: { ...p.coachesHeader, badge: val },
+              }))
+            }
+          />
+          <CmsTextField
+            label="Coach Section Title"
+            value={content.coachesHeader.title}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                coachesHeader: { ...p.coachesHeader, title: val },
+              }))
+            }
+          />
+          <CmsTextField
+            label="Coach Name"
+            value={c.name}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                coaches: p.coaches.map((x, i) => (i === idx ? { ...x, name: val } : x)),
+              }))
+            }
+          />
+          <CmsTextField
+            label="Coach Specialty"
+            value={c.role}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                coaches: p.coaches.map((x, i) => (i === idx ? { ...x, role: val } : x)),
+              }))
+            }
+          />
+          <CmsImageField
+            label="Coach Portrait"
+            value={c.image}
+            defaultUrl={DEFAULT_SITE_CONTENT.coaches[idx]?.image}
+            onChange={(url) =>
+              updateContent((p) => ({
+                ...p,
+                coaches: p.coaches.map((x, i) => (i === idx ? { ...x, image: url } : x)),
+              }))
+            }
+          />
+        </div>
+      );
+    }
+
+    if (editingCardId.startsWith('plan:')) {
+      const idx = Number(editingCardId.split(':')[1]);
+      const plan = content.pricingPlans[idx];
+      if (!plan) return null;
+      return (
+        <div className="space-y-4">
+          <CmsTextField
+            label="Pricing Section Heading"
+            value={content.pricingHeader.title}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                pricingHeader: { ...p.pricingHeader, title: val },
+              }))
+            }
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <CmsTextField
+              label="Plan Name"
+              value={plan.name}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  pricingPlans: p.pricingPlans.map((pl, i) =>
+                    i === idx ? { ...pl, name: val } : pl
+                  ),
+                }))
+              }
+            />
+            <CmsTextField
+              label="Badge"
+              value={plan.badge}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  pricingPlans: p.pricingPlans.map((pl, i) =>
+                    i === idx ? { ...pl, badge: val } : pl
+                  ),
+                }))
+              }
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <CmsTextField
+              label="Price (e.g. €59)"
+              value={plan.price}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  pricingPlans: p.pricingPlans.map((pl, i) =>
+                    i === idx ? { ...pl, price: val } : pl
+                  ),
+                }))
+              }
+            />
+            <CmsTextField
+              label="Period"
+              value={plan.period}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  pricingPlans: p.pricingPlans.map((pl, i) =>
+                    i === idx ? { ...pl, period: val } : pl
+                  ),
+                }))
+              }
+            />
+          </div>
+          <CmsTextField
+            label="Plan Subtitle"
+            multiline
+            value={plan.subtitle}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                pricingPlans: p.pricingPlans.map((pl, i) =>
+                  i === idx ? { ...pl, subtitle: val } : pl
+                ),
+              }))
+            }
+          />
+          <CmsTextField
+            label="Footer Tagline"
+            value={plan.footerNote}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                pricingPlans: p.pricingPlans.map((pl, i) =>
+                  i === idx ? { ...pl, footerNote: val } : pl
+                ),
+              }))
+            }
+          />
+          <CmsTextField
+            label="Included Features (one per line)"
+            multiline
+            value={plan.features.join('\n')}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                pricingPlans: p.pricingPlans.map((pl, i) =>
+                  i === idx
+                    ? {
+                        ...pl,
+                        features: val
+                          .split('\n')
+                          .map((s) => s.trim())
+                          .filter(Boolean),
+                      }
+                    : pl
+                ),
+              }))
+            }
+          />
+        </div>
+      );
+    }
+
+    if (editingCardId === 'faq-header') {
+      return (
+        <div className="space-y-4">
+          <CmsTextField
+            label="FAQ Heading"
+            value={content.faqHeader.title}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                faqHeader: { ...p.faqHeader, title: val },
+              }))
+            }
+          />
+          <CmsTextField
+            label="Card Title Prefix"
+            value={content.faqHeader.cardTitlePrefix}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                faqHeader: { ...p.faqHeader, cardTitlePrefix: val },
+              }))
+            }
+          />
+          <CmsTextField
+            label="Card Highlight Words"
+            value={content.faqHeader.cardTitleHighlight}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                faqHeader: { ...p.faqHeader, cardTitleHighlight: val },
+              }))
+            }
+          />
+          <CmsTextField
+            label="Card Subtitle"
+            value={content.faqHeader.cardSubtitle}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                faqHeader: { ...p.faqHeader, cardSubtitle: val },
+              }))
+            }
+          />
+          <CmsImageField
+            label="FAQ Photo Card"
+            value={content.faqHeader.cardImage}
+            defaultUrl={DEFAULT_SITE_CONTENT.faqHeader.cardImage}
+            onChange={(url) =>
+              updateContent((p) => ({
+                ...p,
+                faqHeader: { ...p.faqHeader, cardImage: url },
+              }))
+            }
+          />
+        </div>
+      );
+    }
+
+    if (editingCardId.startsWith('faq:')) {
+      const idx = Number(editingCardId.split(':')[1]);
+      const faq = content.faqs[idx];
+      if (!faq) return null;
+      return (
+        <div className="space-y-4">
+          <CmsTextField
+            label="Question"
+            value={faq.question}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                faqs: p.faqs.map((f, i) => (i === idx ? { ...f, question: val } : f)),
+              }))
+            }
+          />
+          <CmsTextField
+            label="Answer"
+            multiline
+            value={faq.answer}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                faqs: p.faqs.map((f, i) => (i === idx ? { ...f, answer: val } : f)),
+              }))
+            }
+          />
+        </div>
+      );
+    }
+
+    if (editingCardId.startsWith('leader:')) {
+      const idx = Number(editingCardId.split(':')[1]);
+      const leader = content.aboutPage.leaders[idx];
+      if (!leader) return null;
+      return (
+        <div className="space-y-4">
+          <CmsTextField
+            label="Full Name"
+            value={leader.name}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                aboutPage: {
+                  ...p.aboutPage,
+                  leaders: p.aboutPage.leaders.map((l, i) =>
+                    i === idx ? { ...l, name: val } : l
+                  ),
+                },
+              }))
+            }
+          />
+          <CmsTextField
+            label="Title / Role (e.g. Founder or Director & CMO)"
+            value={leader.role}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                aboutPage: {
+                  ...p.aboutPage,
+                  leaders: p.aboutPage.leaders.map((l, i) =>
+                    i === idx ? { ...l, role: val } : l
+                  ),
+                },
+              }))
+            }
+          />
+          <CmsTextField
+            label="Introduction Bio (shown inside glass reveal)"
+            multiline
+            value={leader.bio}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                aboutPage: {
+                  ...p.aboutPage,
+                  leaders: p.aboutPage.leaders.map((l, i) =>
+                    i === idx ? { ...l, bio: val } : l
+                  ),
+                },
+              }))
+            }
+          />
+          <CmsTextField
+            label="Focus Area"
+            value={leader.focusArea}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                aboutPage: {
+                  ...p.aboutPage,
+                  leaders: p.aboutPage.leaders.map((l, i) =>
+                    i === idx ? { ...l, focusArea: val } : l
+                  ),
+                },
+              }))
+            }
+          />
+          <CmsImageField
+            label="Studio Portrait Image"
+            value={leader.image}
+            defaultUrl={DEFAULT_SITE_CONTENT.aboutPage.leaders[idx]?.image}
+            onChange={(url) =>
+              updateContent((p) => ({
+                ...p,
+                aboutPage: {
+                  ...p.aboutPage,
+                  leaders: p.aboutPage.leaders.map((l, i) =>
+                    i === idx ? { ...l, image: url } : l
+                  ),
+                },
+              }))
+            }
+          />
+        </div>
+      );
+    }
+
+    if (editingCardId === 'about-story') {
+      return (
+        <div className="space-y-4">
+          <CmsTextField
+            label="About Hero Muted Line"
+            value={content.aboutPage.headingMuted}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                aboutPage: { ...p.aboutPage, headingMuted: val },
+              }))
+            }
+          />
+          <CmsTextField
+            label="About Hero Bold Line"
+            value={content.aboutPage.headingStrong}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                aboutPage: { ...p.aboutPage, headingStrong: val },
+              }))
+            }
+          />
+          <CmsTextField
+            label="Story Section Heading"
+            value={content.aboutPage.storyTitle}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                aboutPage: { ...p.aboutPage, storyTitle: val },
+              }))
+            }
+          />
+          <CmsTextField
+            label="Founder Statement Quote"
+            multiline
+            value={content.aboutPage.founderQuote}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                aboutPage: { ...p.aboutPage, founderQuote: val },
+              }))
+            }
+          />
+          <div className="space-y-3 pt-2 border-t border-black/[0.06]">
+            <p className="text-[12px] font-semibold text-[#111111]">Story Pillars</p>
+            {content.aboutPage.storyPillars.map((pillar, idx) => (
+              <div key={pillar.number} className="space-y-2 p-2.5 rounded-lg bg-[#FAFAFB]">
+                <CmsTextField
+                  label={`Pillar ${pillar.number} Title`}
+                  value={pillar.title}
+                  onChange={(val) =>
+                    updateContent((p) => ({
+                      ...p,
+                      aboutPage: {
+                        ...p.aboutPage,
+                        storyPillars: p.aboutPage.storyPillars.map((sp, i) =>
+                          i === idx ? { ...sp, title: val } : sp
+                        ),
+                      },
+                    }))
+                  }
+                />
+                <CmsTextField
+                  label="Description"
+                  multiline
+                  value={pillar.description}
+                  onChange={(val) =>
+                    updateContent((p) => ({
+                      ...p,
+                      aboutPage: {
+                        ...p.aboutPage,
+                        storyPillars: p.aboutPage.storyPillars.map((sp, i) =>
+                          i === idx ? { ...sp, description: val } : sp
+                        ),
+                      },
+                    }))
+                  }
+                />
+              </div>
+            ))}
+          </div>
+          <div className="space-y-3 pt-2 border-t border-black/[0.06]">
+            <p className="text-[12px] font-semibold text-[#111111]">About Highlights</p>
+            {content.aboutPage.highlights.map((hl, idx) => (
+              <div key={idx} className="grid grid-cols-3 gap-2">
+                <CmsTextField
+                  label="Stat"
+                  value={hl.value}
+                  onChange={(val) =>
+                    updateContent((p) => ({
+                      ...p,
+                      aboutPage: {
+                        ...p.aboutPage,
+                        highlights: p.aboutPage.highlights.map((h, i) =>
+                          i === idx ? { ...h, value: val } : h
+                        ),
+                      },
+                    }))
+                  }
+                />
+                <div className="col-span-2">
+                  <CmsTextField
+                    label="Label"
+                    value={hl.label}
+                    onChange={(val) =>
+                      updateContent((p) => ({
+                        ...p,
+                        aboutPage: {
+                          ...p.aboutPage,
+                          highlights: p.aboutPage.highlights.map((h, i) =>
+                            i === idx ? { ...h, label: val } : h
+                          ),
+                        },
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    if (editingCardId === 'shop-header') {
+      return (
+        <div className="space-y-4">
+          <CmsTextField
+            label="Shop Page Title"
+            value={content.shopPage.title}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                shopPage: { ...p.shopPage, title: val },
+              }))
+            }
+          />
+          {content.shopPage.categories.map((cat, idx) => (
+            <div key={cat.id} className="space-y-2 p-2.5 rounded-lg bg-[#FAFAFB]">
+              <CmsTextField
+                label={`Category ${cat.number} Title`}
+                value={cat.label}
+                onChange={(val) =>
+                  updateContent((p) => ({
+                    ...p,
+                    shopPage: {
+                      ...p.shopPage,
+                      categories: p.shopPage.categories.map((c, i) =>
+                        i === idx ? { ...c, label: val } : c
+                      ),
+                    },
+                  }))
+                }
+              />
+              <CmsTextField
+                label="Category Description"
+                multiline
+                value={cat.description}
+                onChange={(val) =>
+                  updateContent((p) => ({
+                    ...p,
+                    shopPage: {
+                      ...p.shopPage,
+                      categories: p.shopPage.categories.map((c, i) =>
+                        i === idx ? { ...c, description: val } : c
+                      ),
+                    },
+                  }))
+                }
+              />
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    if (editingCardId.startsWith('product:')) {
+      const productId = editingCardId.slice('product:'.length);
+      const product = content.shopPage.products.find((p) => p.id === productId);
+      if (!product) return null;
+
+      const patchProduct = (patch: Partial<ShopProduct>) => {
+        const nextProduct = { ...product, ...patch };
+        updateContent((prev) => ({
+          ...prev,
+          shopPage: {
+            ...prev.shopPage,
+            products: upsertProductInContent(prev.shopPage.products, nextProduct),
+          },
+        }));
+      };
+
+      const defaultProd = DEFAULT_SITE_CONTENT.shopPage.products.find(
+        (p) => p.id === productId
+      );
+
+      return (
+        <div className="space-y-4">
+          <CmsTextField
+            label="Product Name"
+            value={product.name}
+            onChange={(val) => patchProduct({ name: val })}
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <CmsNumberField
+              label="Price (€)"
+              value={product.price}
+              onChange={(val) => patchProduct({ price: val })}
+            />
+            <div>
+              <label className="block text-[12px] font-medium text-[#374151] mb-1.5">
+                Category
+              </label>
+              <select
+                value={product.category}
+                onChange={(e) =>
+                  patchProduct({ category: e.target.value as ShopCategoryId })
+                }
+                className="w-full h-9 rounded-lg border border-black/[0.1] bg-[#FAFAFB] px-2.5 text-[13px] text-[#111111]"
+              >
+                <option value="jersey">Jersey</option>
+                <option value="accessories">Sports Accessories</option>
+                <option value="indoor">Indoor Games</option>
+                <option value="outdoor">Outdoor Games</option>
+              </select>
+            </div>
+          </div>
+          <CmsTextField
+            label="Edition Label"
+            value={product.edition}
+            onChange={(val) => patchProduct({ edition: val })}
+          />
+          <CmsTextField
+            label="Variants / Sizes (comma separated)"
+            value={product.variants.join(', ')}
+            onChange={(val) =>
+              patchProduct({
+                variants: val
+                  .split(',')
+                  .map((v) => v.trim())
+                  .filter(Boolean),
+              })
+            }
+          />
+          <CmsTextField
+            label="Description"
+            multiline
+            value={product.description}
+            onChange={(val) => patchProduct({ description: val })}
+          />
+          <CmsImageField
+            label="Product Showcase Photo"
+            value={product.image}
+            defaultUrl={defaultProd?.image}
+            onChange={(url) => patchProduct({ image: url })}
+          />
+
+          <div className="pt-3 border-t border-black/[0.06] flex justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                updateContent((prev) => ({
+                  ...prev,
+                  shopPage: {
+                    ...prev.shopPage,
+                    products: deleteProductFromContent(
+                      prev.shopPage.products,
+                      product.id
+                    ),
+                  },
+                }));
+                setEditingCardId(null);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-50 text-red-700 hover:bg-red-100 text-[12px] font-medium cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Remove Product
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (editingCardId === 'company-logo') {
+      return (
+        <div className="space-y-4">
+          <CmsImageField
+            label="Company Logo Image (Navbar & Footer Emblem)"
+            value={content.global.brandLogoUrl}
+            defaultUrl=""
+            isLogo
+            allowClear
+            onChange={(url) =>
+              updateContent((p) => ({
+                ...p,
+                global: { ...p.global, brandLogoUrl: url },
+              }))
+            }
+          />
+          <CmsToggleField
+            label="Show Brand Name Text Beside Logo"
+            hint="Disable if your uploaded logo image already includes the company name"
+            checked={content.global.showBrandTextWithLogo}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                global: { ...p.global, showBrandTextWithLogo: val },
+              }))
+            }
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <CmsTextField
+              label="Company / Brand Name"
+              value={content.global.brandName}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  global: { ...p.global, brandName: val },
+                }))
+              }
+            />
+            <CmsTextField
+              label="Navbar Join CTA Button"
+              value={content.global.navbarJoinLabel}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  global: { ...p.global, navbarJoinLabel: val },
+                }))
+              }
+            />
+          </div>
+          <div className="space-y-2.5 pt-2 border-t border-black/[0.06]">
+            <p className="text-[12px] font-semibold text-[#111111]">Navigation Menu Labels</p>
+            <div className="grid grid-cols-2 gap-3">
+              <CmsTextField
+                label="Home Link Label"
+                value={content.global.navHomeLabel}
+                onChange={(val) =>
+                  updateContent((p) => ({
+                    ...p,
+                    global: { ...p.global, navHomeLabel: val },
+                  }))
+                }
+              />
+              <CmsTextField
+                label="About Link Label"
+                value={content.global.navAboutLabel}
+                onChange={(val) =>
+                  updateContent((p) => ({
+                    ...p,
+                    global: { ...p.global, navAboutLabel: val },
+                  }))
+                }
+              />
+              <CmsTextField
+                label="Shop Link Label"
+                value={content.global.navShopLabel}
+                onChange={(val) =>
+                  updateContent((p) => ({
+                    ...p,
+                    global: { ...p.global, navShopLabel: val },
+                  }))
+                }
+              />
+              <CmsTextField
+                label="Membership Link Label"
+                value={content.global.navMembershipLabel}
+                onChange={(val) =>
+                  updateContent((p) => ({
+                    ...p,
+                    global: { ...p.global, navMembershipLabel: val },
+                  }))
+                }
+              />
+              <CmsTextField
+                label="Contact Link Label (Footer)"
+                value={content.global.navContactLabel}
+                onChange={(val) =>
+                  updateContent((p) => ({
+                    ...p,
+                    global: { ...p.global, navContactLabel: val },
+                  }))
+                }
+              />
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (editingCardId === 'brand-marquee-settings') {
+      return (
+        <div className="space-y-4">
+          <CmsTextField
+            label="Brand Showcase Strip Heading"
+            value={content.brandMarquee.sectionLabel}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                brandMarquee: { ...p.brandMarquee, sectionLabel: val },
+              }))
+            }
+          />
+          <div className="rounded-xl border border-black/[0.08] bg-[#FAFAFB] p-3.5 space-y-2.5">
+            <p className="text-[12px] font-medium text-[#111111]">
+              Active Store Brands ({content.brandMarquee.brands.length})
+            </p>
+            <p className="text-[12px] text-[#6B7280]">
+              Select any brand card in Partner Brand Logos to upload its custom PNG/SVG logo or
+              rename it, or click below to add another sports brand.
+            </p>
+            <button
+              type="button"
+              onClick={handleAddNewBrand}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A] text-[12px] font-medium cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add New Brand Logo
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (editingCardId.startsWith('brand:')) {
+      const brandId = editingCardId.slice('brand:'.length);
+      const brand = content.brandMarquee.brands.find((b) => b.id === brandId);
+      if (!brand) return null;
+
+      const patchBrand = (patch: Partial<PartnerBrandItem>) => {
+        const nextBrand = { ...brand, ...patch };
+        updateContent((prev) => ({
+          ...prev,
+          brandMarquee: {
+            ...prev.brandMarquee,
+            brands: upsertBrandInContent(prev.brandMarquee.brands, nextBrand),
+          },
+        }));
+      };
+
+      return (
+        <div className="space-y-4">
+          <CmsTextField
+            label="Brand Name"
+            value={brand.name}
+            onChange={(val) => patchBrand({ name: val })}
+          />
+          <CmsImageField
+            label="Brand Logo Image (Upload PNG/SVG or Paste URL)"
+            value={brand.logoUrl}
+            defaultUrl=""
+            isLogo
+            allowClear
+            onChange={(url) => patchBrand({ logoUrl: url })}
+          />
+          <p className="text-[11.5px] text-[#6B7280]">
+            Leave logo image empty to use the crisp built-in vector mark/wordmark for this brand.
+            Uploading any PNG or SVG logo replaces the mark across both the Landing strip and Shop.
+          </p>
+
+          <div className="pt-3 border-t border-black/[0.06] flex justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                updateContent((prev) => ({
+                  ...prev,
+                  brandMarquee: {
+                    ...prev.brandMarquee,
+                    brands: deleteBrandFromContent(prev.brandMarquee.brands, brand.id),
+                  },
+                }));
+                setEditingCardId(null);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-50 text-red-700 hover:bg-red-100 text-[12px] font-medium cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Remove Brand
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (editingCardId === 'global-brand') {
+      return (
+        <div className="space-y-4">
+          <CmsTextField
+            label="Bottom CTA Banner Headline"
+            value={content.global.ctaTitle}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                global: { ...p.global, ctaTitle: val },
+              }))
+            }
+          />
+          <CmsTextField
+            label="Bottom CTA Banner Subtitle"
+            multiline
+            value={content.global.ctaSubtitle}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                global: { ...p.global, ctaSubtitle: val },
+              }))
+            }
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <CmsTextField
+              label="Primary CTA Button"
+              value={content.global.ctaPrimaryLabel}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  global: { ...p.global, ctaPrimaryLabel: val },
+                }))
+              }
+            />
+            <CmsTextField
+              label="Secondary CTA Button"
+              value={content.global.ctaSecondaryLabel}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  global: { ...p.global, ctaSecondaryLabel: val },
+                }))
+              }
+            />
+          </div>
+          <CmsImageField
+            label="Bottom CTA Banner Court Image"
+            value={content.global.ctaBackgroundImage}
+            defaultUrl={DEFAULT_SITE_CONTENT.global.ctaBackgroundImage}
+            onChange={(url) =>
+              updateContent((p) => ({
+                ...p,
+                global: { ...p.global, ctaBackgroundImage: url },
+              }))
+            }
+          />
+          <div className="space-y-3 pt-2 border-t border-black/[0.06]">
+            <p className="text-[12px] font-semibold text-[#111111]">Floating Community Card</p>
+            <CmsTextField
+              label="Card Copy"
+              multiline
+              value={content.global.ctaCardCopy}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  global: { ...p.global, ctaCardCopy: val },
+                }))
+              }
+            />
+            <CmsTextField
+              label="Card Button Label"
+              value={content.global.ctaCardButtonLabel}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  global: { ...p.global, ctaCardButtonLabel: val },
+                }))
+              }
+            />
+            <CmsImageField
+              label="Card Poster Image"
+              value={content.global.ctaCardImagePoster}
+              defaultUrl={DEFAULT_SITE_CONTENT.global.ctaCardImagePoster}
+              onChange={(url) =>
+                updateContent((p) => ({
+                  ...p,
+                  global: { ...p.global, ctaCardImagePoster: url },
+                }))
+              }
+            />
+          </div>
+          <div className="space-y-3 pt-2 border-t border-black/[0.06]">
+            <p className="text-[12px] font-semibold text-[#111111]">Footer & Social Links</p>
+            <CmsTextField
+              label="Footer Description"
+              multiline
+              value={content.global.footerDescription}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  global: { ...p.global, footerDescription: val },
+                }))
+              }
+            />
+            <CmsTextField
+              label="Footer Copyright Notice"
+              value={content.global.copyrightText}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  global: { ...p.global, copyrightText: val },
+                }))
+              }
+            />
+            {content.global.socialLinks.map((social, idx) => (
+              <div key={social.id} className="grid grid-cols-2 gap-2">
+                <CmsTextField
+                  label={`Social ${idx + 1} Name`}
+                  value={social.label}
+                  onChange={(val) =>
+                    updateContent((p) => ({
+                      ...p,
+                      global: {
+                        ...p.global,
+                        socialLinks: p.global.socialLinks.map((s, i) =>
+                          i === idx ? { ...s, label: val } : s
+                        ),
+                      },
+                    }))
+                  }
+                />
+                <CmsTextField
+                  label="Profile URL"
+                  value={social.href}
+                  onChange={(val) =>
+                    updateContent((p) => ({
+                      ...p,
+                      global: {
+                        ...p.global,
+                        socialLinks: p.global.socialLinks.map((s, i) =>
+                          i === idx ? { ...s, href: val } : s
+                        ),
+                      },
+                    }))
+                  }
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    if (editingCardId === 'contact-page') {
+      return (
+        <div className="space-y-4">
+          <CmsTextField
+            label="Contact Page Headline"
+            value={content.contactPage.title}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                contactPage: { ...p.contactPage, title: val },
+              }))
+            }
+          />
+          <CmsTextField
+            label="Form Card Title"
+            value={content.contactPage.formTitle}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                contactPage: { ...p.contactPage, formTitle: val },
+              }))
+            }
+          />
+          <CmsImageField
+            label="Contact Page Portrait Image"
+            value={content.contactPage.image}
+            defaultUrl={DEFAULT_SITE_CONTENT.contactPage.image}
+            onChange={(url) =>
+              updateContent((p) => ({
+                ...p,
+                contactPage: { ...p.contactPage, image: url },
+              }))
+            }
+          />
+        </div>
+      );
+    }
+
+    return null;
+  };
+
+  const activeCardDescriptor = allCards.find((c) => c.id === editingCardId);
+
+  return (
+    <div
+      data-testid="cms-portal"
+      className="min-h-screen bg-[#F7F7F8] text-[#111111] flex flex-col md:flex-row"
+    >
+      {/* Left Fixed Light Sidebar matching reference Design Lab architecture */}
+      <aside
+        className={`${
+          mobileSidebarOpen ? 'flex' : 'hidden md:flex'
+        } w-full md:w-[252px] shrink-0 bg-[#F7F7F8] px-3.5 py-4 flex-col justify-between border-b md:border-b-0 md:border-r border-black/[0.05]`}
+      >
+        <div>
+          {/* Top Brand Glyph + Toggle Icon Row */}
+          <div className="flex items-center justify-between px-1.5 pb-4">
+            <button
+              type="button"
+              onClick={onBackToSite}
+              aria-label="Return to website"
+              className="flex items-center gap-2 text-[#111111] hover:opacity-75 transition-opacity cursor-pointer"
+            >
+              <Zap className="w-5 h-5 fill-[#111111]" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (window.innerWidth < 768) {
+                  setMobileSidebarOpen(false);
+                } else {
+                  onBackToSite();
+                }
+              }}
+              aria-label="Toggle or exit CMS sidebar"
+              className="w-7 h-7 rounded-md hover:bg-black/5 flex items-center justify-center text-[#6B7280] cursor-pointer"
+            >
+              <PanelLeft className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Search Input with ⌘F Pill */}
+          <div className="relative mb-3">
+            <Search className="w-3.5 h-3.5 text-[#9CA3AF] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              ref={searchInputRef}
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search..."
+              aria-label="Search CMS sections and fields"
+              className="w-full h-9 pl-8 pr-12 rounded-lg bg-white border border-black/[0.07] text-[13px] text-[#111111] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-black/10"
+            />
+            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded bg-[#F3F4F6] text-[10px] font-medium text-[#6B7280] border border-black/[0.06]">
+              ⌘ F
+            </span>
+          </div>
+
+          {/* Primary Workspace Nav */}
+          <nav aria-label="CMS Sections" className="space-y-0.5">
+            {(
+              [
+                { id: 'overview', label: 'All Content', icon: CircleDot },
+                { id: 'landing', label: 'Landing Page', icon: LayoutGrid },
+                { id: 'brands', label: 'Brand Logos', icon: Award },
+                { id: 'about', label: 'About & Partners', icon: Users },
+                { id: 'shop', label: 'Shop Catalog', icon: ShoppingBag },
+                { id: 'global', label: 'Logo, Header & Footer', icon: Globe },
+              ] as const
+            ).map((item) => {
+              const Icon = item.icon;
+              const isActive = sidebarArea === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setSidebarArea(item.id);
+                    setLandingSubtab('All Sections');
+                    setMobileSidebarOpen(false);
+                  }}
+                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13.5px] transition-all cursor-pointer ${
+                    isActive
+                      ? 'bg-white text-[#111111] font-medium shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                      : 'text-[#4B5563] hover:bg-black/[0.04] hover:text-[#111111]'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="my-3.5 border-t border-black/[0.06]" />
+
+          {/* Secondary Utility Links */}
+          <div className="space-y-0.5">
+            <button
+              type="button"
+              onClick={() => setSidebarArea('media')}
+              className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[13.5px] transition-all cursor-pointer ${
+                sidebarArea === 'media'
+                  ? 'bg-white text-[#111111] font-medium shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                  : 'text-[#4B5563] hover:bg-black/[0.04] hover:text-[#111111]'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <ImageIcon className="w-4 h-4 shrink-0" />
+                <span>Media Library</span>
+              </span>
+              <span className="px-1.5 py-0.5 rounded-full bg-[#EF4444] text-white text-[11px] font-medium leading-none tabular-nums">
+                {allCards.filter((c) => c.hasImage).length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13.5px] text-[#4B5563] hover:bg-black/[0.04] hover:text-[#111111] transition-all cursor-pointer"
+            >
+              <Download className="w-4 h-4 shrink-0" />
+              <span>Export Backup</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => importInputRef.current?.click()}
+              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13.5px] text-[#4B5563] hover:bg-black/[0.04] hover:text-[#111111] transition-all cursor-pointer"
+            >
+              <Upload className="w-4 h-4 shrink-0" />
+              <span>Import JSON</span>
+            </button>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept="application/json"
+              onChange={handleImportJson}
+              className="sr-only"
+            />
+          </div>
+
+          <div className="my-3.5 border-t border-black/[0.06]" />
+
+          {/* Studio Team Summary mirroring Design Lab left-bottom people list */}
+          <div className="px-2">
+            <div className="flex items-center justify-between text-[12px] font-medium text-[#6B7280] mb-2">
+              <span>{content.global.brandName}® Studio</span>
+              <button
+                type="button"
+                onClick={handleAddNewProduct}
+                title="Quick add shop product"
+                aria-label="Quick add shop product"
+                className="w-5 h-5 rounded hover:bg-black/5 flex items-center justify-center text-[#111111] cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              {content.aboutPage.leaders.map((leader, i) => (
+                <button
+                  key={leader.id}
+                  type="button"
+                  onClick={() => {
+                    setSidebarArea('about');
+                    setEditingCardId(`leader:${i}`);
+                  }}
+                  className="w-full flex items-center justify-between px-1.5 py-1 rounded-md hover:bg-black/[0.04] transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <img
+                      src={leader.image}
+                      alt={leader.name}
+                      referrerPolicy="no-referrer"
+                      className="w-5 h-5 rounded-full object-cover object-top shrink-0"
+                    />
+                    <span className="text-[12.5px] text-[#374151] truncate">
+                      {leader.name}
+                    </span>
+                  </span>
+                  <span className="flex items-end gap-[1.5px] h-2.5 shrink-0" aria-hidden="true">
+                    <span className="w-[2px] h-1 bg-[#16A34A] rounded-xs" />
+                    <span className="w-[2px] h-1.5 bg-[#16A34A] rounded-xs" />
+                    <span className="w-[2px] h-2.5 bg-[#16A34A] rounded-xs" />
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Exit Control */}
+        <div className="pt-4 mt-4 border-t border-black/[0.06] hidden md:block">
+          <button
+            type="button"
+            onClick={onBackToSite}
+            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13.5px] text-[#4B5563] hover:bg-white hover:text-[#111111] transition-all cursor-pointer"
+          >
+            <Settings className="w-4 h-4 shrink-0" />
+            <span>Back to Live Site</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main White Rounded Panel matching Design Lab Canvas */}
+      <div className="flex-1 bg-white md:my-2 md:mr-2 md:rounded-2xl border border-black/[0.07] flex flex-col min-w-0 overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+        {/* Top Workspace Header Bar */}
+        <header className="px-4 sm:px-7 pt-4 sm:pt-5 pb-3.5 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen((v) => !v)}
+              aria-label="Toggle CMS menu"
+              className="md:hidden w-8 h-8 rounded-lg border border-black/[0.08] hover:bg-black/5 flex items-center justify-center text-[#374151] shrink-0 cursor-pointer"
+            >
+              <PanelLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onBackToSite}
+              aria-label="Back to website"
+              className="hidden md:flex w-7 h-7 rounded-lg hover:bg-black/5 items-center justify-center text-[#374151] cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+            <div className="w-8 h-8 rounded-lg bg-[#0A0A0A] text-[#FFFE54] flex items-center justify-center font-bold text-[14px] shrink-0">
+              P
+            </div>
+            <h1 className="text-[18px] sm:text-[20px] font-medium tracking-[-0.02em] text-[#111111] truncate">
+              {content.global.brandName}® Studio
+            </h1>
+            {importStatus && (
+              <span className="px-2.5 py-0.5 rounded-full bg-green-50 text-green-700 text-[11.5px] font-medium whitespace-nowrap">
+                {importStatus}
+              </span>
+            )}
+            {storageError && (
+              <span className="px-2.5 py-0.5 rounded-full bg-red-50 text-red-700 text-[11.5px] font-medium whitespace-nowrap">
+                {storageError}
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {confirmReset ? (
+              <div className="flex items-center gap-1.5 bg-red-50 px-2.5 py-1 rounded-lg border border-red-200 whitespace-nowrap shrink-0">
+                <span className="text-[12px] text-red-700">Reset all?</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetContent();
+                    setConfirmReset(false);
+                    setEditingCardId(null);
+                  }}
+                  className="px-2 py-0.5 rounded bg-red-600 text-white text-[11.5px] font-medium cursor-pointer whitespace-nowrap"
+                >
+                  Confirm
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="px-2 py-0.5 rounded bg-white text-[#374151] text-[11.5px] cursor-pointer whitespace-nowrap"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmReset(true)}
+                className="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg border border-black/[0.08] bg-white hover:bg-[#FAFAFB] text-[12px] sm:text-[12.5px] font-medium text-[#4B5563] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <span>Reset Defaults</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleAddNewBrand}
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg border border-black/[0.1] bg-white hover:bg-[#FAFAFB] text-[#0A0A0A] text-[12px] sm:text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span>Add Brand</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleAddNewProduct}
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A] text-[12px] sm:text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span>Add Product</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onBackToSite}
+              className="inline-flex items-center gap-1.5 h-8 px-3 sm:px-3.5 rounded-lg bg-[#111111] hover:bg-[#01233E] text-white text-[12px] sm:text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Eye className="w-3.5 h-3.5 shrink-0" />
+              <span>Preview Live</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Horizontal Sub-Tabs Bar matching Overview | Tasks | Projects | Workload | Team */}
+        <div className="px-5 sm:px-7 border-b border-black/[0.07] flex items-center gap-6 overflow-x-auto">
+          {(
+            [
+              { id: 'overview', label: 'Overview', icon: Eye },
+              { id: 'landing', label: 'Landing Page', icon: Layers },
+              { id: 'brands', label: 'Brand Logos', icon: Award },
+              { id: 'about', label: 'About & Partners', icon: Users },
+              { id: 'shop', label: 'Shop Products', icon: Tag },
+              { id: 'global', label: 'Logo & Footer', icon: FileText },
+              { id: 'media', label: 'All Images', icon: Sparkles },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const active = sidebarArea === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setSidebarArea(tab.id);
+                  setLandingSubtab('All Sections');
+                }}
+                className={`inline-flex items-center gap-1.5 py-3 text-[13px] whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
+                  active
+                    ? 'border-[#111111] text-[#111111] font-medium'
+                    : 'border-transparent text-[#6B7280] hover:text-[#111111]'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Filter Chips & View Mode Bar */}
+        <div className="px-5 sm:px-7 py-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {sidebarArea === 'landing' && (
+              <div className="relative">
+                <select
+                  aria-label="Filter landing section"
+                  value={landingSubtab}
+                  onChange={(e) => setLandingSubtab(e.target.value)}
+                  className="appearance-none h-8 pl-3 pr-7 rounded-lg border border-black/[0.09] bg-white text-[12.5px] font-medium text-[#374151] cursor-pointer focus:outline-none"
+                >
+                  {LANDING_SUBTABS.map((sub) => (
+                    <option key={sub} value={sub}>
+                      {sub}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="w-3.5 h-3.5 text-[#6B7280] absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() =>
+                setFieldFilter((prev) =>
+                  prev === 'all' ? 'media' : prev === 'media' ? 'text' : 'all'
+                )
+              }
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-black/[0.09] bg-white hover:bg-[#FAFAFB] text-[12.5px] text-[#374151] cursor-pointer"
+            >
+              <span>
+                Filter:{' '}
+                {fieldFilter === 'all'
+                  ? 'All Fields'
+                  : fieldFilter === 'media'
+                  ? 'With Images'
+                  : 'Copy & Pricing'}
+              </span>
+              <ChevronDown className="w-3.5 h-3.5 text-[#6B7280]" />
+            </button>
+
+            <span className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-black/[0.09] bg-white text-[12.5px] text-[#6B7280]">
+              <Activity className="w-3.5 h-3.5 text-[#16A34A]" />
+              <span>Auto-saved to browser</span>
+            </span>
+          </div>
+
+          <div className="flex items-center rounded-lg border border-black/[0.09] bg-[#F7F7F8] p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode('cards')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors cursor-pointer ${
+                viewMode === 'cards'
+                  ? 'bg-white text-[#111111] shadow-xs'
+                  : 'text-[#6B7280] hover:text-[#111111]'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Cards</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors cursor-pointer ${
+                viewMode === 'list'
+                  ? 'bg-white text-[#111111] shadow-xs'
+                  : 'text-[#6B7280] hover:text-[#111111]'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+              <span>List</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Grouped CMS Cards Area */}
+        <div className="flex-1 overflow-y-auto px-5 sm:px-7 pb-10 space-y-8">
+          {groupedCards.length === 0 ? (
+            <div className="py-16 text-center rounded-2xl border border-dashed border-black/15">
+              <HelpCircle className="w-8 h-8 text-[#9CA3AF] mx-auto mb-2.5" />
+              <p className="text-[15px] font-medium text-[#111111]">
+                No matching sections found
+              </p>
+              <p className="mt-1 text-[13px] text-[#6B7280]">
+                Try clearing your search or switching filters.
+              </p>
+            </div>
+          ) : (
+            groupedCards.map(([groupName, groupItems]) => (
+              <section key={groupName} aria-label={groupName}>
+                <div className="flex items-center gap-2.5 mb-3.5">
+                  <h2 className="text-[14.5px] font-medium text-[#111111]">{groupName}</h2>
+                  <span className="px-2 py-0.5 rounded-md bg-[#EFEFF1] text-[11.5px] font-medium text-[#6B7280] tabular-nums">
+                    {groupItems.length}
+                  </span>
+                </div>
+
+                {viewMode === 'cards' ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                    {groupItems.map((card) => (
+                      <button
+                        key={card.id}
+                        type="button"
+                        data-testid={`cms-card-${card.id}`}
+                        onClick={() => setEditingCardId(card.id)}
+                        className={`rounded-xl border bg-white p-4 text-left transition-all cursor-pointer group hover:border-black/25 hover:shadow-[0_4px_16px_rgba(0,0,0,0.04)] ${
+                          editingCardId === card.id
+                            ? 'border-[#111111] ring-2 ring-[#FFFE54]'
+                            : 'border-black/[0.08]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          {card.thumbnail ? (
+                            <img
+                              src={card.thumbnail}
+                              alt={card.title}
+                              referrerPolicy="no-referrer"
+                              className={`w-11 h-11 rounded-full border border-black/[0.08] shrink-0 bg-[#F4F6F8] ${
+                                card.isLogoThumb ? 'object-contain p-1.5' : 'object-cover'
+                              }`}
+                            />
+                          ) : (
+                            <div className="w-11 h-11 rounded-full border border-black/[0.08] shrink-0 bg-[#111111] text-[#FFFE54] flex items-center justify-center text-[13px] font-bold">
+                              {card.monogram ?? card.title.charAt(0).toUpperCase()}
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <h3 className="text-[14.5px] font-medium text-[#111111] truncate group-hover:text-black">
+                              {card.title}
+                            </h3>
+                            <p className="text-[12.5px] text-[#6B7280] truncate">
+                              {card.subtitle}
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Metric & Colored Status Progress Bar matching Design Lab card anatomy */}
+                        <div className="mt-4">
+                          <div className="h-[5px] w-full rounded-full bg-[#EFEFF1] overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${PROGRESS_BAR_CLASS[card.barColor]}`}
+                              style={{ width: `${card.progressPercent}%` }}
+                            />
+                          </div>
+                          <div className="mt-1.5 flex items-center justify-between text-[12px] text-[#6B7280] tabular-nums">
+                            <span>{card.metricLeft}</span>
+                            <span>{card.metricRight}</span>
+                          </div>
+                        </div>
+
+                        {/* Live Preview Line Pill */}
+                        <div className="mt-3 pt-2.5 border-t border-black/[0.05] flex items-center gap-2 text-[12.5px] text-[#4B5563]">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
+                          <span className="truncate">{card.previewLine}</span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-black/[0.08] divide-y divide-black/[0.06] overflow-hidden bg-white">
+                    {groupItems.map((card) => (
+                      <button
+                        key={card.id}
+                        type="button"
+                        onClick={() => setEditingCardId(card.id)}
+                        className="w-full px-4 py-3 flex items-center justify-between gap-4 hover:bg-[#FAFAFB] text-left cursor-pointer"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          {card.thumbnail ? (
+                            <img
+                              src={card.thumbnail}
+                              alt={card.title}
+                              referrerPolicy="no-referrer"
+                              className={`w-9 h-9 rounded-full border border-black/[0.08] shrink-0 bg-[#F4F6F8] ${
+                                card.isLogoThumb ? 'object-contain p-1' : 'object-cover'
+                              }`}
+                            />
+                          ) : (
+                            <div className="w-9 h-9 rounded-full border border-black/[0.08] shrink-0 bg-[#111111] text-[#FFFE54] flex items-center justify-center text-[11px] font-bold">
+                              {card.monogram ?? card.title.charAt(0).toUpperCase()}
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-[13.5px] font-medium text-[#111111] truncate">
+                              {card.title}
+                            </p>
+                            <p className="text-[12px] text-[#6B7280] truncate">
+                              {card.previewLine}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-md bg-[#F3F4F6] text-[12px] font-medium text-[#111111] shrink-0">
+                          Edit
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* Right Slide-Over Editor Drawer */}
+      {editingCardId && activeCardDescriptor && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/25 backdrop-blur-[2px]"
+          onClick={() => setEditingCardId(null)}
+        >
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Edit ${activeCardDescriptor.title}`}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[460px] h-full bg-white shadow-2xl border-l border-black/10 flex flex-col"
+          >
+            <div className="px-5 py-4 border-b border-black/[0.07] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                {activeCardDescriptor.thumbnail ? (
+                  <img
+                    src={activeCardDescriptor.thumbnail}
+                    alt={activeCardDescriptor.title}
+                    referrerPolicy="no-referrer"
+                    className={`w-9 h-9 rounded-full border border-black/10 shrink-0 bg-[#F4F6F8] ${
+                      activeCardDescriptor.isLogoThumb ? 'object-contain p-1' : 'object-cover'
+                    }`}
+                  />
+                ) : (
+                  <div className="w-9 h-9 rounded-full border border-black/10 shrink-0 bg-[#111111] text-[#FFFE54] flex items-center justify-center text-[11px] font-bold">
+                    {activeCardDescriptor.monogram ?? activeCardDescriptor.title.charAt(0).toUpperCase()}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <p className="text-[15px] font-medium text-[#111111] truncate">
+                    {activeCardDescriptor.title}
+                  </p>
+                  <p className="text-[12px] text-[#6B7280] truncate">
+                    {activeCardDescriptor.group} • Live auto-save
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Close editor drawer"
+                onClick={() => setEditingCardId(null)}
+                className="w-8 h-8 rounded-lg hover:bg-black/5 flex items-center justify-center text-[#374151] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-5 py-5">{renderDrawerContent()}</div>
+
+            <div className="px-5 py-3.5 border-t border-black/[0.07] bg-[#FAFAFB] flex items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-1.5 text-[12px] text-[#16A34A] font-medium">
+                <MessageSquare className="w-3.5 h-3.5" />
+                Synced with live site
+              </span>
+              <button
+                type="button"
+                onClick={() => setEditingCardId(null)}
+                className="px-4 py-1.5 rounded-lg bg-[#111111] hover:bg-[#FFFE54] text-white hover:text-[#111111] text-[13px] font-medium transition-colors cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,259 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  nextSlideIndex,
+  prevSlideIndex,
+  toggleFaqItem,
+  validateContactForm,
+} from './padelonData';
+import {
+  SHOP_PRODUCTS,
+  addCartItem,
+  calculateCartTotals,
+  filterProducts,
+  queryProducts,
+  removeCartItem,
+  updateCartQuantity,
+  validateCheckoutForm,
+} from './shopData';
+import {
+  LEADERSHIP_TEAM,
+  getCarouselProgressRatio,
+  getMaxCarouselOffset,
+  stepCarouselOffset,
+  toggleLeaderBio,
+} from './aboutData';
+import {
+  DEFAULT_SITE_CONTENT,
+  deleteBrandFromContent,
+  deleteProductFromContent,
+  mergeSiteContent,
+  recordLogoClick,
+  upsertBrandInContent,
+  upsertProductInContent,
+} from './cmsData';
+
+test('carousel index wraps cleanly forward and backward', () => {
+  assert.equal(nextSlideIndex(0, 5), 1);
+  assert.equal(nextSlideIndex(4, 5), 0);
+  assert.equal(prevSlideIndex(0, 5), 4);
+  assert.equal(prevSlideIndex(2, 5), 1);
+  assert.equal(nextSlideIndex(0, 0), 0);
+});
+
+test('FAQ accordion toggle opens closed items and collapses active item', () => {
+  assert.equal(toggleFaqItem(null, 'book-court'), 'book-court');
+  assert.equal(toggleFaqItem('book-court', 'book-court'), null);
+  assert.equal(toggleFaqItem('book-court', 'need-membership'), 'need-membership');
+});
+
+test('contact form validation rejects empty or malformed fields', () => {
+  const emptyResult = validateContactForm({
+    fullName: '',
+    email: 'invalid-email',
+    phone: '123',
+    message: 'hi',
+  });
+  assert.equal(emptyResult.isValid, false);
+  assert.ok(emptyResult.errors.fullName);
+  assert.ok(emptyResult.errors.email);
+  assert.ok(emptyResult.errors.phone);
+  assert.ok(emptyResult.errors.message);
+});
+
+test('contact form validation accepts valid inquiry input', () => {
+  const validResult = validateContactForm({
+    fullName: 'Alex Carter',
+    email: 'alex@padelon.club',
+    phone: '+34 612 345 678',
+    message: 'Looking to book a court session for Saturday morning.',
+  });
+  assert.equal(validResult.isValid, true);
+  assert.deepEqual(validResult.errors, {});
+});
+
+test('shop filter narrows by category and search query', () => {
+  const jerseys = filterProducts(SHOP_PRODUCTS, 'jersey', '');
+  assert.ok(jerseys.length >= 3);
+  assert.ok(jerseys.every((p) => p.category === 'jersey'));
+
+  const badminton = filterProducts(SHOP_PRODUCTS, 'all', 'badminton');
+  assert.equal(badminton.length, 1);
+  assert.equal(badminton[0].category, 'indoor');
+});
+
+test('queryProducts supports price bracket filtering and ascending/descending sorting', () => {
+  const under50 = queryProducts(SHOP_PRODUCTS, {
+    category: 'all',
+    priceRange: 'under-50',
+    sortBy: 'price-asc',
+    query: '',
+  });
+  assert.ok(under50.length > 0);
+  assert.ok(under50.every((p) => p.price < 50));
+  for (let i = 1; i < under50.length; i++) {
+    assert.ok(under50[i].price >= under50[i - 1].price);
+  }
+
+  const over100Desc = queryProducts(SHOP_PRODUCTS, {
+    category: 'all',
+    priceRange: 'over-100',
+    sortBy: 'price-desc',
+    query: '',
+  });
+  assert.ok(over100Desc.length >= 2);
+  assert.ok(over100Desc.every((p) => p.price > 100));
+  for (let i = 1; i < over100Desc.length; i++) {
+    assert.ok(over100Desc[i].price <= over100Desc[i - 1].price);
+  }
+});
+
+test('cart state adds, increments, decrements, removes, and computes shipping totals', () => {
+  const jersey = SHOP_PRODUCTS.find((p) => p.id === 'padelon-navy-match-jersey')!;
+  const grip = SHOP_PRODUCTS.find((p) => p.id === 'padelon-carbon-grip-pack')!;
+
+  let cart = addCartItem([], jersey, 'L', 1);
+  cart = addCartItem(cart, jersey, 'L', 1);
+  assert.equal(cart.length, 1);
+  assert.equal(cart[0].quantity, 2);
+
+  // €58 * 2 = €116 >= €80 -> free shipping
+  let totals = calculateCartTotals(cart);
+  assert.equal(totals.itemCount, 2);
+  assert.equal(totals.subtotal, 116);
+  assert.equal(totals.shipping, 0);
+  assert.equal(totals.total, 116);
+
+  // Decrement to 1 (€58 < €80 -> €8 shipping)
+  cart = updateCartQuantity(cart, cart[0].key, -1);
+  totals = calculateCartTotals(cart);
+  assert.equal(totals.subtotal, 58);
+  assert.equal(totals.shipping, 8);
+  assert.equal(totals.total, 66);
+  assert.equal(totals.freeShippingRemaining, 22);
+
+  // Add second item and remove first
+  cart = addCartItem(cart, grip, '3-Pack', 1);
+  assert.equal(cart.length, 2);
+  cart = removeCartItem(cart, cart[0].key);
+  assert.equal(cart.length, 1);
+  assert.equal(cart[0].productId, grip.id);
+});
+
+test('checkout validation enforces required shipping contact fields', () => {
+  const bad = validateCheckoutForm({
+    fullName: 'A',
+    email: 'nope',
+    phone: '99',
+    address: '12',
+    city: '',
+    paymentMethod: 'cod',
+  });
+  assert.equal(bad.isValid, false);
+  assert.ok(bad.errors.fullName);
+  assert.ok(bad.errors.email);
+  assert.ok(bad.errors.phone);
+  assert.ok(bad.errors.address);
+  assert.ok(bad.errors.city);
+
+  const ok = validateCheckoutForm({
+    fullName: 'Maya Bennett',
+    email: 'maya@padelon.club',
+    phone: '+880 1711 223344',
+    address: '24 Banani Road 11',
+    city: 'Dhaka',
+    paymentMethod: 'card',
+  });
+  assert.equal(ok.isValid, true);
+  assert.deepEqual(ok.errors, {});
+});
+
+test('about leadership team has 2 partners (Founder and Director & CMO) and bio toggle works cleanly', () => {
+  assert.equal(LEADERSHIP_TEAM.length, 2);
+  assert.equal(LEADERSHIP_TEAM[0].role, 'Founder');
+  assert.equal(LEADERSHIP_TEAM[1].role, 'Director & CMO');
+  assert.equal(getMaxCarouselOffset(2, 2), 0);
+  assert.equal(stepCarouselOffset(0, 2, 2, 'next'), 0);
+
+  const ratio = getCarouselProgressRatio(0, 2, 2);
+  assert.equal(ratio.thumbWidthPercent, 100);
+  assert.equal(ratio.thumbLeftPercent, 0);
+
+  assert.equal(toggleLeaderBio(null, 'founder'), 'founder');
+  assert.equal(toggleLeaderBio('founder', 'founder'), null);
+  assert.equal(toggleLeaderBio('founder', 'director-cmo'), 'director-cmo');
+});
+
+test('CMS 5-click logo trigger opens portal on 5 rapid clicks and resets stale taps', () => {
+  let clicks: number[] = [];
+  for (let i = 1; i <= 4; i++) {
+    const res = recordLogoClick(clicks, 1000 + i * 200, 3000, 5);
+    assert.equal(res.triggered, false);
+    clicks = res.timestamps;
+  }
+  assert.equal(clicks.length, 4);
+
+  const triggerRes = recordLogoClick(clicks, 2000, 3000, 5);
+  assert.equal(triggerRes.triggered, true);
+  assert.deepEqual(triggerRes.timestamps, []);
+
+  // Old clicks beyond 3000ms expire so it doesn't accidentally fire
+  const staleRes = recordLogoClick([1000, 1200, 1400, 1600], 6000, 3000, 5);
+  assert.equal(staleRes.triggered, false);
+  assert.equal(staleRes.timestamps.length, 1);
+});
+
+test('CMS content merger and product CRUD update cleanly without dropping defaults', () => {
+  const merged = mergeSiteContent({
+    hero: { headline: 'Custom Club Title' },
+  });
+  assert.equal(merged.hero.headline, 'Custom Club Title');
+  assert.equal(merged.hero.primaryCtaLabel, DEFAULT_SITE_CONTENT.hero.primaryCtaLabel);
+  assert.equal(merged.aboutPage.leaders.length, 2);
+
+  const added = upsertProductInContent(DEFAULT_SITE_CONTENT.shopPage.products, {
+    id: 'test-prod',
+    name: 'Test Padel Bag',
+    category: 'accessories',
+    edition: 'TEST',
+    price: 99,
+    image: '/test.jpg',
+    variants: ['Black'],
+    description: 'Test description',
+    specs: ['Spec A'],
+  });
+  assert.equal(added[0].id, 'test-prod');
+  const removed = deleteProductFromContent(added, 'test-prod');
+  assert.equal(removed.some((p) => p.id === 'test-prod'), false);
+});
+
+test('CMS supports company logo override and partner brand add, edit, and delete', () => {
+  const merged = mergeSiteContent({
+    global: {
+      brandLogoUrl: 'https://example.com/logo.png',
+      showBrandTextWithLogo: false,
+    },
+  });
+  assert.equal(merged.global.brandLogoUrl, 'https://example.com/logo.png');
+  assert.equal(merged.global.showBrandTextWithLogo, false);
+  assert.equal(merged.brandMarquee.brands.length, 10);
+
+  const addedBrands = upsertBrandInContent(DEFAULT_SITE_CONTENT.brandMarquee.brands, {
+    id: 'asics',
+    name: 'ASICS',
+    logoUrl: 'https://example.com/asics.png',
+  });
+  assert.equal(addedBrands[0].id, 'asics');
+  assert.equal(addedBrands.length, 11);
+
+  const updatedBrands = upsertBrandInContent(addedBrands, {
+    id: 'asics',
+    name: 'ASICS Padel',
+    logoUrl: 'https://example.com/asics-v2.png',
+  });
+  assert.equal(updatedBrands[0].name, 'ASICS Padel');
+  assert.equal(updatedBrands.length, 11);
+
+  const prunedBrands = deleteBrandFromContent(updatedBrands, 'asics');
+  assert.equal(prunedBrands.length, 10);
+});
