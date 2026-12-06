@@ -114,6 +114,7 @@ export interface GlobalBrandContent {
   showBrandTextWithLogo: boolean;
   showAnnouncementBar: boolean;
   announcementText: string;
+  announcementTexts: string[];
   navbarJoinLabel: string;
   navHomeLabel: string;
   navAboutLabel: string;
@@ -211,11 +212,16 @@ export interface SiteContent {
 
 export const DEFAULT_SITE_CONTENT: SiteContent = SITE_DATA;
 
-export function buildAnnouncementRepeatItems(rawText: string, minRepeats = 8): string[] {
-  const cleaned = rawText.trim();
-  if (!cleaned) return [];
-  const count = Math.max(4, minRepeats);
-  return Array.from({ length: count }, () => cleaned);
+export function buildAnnouncementRepeatItems(
+  rawInput: string | string[],
+  minRepeats = 8
+): string[] {
+  const sourceItems = (Array.isArray(rawInput) ? rawInput : [rawInput])
+    .map((item) => (typeof item === 'string' ? item.trim() : ''))
+    .filter(Boolean);
+  if (sourceItems.length === 0) return [];
+  const targetCount = Math.max(4, minRepeats, sourceItems.length * 2);
+  return Array.from({ length: targetCount }, (_, i) => sourceItems[i % sourceItems.length]);
 }
 
 export function recordLogoClick(
@@ -232,11 +238,38 @@ export function recordLogoClick(
   return { timestamps: next, triggered: false };
 }
 
+function normalizeAnnouncementTexts(
+  rawTexts: unknown,
+  rawSingleText: unknown
+): string[] {
+  if (Array.isArray(rawTexts)) {
+    const cleaned = rawTexts
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (cleaned.length > 0) return cleaned;
+  }
+  if (typeof rawSingleText === 'string' && rawSingleText.trim()) {
+    return [rawSingleText.trim()];
+  }
+  return DEFAULT_SITE_CONTENT.global.announcementTexts?.length
+    ? [...DEFAULT_SITE_CONTENT.global.announcementTexts]
+    : [DEFAULT_SITE_CONTENT.global.announcementText];
+}
+
 export function mergeSiteContent(raw: unknown): SiteContent {
   if (!raw || typeof raw !== 'object') {
     return DEFAULT_SITE_CONTENT;
   }
   const input = raw as Partial<SiteContent>;
+  const resolvedAnnouncementTexts = normalizeAnnouncementTexts(
+    input.global?.announcementTexts,
+    input.global?.announcementText
+  );
+  const resolvedPrimaryAnnouncement =
+    typeof input.global?.announcementText === 'string'
+      ? input.global.announcementText
+      : resolvedAnnouncementTexts[0] ?? DEFAULT_SITE_CONTENT.global.announcementText;
 
   return {
     global: {
@@ -250,10 +283,8 @@ export function mergeSiteContent(raw: unknown): SiteContent {
         typeof input.global?.showAnnouncementBar === 'boolean'
           ? input.global.showAnnouncementBar
           : DEFAULT_SITE_CONTENT.global.showAnnouncementBar,
-      announcementText:
-        typeof input.global?.announcementText === 'string'
-          ? input.global.announcementText
-          : DEFAULT_SITE_CONTENT.global.announcementText,
+      announcementText: resolvedPrimaryAnnouncement,
+      announcementTexts: resolvedAnnouncementTexts,
       socialLinks:
         Array.isArray(input.global?.socialLinks) && input.global.socialLinks.length > 0
           ? input.global.socialLinks

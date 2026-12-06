@@ -12,7 +12,6 @@ import { FaqSection } from './components/FaqSection';
 import { HeroSection } from './components/HeroSection';
 import { HowToJoinSection } from './components/HowToJoinSection';
 import { Navbar } from './components/Navbar';
-import { PricingSection } from './components/PricingSection';
 import { ProductSearchModal } from './components/ProductSearchModal';
 import { CustomerPortalModal } from './components/CustomerPortalModal';
 import { ServicesSection } from './components/ServicesSection';
@@ -23,7 +22,6 @@ import { CmsProvider, useCms } from './context/CmsContext';
 import {
   CustomerOrderRecord,
   CustomerProfile,
-  DEMO_SEED_ORDERS,
   buildReorderItems,
   mergeOrdersWithServer,
   normalizeOrderId,
@@ -41,7 +39,6 @@ import {
 type AppRoute = 'home' | 'about' | 'shop' | 'contact' | 'cms';
 
 const CART_STORAGE_KEY = 'padelon_cart_v1';
-const CUSTOMER_STORAGE_KEY = 'padelon_customer_v1';
 const ORDERS_STORAGE_KEY = 'padelon_orders_v1';
 
 function resolveRouteFromPath(pathname: string): AppRoute {
@@ -70,14 +67,8 @@ function AppShell() {
       return [];
     }
   });
-  const [customerProfile, setCustomerProfile] = useState<CustomerProfile | null>(() => {
-    try {
-      const saved = window.localStorage.getItem(CUSTOMER_STORAGE_KEY);
-      return saved ? (JSON.parse(saved) as CustomerProfile) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [customerProfile, setCustomerProfile] = useState<CustomerProfile | null>(null);
+  const [customerToken, setCustomerToken] = useState<string | null>(null);
   const [orders, setOrders] = useState<CustomerOrderRecord[]>(() => {
     try {
       const saved = window.localStorage.getItem(ORDERS_STORAGE_KEY);
@@ -89,23 +80,19 @@ function AppShell() {
 
   useEffect(() => {
     try {
+      window.localStorage.removeItem('padelon_customer_v1');
+    } catch {
+      // Ignore storage cleanup errors
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
       window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
     } catch {
       // Ignore storage quota errors in restricted frames
     }
   }, [cart]);
-
-  useEffect(() => {
-    try {
-      if (customerProfile) {
-        window.localStorage.setItem(CUSTOMER_STORAGE_KEY, JSON.stringify(customerProfile));
-      } else {
-        window.localStorage.removeItem(CUSTOMER_STORAGE_KEY);
-      }
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [customerProfile]);
 
   useEffect(() => {
     try {
@@ -255,15 +242,49 @@ function AppShell() {
     })();
   };
 
-  const handleCustomerSignIn = (profile: CustomerProfile) => {
+  const handleCustomerSignIn = (profile: CustomerProfile, token: string) => {
     setCustomerProfile(profile);
-    if (profile.isDemo) {
-      setOrders((prev) => {
-        const hasSeed = prev.some((o) => o.orderId === DEMO_SEED_ORDERS[0].orderId);
-        return hasSeed ? prev : [...prev, ...DEMO_SEED_ORDERS];
-      });
-    }
+    setCustomerToken(token);
     void refreshCustomerOrders(profile);
+  };
+
+  const handleCustomerSignOut = () => {
+    const token = customerToken;
+    setCustomerProfile(null);
+    setCustomerToken(null);
+    if (token) {
+      void fetch('/api/customers/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {});
+    }
+  };
+
+  const handleUpdateCustomerProfile = async (
+    updates: Pick<CustomerProfile, 'fullName' | 'email' | 'phone' | 'address' | 'city'>
+  ): Promise<{ ok: true } | { ok: false; error: string }> => {
+    if (!customerToken) {
+      return { ok: false, error: 'Your customer session expired. Please sign in again.' };
+    }
+    try {
+      const res = await fetch('/api/customers/profile', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${customerToken}`,
+        },
+        body: JSON.stringify(updates),
+      });
+      const data = (await res.json()) as { customer?: CustomerProfile; error?: string };
+      if (!res.ok || !data.customer) {
+        return { ok: false, error: data.error || 'Unable to save customer profile.' };
+      }
+      setCustomerProfile(data.customer);
+      void refreshCustomerOrders(data.customer);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Network error while saving profile.' };
+    }
   };
 
   const handleReorderOrder = (order: CustomerOrderRecord) => {
@@ -366,9 +387,6 @@ function AppShell() {
           <WhyUsSection />
           <TestimonialsSection />
           <CoachesSection />
-          <PricingSection
-            onSelectPlan={(planName) => navigate('contact', undefined, planName)}
-          />
           <FaqSection />
           <BottomCtaAndFooter onNavigate={(r, h) => navigate(r, h)} />
         </main>
@@ -390,12 +408,11 @@ function AppShell() {
         cart={cart}
         onClose={() => setCustomerPortalOpen(false)}
         onSignIn={handleCustomerSignIn}
-        onSignOut={() => setCustomerProfile(null)}
-        onUpdateProfile={(nextProfile) => setCustomerProfile(nextProfile)}
+        onSignOut={handleCustomerSignOut}
+        onUpdateProfile={handleUpdateCustomerProfile}
         onReorderOrder={handleReorderOrder}
         onOpenCart={() => setCartOpen(true)}
         onBrowseShop={() => navigate('shop')}
-        onBookCourt={(planName) => navigate('contact', undefined, planName)}
         onRefreshOrders={refreshCustomerOrders}
         onTrackOrderById={handleTrackOrderById}
       />

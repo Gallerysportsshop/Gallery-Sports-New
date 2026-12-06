@@ -20,9 +20,12 @@ const QUICK_IMAGE_PRESETS = [
 ];
 
 async function compressImageFile(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Please choose a valid image file (PNG, JPG, WebP, or SVG).');
+  }
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Failed to read file'));
+    reader.onerror = () => reject(new Error('Failed to read the selected image file.'));
     reader.onload = () => {
       const dataUrl = typeof reader.result === 'string' ? reader.result : '';
       if (!dataUrl || file.type === 'image/svg+xml') {
@@ -180,6 +183,7 @@ interface CmsImageFieldProps {
   defaultUrl?: string;
   isLogo?: boolean;
   allowClear?: boolean;
+  previewBg?: 'light' | 'dark' | 'yellow';
 }
 
 export function CmsImageField({
@@ -189,25 +193,41 @@ export function CmsImageField({
   defaultUrl,
   isLogo = false,
   allowClear = false,
+  previewBg = 'light',
 }: CmsImageFieldProps) {
   const inputId = useId();
   const fileId = useId();
   const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploading(true);
+    setUploadError(null);
     try {
       const compressed = await compressImageFile(file);
       if (compressed) {
         onChange(compressed);
+      } else {
+        setUploadError('Unable to read image data from the selected file.');
       }
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Image upload failed.');
     } finally {
       setUploading(false);
       e.target.value = '';
     }
   };
+
+  const previewSurfaceClass =
+    previewBg === 'yellow'
+      ? 'bg-[#FFFE54] p-1.5'
+      : previewBg === 'dark'
+      ? 'bg-[#01182c] p-1.5'
+      : isLogo
+      ? 'bg-[#111111]/5 p-1.5'
+      : 'bg-[#ECEEF1]';
 
   return (
     <div className="rounded-xl border border-black/[0.08] bg-[#FAFAFB] p-3 space-y-2.5">
@@ -217,7 +237,10 @@ export function CmsImageField({
           {allowClear && value && (
             <button
               type="button"
-              onClick={() => onChange('')}
+              onClick={() => {
+                setUploadError(null);
+                onChange('');
+              }}
               className="text-[11px] font-medium text-red-600 hover:text-red-700 cursor-pointer"
             >
               Remove logo
@@ -226,7 +249,10 @@ export function CmsImageField({
           {defaultUrl !== undefined && value !== defaultUrl && (
             <button
               type="button"
-              onClick={() => onChange(defaultUrl)}
+              onClick={() => {
+                setUploadError(null);
+                onChange(defaultUrl);
+              }}
               className="inline-flex items-center gap-1 text-[11px] font-medium text-[#555555] hover:text-[#111111] cursor-pointer"
             >
               <RotateCcw className="w-3 h-3" />
@@ -238,9 +264,7 @@ export function CmsImageField({
 
       <div className="flex items-center gap-3">
         <div
-          className={`w-16 h-16 rounded-lg overflow-hidden border border-black/[0.08] shrink-0 flex items-center justify-center ${
-            isLogo ? 'bg-[#111111]/5 p-1.5' : 'bg-[#ECEEF1]'
-          }`}
+          className={`w-16 h-16 rounded-lg overflow-hidden border border-black/[0.08] shrink-0 flex items-center justify-center ${previewSurfaceClass}`}
         >
           {value ? (
             <img
@@ -250,7 +274,11 @@ export function CmsImageField({
               className={`w-full h-full ${isLogo ? 'object-contain' : 'object-cover'}`}
             />
           ) : (
-            <span className="text-[10.5px] text-[#6B7280] text-center px-1 leading-tight">
+            <span
+              className={`text-[10.5px] text-center px-1 leading-tight ${
+                previewBg === 'dark' ? 'text-white/75' : 'text-[#6B7280]'
+              }`}
+            >
               Default
             </span>
           )}
@@ -279,7 +307,10 @@ export function CmsImageField({
             type="text"
             aria-label={`${label} URL`}
             value={value}
-            onChange={(e) => onChange(e.target.value)}
+            onChange={(e) => {
+              setUploadError(null);
+              onChange(e.target.value);
+            }}
             placeholder={
               isLogo
                 ? 'Paste logo URL (PNG/SVG) or upload file...'
@@ -289,6 +320,12 @@ export function CmsImageField({
           />
         </div>
       </div>
+
+      {uploadError && (
+        <p role="alert" className="text-[11.5px] font-medium text-red-600">
+          {uploadError}
+        </p>
+      )}
 
       {!isLogo && (
         <div className="flex flex-wrap items-center gap-1.5 pt-1">

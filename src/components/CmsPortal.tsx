@@ -1,5 +1,7 @@
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   Activity,
   AlertCircle,
   ArrowLeft,
@@ -49,11 +51,13 @@ import {
   upsertBrandInContent,
   upsertProductInContent,
 } from '../data/cmsData';
+import type { StoredCustomerAccount } from '../data/customersDb';
 import {
   GitHubSyncSettings,
   clearGitHubTokenInStorage,
   generateSiteDataFileContent,
   loadGitHubSettings,
+  publishCustomersDbToGitHub,
   publishSiteDataToGitHub,
   saveGitHubSettings,
   validateGitHubSettings,
@@ -122,7 +126,6 @@ const LANDING_SUBTABS = [
   'How to Join',
   'Why Us',
   'Testimonials & Coaches',
-  'Pricing Plans',
   'FAQ',
 ] as const;
 
@@ -181,13 +184,13 @@ export function CmsPortal({
     cards.push({
       id: 'company-logo',
       group: 'Company Logo & Navigation',
-      title: 'Company Logo & Top Navbar',
-      subtitle: 'Header & Footer Logo Upload, Brand Name & Menu Links',
+      title: 'Header Logo & Top Navbar',
+      subtitle: 'Navbar Logo Upload, Brand Name & Menu Links',
       thumbnail: content.global.brandLogoUrl,
       isLogoThumb: true,
-      monogram: content.global.brandName.charAt(0).toUpperCase() || 'P',
-      metricLeft: '9 fields',
-      metricRight: content.global.brandLogoUrl || content.global.footerLogoUrl ? 'Custom logo' : 'Wordmark',
+      monogram: content.global.brandName.charAt(0).toUpperCase() || 'G',
+      metricLeft: '6 fields',
+      metricRight: content.global.brandLogoUrl ? 'Custom logo' : 'Wordmark',
       progressPercent: 100,
       barColor: 'green',
       statusKind: 'done',
@@ -196,21 +199,52 @@ export function CmsPortal({
       pageScope: 'global',
     });
 
+    // Dedicated Footer Logo Card
+    cards.push({
+      id: 'footer-logo',
+      group: 'Company Logo & Navigation',
+      title: 'Footer Logo (Yellow Footer)',
+      subtitle: 'Replace Yellow Footer Logo Independently',
+      thumbnail: content.global.footerLogoUrl || content.global.brandLogoUrl,
+      isLogoThumb: true,
+      monogram: content.global.brandName.charAt(0).toUpperCase() || 'G',
+      metricLeft: 'Yellow Footer',
+      metricRight: content.global.footerLogoUrl ? 'Custom footer' : 'Follows Header',
+      progressPercent: 100,
+      barColor: content.global.footerLogoUrl ? 'green' : 'amber',
+      statusKind: 'done',
+      previewLine: content.global.footerLogoUrl
+        ? 'Dedicated yellow-footer logo active'
+        : 'Using Header logo on Yellow Footer — click to replace independently',
+      hasImage: true,
+      pageScope: 'global',
+    });
+
     // Top Offer Marquee Bar
+    const marqueeLines = (
+      content.global.announcementTexts && content.global.announcementTexts.length > 0
+        ? content.global.announcementTexts
+        : content.global.announcementText
+        ? [content.global.announcementText]
+        : []
+    ).filter((t) => t.trim().length > 0);
     cards.push({
       id: 'announcement-marquee',
       group: 'Company Logo & Navigation',
       title: 'Top Offer Marquee Bar',
-      subtitle: 'Scrolling Offer Text Above Navbar',
+      subtitle: 'Multiple White-Glass Scrolling Offer Texts Above Navbar',
       thumbnail: '',
       isLogoThumb: true,
-      monogram: '12',
-      metricLeft: '2 fields',
+      monogram: String(marqueeLines.length || 1),
+      metricLeft: `${marqueeLines.length || 1} offer${marqueeLines.length === 1 ? '' : 's'}`,
       metricRight: content.global.showAnnouncementBar ? 'Visible' : 'Hidden',
       progressPercent: 100,
       barColor: content.global.showAnnouncementBar ? 'amber' : 'blue',
       statusKind: content.global.showAnnouncementBar ? 'active' : 'done',
-      previewLine: content.global.announcementText || 'Top offer marquee hidden',
+      previewLine:
+        marqueeLines.length > 0
+          ? marqueeLines.join('  •  ')
+          : 'Top offer marquee hidden',
       hasImage: false,
       pageScope: 'global',
     });
@@ -428,25 +462,6 @@ export function CmsPortal({
       });
     });
 
-    // Pricing Plans
-    content.pricingPlans.forEach((plan, idx) => {
-      cards.push({
-        id: `plan:${idx}`,
-        group: 'Pricing Plans',
-        title: `${plan.name} Membership`,
-        subtitle: `${plan.price} ${plan.period}`,
-        thumbnail: content.impact.middleCardImage,
-        metricLeft: `${plan.features.length} perks`,
-        metricRight: '100%',
-        progressPercent: 100,
-        barColor: 'green',
-        statusKind: 'done',
-        previewLine: plan.subtitle,
-        hasImage: false,
-        pageScope: 'landing',
-      });
-    });
-
     // FAQ
     cards.push({
       id: 'faq-header',
@@ -652,7 +667,7 @@ export function CmsPortal({
       image: content.hero.backgroundImage,
       objectPosition: 'center center',
       variants: ['Standard', 'Pro'],
-      description: 'Newly added product from PADELON® Studio CMS.',
+      description: 'Newly added product from Gallery Sports® Studio CMS.',
       specs: ['Club Grade', 'Official Stock'],
     };
     updateContent((prev) => ({
@@ -773,9 +788,33 @@ export function CmsPortal({
     try {
       const result = await publishSiteDataToGitHub(validation.settings, content);
       markAsPublished();
+
+      let customerSyncNote = '';
+      if (adminToken) {
+        try {
+          const custRes = await fetch('/api/admin/customers', {
+            headers: { Authorization: `Bearer ${adminToken}` },
+          });
+          if (custRes.ok) {
+            const custData = (await custRes.json()) as {
+              accountsForGitHub?: StoredCustomerAccount[];
+            };
+            const accounts = Array.isArray(custData.accountsForGitHub)
+              ? custData.accountsForGitHub
+              : [];
+            if (accounts.length > 0) {
+              await publishCustomersDbToGitHub(validation.settings, accounts);
+              customerSyncNote = ` Also synced ${accounts.length} customer account${accounts.length === 1 ? '' : 's'} to ${validation.settings.customersFilePath || 'src/data/customersDb.ts'}.`;
+            }
+          }
+        } catch {
+          customerSyncNote = ' (Note: siteData.ts published; sync Customer DB separately in GitHub Sync tab if needed.)';
+        }
+      }
+
       setPublishStatus({
         kind: 'success',
-        message: `Live site updated! ${result.action === 'created' ? 'Created' : 'Updated'} ${validation.settings.filePath} on ${validation.settings.repo}@${validation.settings.branch}. Vercel will deploy automatically across all devices.`,
+        message: `Live site updated! ${result.action === 'created' ? 'Created' : 'Updated'} ${validation.settings.filePath} on ${validation.settings.repo}@${validation.settings.branch}.${customerSyncNote} Vercel will deploy automatically across all devices.`,
         result,
       });
     } catch (error) {
@@ -2076,11 +2115,12 @@ export function CmsPortal({
       return (
         <div className="space-y-4">
           <CmsImageField
-            label="Company Logo Image (Header Navbar)"
+            label="Header Navbar Logo Image"
             value={content.global.brandLogoUrl}
             defaultUrl=""
             isLogo
             allowClear
+            previewBg="dark"
             onChange={(url) =>
               updateContent((p) => ({
                 ...p,
@@ -2088,22 +2128,18 @@ export function CmsPortal({
               }))
             }
           />
-          <CmsImageField
-            label="Footer Logo Image (Yellow Footer)"
-            value={content.global.footerLogoUrl}
-            defaultUrl=""
-            isLogo
-            allowClear
-            onChange={(url) =>
-              updateContent((p) => ({
-                ...p,
-                global: { ...p.global, footerLogoUrl: url },
-              }))
-            }
-          />
-          <p className="text-[11px] text-[#6B7280] -mt-2">
-            Leave Footer Logo empty to reuse the Header Navbar logo on the yellow footer.
-          </p>
+          <div className="rounded-xl border border-black/[0.08] bg-[#FFFBEB] px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <span className="text-[12px] text-[#374151]">
+              Want a different logo on the yellow footer?
+            </span>
+            <button
+              type="button"
+              onClick={() => setEditingCardId('footer-logo')}
+              className="px-2.5 py-1 rounded-lg bg-[#FFFE54] hover:bg-[#FFFF7A] border border-black/15 text-[11.5px] font-semibold text-[#111111] shrink-0 cursor-pointer"
+            >
+              Edit Footer Logo
+            </button>
+          </div>
           <CmsToggleField
             label="Show Brand Name Text Beside Navbar Logo"
             hint="Disable if your uploaded logo image already includes the company name"
@@ -2115,28 +2151,16 @@ export function CmsPortal({
               }))
             }
           />
-          <div className="grid grid-cols-2 gap-3">
-            <CmsTextField
-              label="Company / Brand Name"
-              value={content.global.brandName}
-              onChange={(val) =>
-                updateContent((p) => ({
-                  ...p,
-                  global: { ...p.global, brandName: val },
-                }))
-              }
-            />
-            <CmsTextField
-              label="Contact Link Label"
-              value={content.global.navContactLabel}
-              onChange={(val) =>
-                updateContent((p) => ({
-                  ...p,
-                  global: { ...p.global, navContactLabel: val },
-                }))
-              }
-            />
-          </div>
+          <CmsTextField
+            label="Company / Brand Name"
+            value={content.global.brandName}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                global: { ...p.global, brandName: val },
+              }))
+            }
+          />
           <div className="space-y-2.5 pt-2 border-t border-black/[0.06]">
             <p className="text-[12px] font-semibold text-[#111111]">Navigation Menu Labels</p>
             <div className="grid grid-cols-2 gap-3">
@@ -2171,17 +2195,7 @@ export function CmsPortal({
                 }
               />
               <CmsTextField
-                label="Membership Link Label"
-                value={content.global.navMembershipLabel}
-                onChange={(val) =>
-                  updateContent((p) => ({
-                    ...p,
-                    global: { ...p.global, navMembershipLabel: val },
-                  }))
-                }
-              />
-              <CmsTextField
-                label="Contact Link Label (Footer)"
+                label="Contact Link Label"
                 value={content.global.navContactLabel}
                 onChange={(val) =>
                   updateContent((p) => ({
@@ -2196,14 +2210,123 @@ export function CmsPortal({
       );
     }
 
+    if (editingCardId === 'footer-logo') {
+      const effectiveFooterLogo =
+        content.global.footerLogoUrl || content.global.brandLogoUrl;
+      return (
+        <div className="space-y-4">
+          <CmsImageField
+            label="Yellow Footer Logo Image"
+            value={content.global.footerLogoUrl}
+            defaultUrl=""
+            isLogo
+            allowClear
+            previewBg="yellow"
+            onChange={(url) =>
+              updateContent((p) => ({
+                ...p,
+                global: { ...p.global, footerLogoUrl: url },
+              }))
+            }
+          />
+          <p className="text-[12px] text-[#6B7280] leading-[1.5]">
+            Upload a dark or contrast-friendly logo specifically for the yellow footer without
+            changing your Header Navbar logo. Leave empty to reuse the Header Navbar logo.
+          </p>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-xl border border-black/[0.08] bg-[#01182c] p-3.5 space-y-2">
+              <span className="block text-[10.5px] uppercase tracking-[0.06em] text-white/70 font-semibold">
+                Header Preview
+              </span>
+              <div className="h-10 flex items-center">
+                {content.global.brandLogoUrl ? (
+                  <img
+                    src={content.global.brandLogoUrl}
+                    alt="Header logo preview"
+                    className="h-7 w-auto max-w-[140px] object-contain"
+                  />
+                ) : (
+                  <span className="text-[14px] font-semibold text-white">
+                    {content.global.brandName}®
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-black/[0.08] bg-[#FFFE54] p-3.5 space-y-2">
+              <span className="block text-[10.5px] uppercase tracking-[0.06em] text-[#0A0A0A]/70 font-semibold">
+                Yellow Footer Preview
+              </span>
+              <div className="h-10 flex items-center">
+                {effectiveFooterLogo ? (
+                  <img
+                    src={effectiveFooterLogo}
+                    alt="Footer logo preview"
+                    className="h-9 w-auto max-w-[150px] object-contain"
+                  />
+                ) : (
+                  <span className="text-[16px] font-semibold text-[#0A0A0A]">
+                    {content.global.brandName}®
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {content.global.footerLogoUrl && (
+            <button
+              type="button"
+              onClick={() =>
+                updateContent((p) => ({
+                  ...p,
+                  global: { ...p.global, footerLogoUrl: '' },
+                }))
+              }
+              className="w-full h-9 rounded-lg border border-black/[0.12] bg-[#FAFAFB] hover:bg-[#F3F4F6] text-[12.5px] font-medium text-[#111111] cursor-pointer"
+            >
+              Reset Footer Logo to Match Header Logo
+            </button>
+          )}
+        </div>
+      );
+    }
+
     if (editingCardId === 'announcement-marquee') {
-      const previewText =
-        content.global.announcementText.trim() || '12.12 off—Your favorite item now less.';
+      const currentTexts =
+        content.global.announcementTexts && content.global.announcementTexts.length > 0
+          ? content.global.announcementTexts
+          : [
+              content.global.announcementText.trim() ||
+                '12.12 off—Your favorite item now less.',
+            ];
+
+      const commitMarqueeTexts = (nextList: string[]) => {
+        const sanitized = nextList.length > 0 ? nextList : [''];
+        const firstNonEmpty = sanitized.find((t) => t.trim().length > 0) ?? '';
+        updateContent((p) => ({
+          ...p,
+          global: {
+            ...p.global,
+            announcementTexts: sanitized,
+            announcementText: firstNonEmpty,
+          },
+        }));
+      };
+
+      const previewItems = currentTexts
+        .map((t) => t.trim())
+        .filter((t) => t.length > 0);
+      const effectivePreview =
+        previewItems.length > 0
+          ? previewItems
+          : ['12.12 off—Your favorite item now less.'];
+
       return (
         <div className="space-y-4">
           <CmsToggleField
             label="Show Top Offer Marquee Above Navbar"
-            hint="Display the scrolling black & yellow offer strip at the top of the storefront"
+            hint="Display the scrolling frosted white-glass offer strip blended into the top navigation"
             checked={content.global.showAnnouncementBar}
             onChange={(val) =>
               updateContent((p) => ({
@@ -2212,33 +2335,108 @@ export function CmsPortal({
               }))
             }
           />
-          <CmsTextField
-            label="Marquee Offer Text"
-            value={content.global.announcementText}
-            onChange={(val) =>
-              updateContent((p) => ({
-                ...p,
-                global: { ...p.global, announcementText: val },
-              }))
-            }
-          />
-          <div className="rounded-xl border border-black/[0.08] bg-[#F7F8FA] p-3 space-y-2">
-            <p className="text-[11.5px] font-medium text-[#6B7280]">Live Marquee Preview</p>
-            {content.global.showAnnouncementBar ? (
-              <div className="w-full h-9 rounded-lg bg-[#0A0A0A] text-white px-4 flex items-center gap-4 overflow-hidden">
-                <span className="text-[12.5px] font-medium whitespace-nowrap shrink-0">
-                  {previewText}
-                </span>
-                <span
-                  aria-hidden="true"
-                  className="w-1.5 h-1.5 rounded-full bg-[#FFFE54] shrink-0"
-                />
-                <span
-                  aria-hidden="true"
-                  className="text-[12.5px] font-medium text-white/80 whitespace-nowrap"
+
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12px] font-semibold text-[#111111]">
+                Marquee Offer Texts ({currentTexts.length})
+              </span>
+              <button
+                type="button"
+                data-testid="add-marquee-text-btn"
+                onClick={() => commitMarqueeTexts([...currentTexts, ''])}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FFFE54] hover:bg-[#FFFF7A] border border-black/15 text-[11.5px] font-semibold text-[#111111] cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Marquee Text</span>
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {currentTexts.map((textItem, idx) => (
+                <div
+                  key={`marquee-row-${idx}`}
+                  className="flex items-center gap-1.5 rounded-xl border border-black/[0.08] bg-[#FAFAFB] p-2"
                 >
-                  {previewText}
-                </span>
+                  <span className="w-5 text-center text-[11px] font-semibold text-[#6B7280] tabular-nums shrink-0">
+                    {idx + 1}
+                  </span>
+                  <input
+                    type="text"
+                    aria-label={`Marquee Offer Text ${idx + 1}`}
+                    value={textItem}
+                    placeholder="e.g. 12.12 off—Your favorite item now less."
+                    onChange={(e) => {
+                      const next = currentTexts.map((item, i) =>
+                        i === idx ? e.target.value : item
+                      );
+                      commitMarqueeTexts(next);
+                    }}
+                    className="flex-1 min-w-0 h-8 rounded-lg border border-black/[0.1] bg-white px-2.5 text-[12.5px] text-[#111111] focus:outline-none focus:ring-2 focus:ring-[#111111]/15"
+                  />
+                  <button
+                    type="button"
+                    aria-label={`Move offer ${idx + 1} up`}
+                    disabled={idx === 0}
+                    onClick={() => {
+                      const next = [...currentTexts];
+                      [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                      commitMarqueeTexts(next);
+                    }}
+                    className="w-7 h-7 rounded-md hover:bg-black/5 disabled:opacity-30 flex items-center justify-center text-[#374151] cursor-pointer"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Move offer ${idx + 1} down`}
+                    disabled={idx === currentTexts.length - 1}
+                    onClick={() => {
+                      const next = [...currentTexts];
+                      [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+                      commitMarqueeTexts(next);
+                    }}
+                    className="w-7 h-7 rounded-md hover:bg-black/5 disabled:opacity-30 flex items-center justify-center text-[#374151] cursor-pointer"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Remove offer ${idx + 1}`}
+                    disabled={currentTexts.length <= 1}
+                    onClick={() => {
+                      const next = currentTexts.filter((_, i) => i !== idx);
+                      commitMarqueeTexts(next);
+                    }}
+                    className="w-7 h-7 rounded-md hover:bg-red-50 text-red-600 disabled:opacity-30 flex items-center justify-center cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-black/[0.08] bg-[#F7F8FA] p-3 space-y-2">
+            <p className="text-[11.5px] font-medium text-[#6B7280]">
+              Live White Frosted Glass Marquee Preview
+            </p>
+            {content.global.showAnnouncementBar ? (
+              <div className="w-full rounded-lg bg-[#01233E] p-2">
+                <div className="w-full h-8 rounded-md bg-white/18 backdrop-blur-md border border-white/25 text-white px-3 flex items-center gap-3 overflow-hidden">
+                  {effectivePreview.map((item, idx) => (
+                    <span
+                      key={`${item}-${idx}`}
+                      className="inline-flex items-center gap-3 whitespace-nowrap shrink-0 text-[12px] font-medium"
+                    >
+                      <span>{item}</span>
+                      <span
+                        aria-hidden="true"
+                        className="w-1.5 h-1.5 rounded-full bg-[#FFFE54] shrink-0"
+                      />
+                    </span>
+                  ))}
+                </div>
               </div>
             ) : (
               <p className="text-[12px] text-[#6B7280]">
@@ -2443,6 +2641,7 @@ export function CmsPortal({
               defaultUrl=""
               isLogo
               allowClear
+              previewBg="yellow"
               onChange={(url) =>
                 updateContent((p) => ({
                   ...p,
@@ -2799,7 +2998,7 @@ export function CmsPortal({
               <ArrowLeft className="w-4 h-4" />
             </button>
             <div className="w-8 h-8 rounded-lg bg-[#0A0A0A] text-[#FFFE54] flex items-center justify-center font-bold text-[14px] shrink-0">
-              P
+              {content.global.brandName.trim().charAt(0).toUpperCase() || 'G'}
             </div>
             <h1 className="text-[18px] sm:text-[20px] font-medium tracking-[-0.02em] text-[#111111] truncate">
               {content.global.brandName}® Studio
@@ -3143,6 +3342,7 @@ export function CmsPortal({
               hasUnsavedChanges={hasUnsavedChanges}
               publishStatus={publishStatus}
               copiedCode={copiedCode}
+              adminToken={adminToken}
               onChangeSettings={handleChangeGitHubSettings}
               onClearToken={handleClearGitHubToken}
               onPublishToGitHub={handlePublishToLiveSite}
@@ -3190,7 +3390,13 @@ export function CmsPortal({
                               src={card.thumbnail}
                               alt={card.title}
                               referrerPolicy="no-referrer"
-                              className={`w-11 h-11 rounded-full border border-black/[0.08] shrink-0 bg-[#F4F6F8] ${
+                              className={`w-11 h-11 rounded-full border border-black/[0.08] shrink-0 ${
+                                card.id === 'footer-logo'
+                                  ? 'bg-[#FFFE54]'
+                                  : card.id === 'company-logo'
+                                  ? 'bg-[#01182c]'
+                                  : 'bg-[#F4F6F8]'
+                              } ${
                                 card.isLogoThumb ? 'object-contain p-1.5' : 'object-cover'
                               }`}
                             />
@@ -3246,7 +3452,13 @@ export function CmsPortal({
                               src={card.thumbnail}
                               alt={card.title}
                               referrerPolicy="no-referrer"
-                              className={`w-9 h-9 rounded-full border border-black/[0.08] shrink-0 bg-[#F4F6F8] ${
+                              className={`w-9 h-9 rounded-full border border-black/[0.08] shrink-0 ${
+                                card.id === 'footer-logo'
+                                  ? 'bg-[#FFFE54]'
+                                  : card.id === 'company-logo'
+                                  ? 'bg-[#01182c]'
+                                  : 'bg-[#F4F6F8]'
+                              } ${
                                 card.isLogoThumb ? 'object-contain p-1' : 'object-cover'
                               }`}
                             />
@@ -3297,7 +3509,13 @@ export function CmsPortal({
                     src={activeCardDescriptor.thumbnail}
                     alt={activeCardDescriptor.title}
                     referrerPolicy="no-referrer"
-                    className={`w-9 h-9 rounded-full border border-black/10 shrink-0 bg-[#F4F6F8] ${
+                    className={`w-9 h-9 rounded-full border border-black/10 shrink-0 ${
+                      activeCardDescriptor.id === 'footer-logo'
+                        ? 'bg-[#FFFE54]'
+                        : activeCardDescriptor.id === 'company-logo'
+                        ? 'bg-[#01182c]'
+                        : 'bg-[#F4F6F8]'
+                    } ${
                       activeCardDescriptor.isLogoThumb ? 'object-contain p-1' : 'object-cover'
                     }`}
                   />

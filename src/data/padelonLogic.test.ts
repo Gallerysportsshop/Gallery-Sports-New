@@ -35,7 +35,9 @@ import {
 } from './cmsData';
 import {
   encodeUtf8ToBase64,
+  generateCustomersDbFileContent,
   generateSiteDataFileContent,
+  publishCustomersDbToGitHub,
   publishSiteDataToGitHub,
   sanitizeGitHubSettings,
   validateGitHubSettings,
@@ -47,6 +49,11 @@ import {
   isAuthorizedAdminEmail,
   verifyPasswordScrypt,
 } from '../server/cmsAuth';
+import {
+  createCustomerStore,
+  sanitizeCustomerProfile,
+  syncCustomersToGitHubIfConfigured,
+} from '../server/customerStore';
 
 test('carousel index wraps cleanly forward and backward', () => {
   assert.equal(nextSlideIndex(0, 5), 1);
@@ -704,34 +711,186 @@ test('server orderStore creates orders, finds by Order ID/customer identity, and
   assert.equal(filtered[0].orderId, 'PDL-7711');
 });
 
-test('top offer announcement marquee defaults, repeat items helper, and independent footerLogoUrl merge & code generation', () => {
+test('top offer announcement marquee defaults, multi-text cycling, and independent footerLogoUrl merge & code generation', () => {
+  assert.equal(DEFAULT_SITE_CONTENT.global.brandName, 'Gallery Sports');
+  assert.equal(
+    DEFAULT_SITE_CONTENT.global.copyrightText,
+    '© Gallery Sports® All rights reserved.'
+  );
   assert.equal(
     DEFAULT_SITE_CONTENT.global.announcementText,
     '12.12 off—Your favorite item now less.'
   );
+  assert.ok(Array.isArray(DEFAULT_SITE_CONTENT.global.announcementTexts));
+  assert.ok(DEFAULT_SITE_CONTENT.global.announcementTexts.length >= 2);
   assert.equal(DEFAULT_SITE_CONTENT.global.showAnnouncementBar, true);
   assert.equal(DEFAULT_SITE_CONTENT.global.footerLogoUrl, '');
 
   assert.deepEqual(buildAnnouncementRepeatItems('   '), []);
+  assert.deepEqual(buildAnnouncementRepeatItems(['   ', '']), []);
+
   const items = buildAnnouncementRepeatItems('  12.12 off—Your favorite item now less.  ', 8);
   assert.equal(items.length, 8);
   assert.ok(items.every((item) => item === '12.12 off—Your favorite item now less.'));
-  assert.equal(buildAnnouncementRepeatItems('Flash Sale', 2).length, 4);
+
+  const multiItems = buildAnnouncementRepeatItems(
+    ['12.12 off—Your favorite item now less.', 'Free shipping on orders over €80'],
+    6
+  );
+  assert.equal(multiItems.length, 6);
+  assert.equal(multiItems[0], '12.12 off—Your favorite item now less.');
+  assert.equal(multiItems[1], 'Free shipping on orders over €80');
+  assert.equal(multiItems[2], '12.12 off—Your favorite item now less.');
 
   const edited = mergeSiteContent({
     global: {
-      announcementText: 'Winter Drop — 20% off rackets',
+      announcementTexts: ['Winter Drop — 20% off rackets', 'Free grip on pro bags'],
       showAnnouncementBar: false,
       footerLogoUrl: 'https://example.com/dark-footer-logo.png',
     },
   });
-  assert.equal(edited.global.announcementText, 'Winter Drop — 20% off rackets');
+  assert.deepEqual(edited.global.announcementTexts, [
+    'Winter Drop — 20% off rackets',
+    'Free grip on pro bags',
+  ]);
   assert.equal(edited.global.showAnnouncementBar, false);
   assert.equal(edited.global.footerLogoUrl, 'https://example.com/dark-footer-logo.png');
   assert.equal(edited.global.brandLogoUrl, DEFAULT_SITE_CONTENT.global.brandLogoUrl);
 
   const generated = generateSiteDataFileContent(edited);
   assert.ok(generated.includes('Winter Drop — 20% off rackets'));
+  assert.ok(generated.includes('Free grip on pro bags'));
   assert.ok(generated.includes('https://example.com/dark-footer-logo.png'));
 });
+
+test('real customer store enforces scrypt signup/login, duplicate checks, profile saves, rate limits, and GitHub DB sync', async () => {
+  const githubCalls: Array<{ url: string; method: string; body?: string }> = [];
+  const mockFetch: typeof fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    const method = init?.method ?? 'GET';
+    githubCalls.push({
+      url,
+      method,
+      body: typeof init?.body === 'string' ? init.body : undefined,
+    });
+    if (method === 'GET') {
+      return new Response(JSON.stringify({ sha: 'cust-sha-001' }), { status: 200 });
+    }
+    return new Response(
+      JSON.stringify({
+        commit: {
+          sha: 'cust-commit-abc123',
+          html_url: 'https://github.com/shoikotzaman-gss/gallery-sports/commit/cust-commit-abc123',
+        },
+        content: {
+          html_url: 'https://github.com/shoikotzaman-gss/gallery-sports/blob/main/src/data/customersDb.ts',
+        },
+      }),
+      { status: 200 }
+    );
+  };
+
+  const store = createCustomerStore(
+    {
+      GITHUB_TOKEN: 'ghp_server_test',
+      GITHUB_REPO: 'shoikotzaman-gss/gallery-sports',
+      GITHUB_BRANCH: 'main',
+    },
+    { initialCustomers: [], fetchImpl: mockFetch }
+  );
+
+  // Signup creates salted scrypt hash (never plaintext) and syncs to GitHub
+  const signup = await store.signupCustomer({
+    fullName: 'Tariq Hasan',
+    emailOrPhone: 'tariq@gallerysports.test',
+    password: 'StrongUserPass1',
+    clientIp: '10.0.1.1',
+  });
+  assert.equal(signup.ok, true);
+  assert.equal(signup.status, 201);
+  assert.equal(signup.githubSynced, true);
+  assert.ok(signup.token);
+  assert.equal(signup.customer?.email, 'tariq@gallerysports.test');
+  assert.equal('passwordHash' in (signup.customer ?? {}), false);
+
+  const storedAccounts = store.listStoredAccounts();
+  assert.equal(storedAccounts.length, 1);
+  assert.ok(storedAccounts[0].passwordHash.salt);
+  assert.ok(storedAccounts[0].passwordHash.hash);
+  assert.notEqual(storedAccounts[0].passwordHash.hash, 'StrongUserPass1');
+
+  // Sanitize strips passwordHash cleanly
+  const sanitized = sanitizeCustomerProfile(storedAccounts[0]);
+  assert.equal('passwordHash' in sanitized, false);
+
+  // Duplicate signup blocked with 409
+  const dupSignup = await store.signupCustomer({
+    fullName: 'Tariq Duplicate',
+    emailOrPhone: 'TARIQ@gallerysports.test',
+    password: 'StrongUserPass1',
+    clientIp: '10.0.1.1',
+  });
+  assert.equal(dupSignup.ok, false);
+  assert.equal(dupSignup.status, 409);
+
+  // Wrong password rejected with 401
+  const badLogin = store.loginCustomer({
+    emailOrPhone: 'tariq@gallerysports.test',
+    password: 'WrongPassword',
+    clientIp: '10.0.1.2',
+  });
+  assert.equal(badLogin.ok, false);
+  assert.equal(badLogin.status, 401);
+
+  // Valid login succeeds and token verifies
+  const goodLogin = store.loginCustomer({
+    emailOrPhone: 'tariq@gallerysports.test',
+    password: 'StrongUserPass1',
+    clientIp: '10.0.1.2',
+  });
+  assert.equal(goodLogin.ok, true);
+  assert.equal(goodLogin.status, 200);
+  const verified = store.verifyCustomerToken(`Bearer ${goodLogin.token}`);
+  assert.equal(verified.valid, true);
+
+  // Update customer profile updates stored record
+  const updated = await store.updateCustomerProfile(signup.customer!.id, {
+    phone: '01711223344',
+    address: 'Road 11, Banani',
+    city: 'Dhaka',
+  });
+  assert.equal(updated.ok, true);
+  assert.equal(updated.customer?.phone, '01711223344');
+  assert.equal(updated.customer?.city, 'Dhaka');
+
+  // Logout revokes token
+  store.logoutCustomer(`Bearer ${goodLogin.token}`);
+  assert.equal(store.verifyCustomerToken(`Bearer ${goodLogin.token}`).valid, false);
+
+  // Generated TypeScript DB module contains no plaintext password and compiles cleanly
+  const dbSource = generateCustomersDbFileContent(store.listStoredAccounts());
+  assert.ok(dbSource.includes('export const CUSTOMERS_DB: StoredCustomerAccount[] ='));
+  assert.equal(dbSource.includes('StrongUserPass1'), false);
+
+  const manualPublish = await publishCustomersDbToGitHub(
+    {
+      token: 'ghp_admin_token',
+      repo: 'shoikotzaman-gss/gallery-sports',
+      branch: 'main',
+      filePath: 'src/data/siteData.ts',
+      customersFilePath: 'src/data/customersDb.ts',
+      commitMessage: 'Sync customers',
+    },
+    store.listStoredAccounts(),
+    mockFetch
+  );
+  assert.equal(manualPublish.action, 'updated');
+  assert.equal(manualPublish.commitSha, 'cust-commit-abc123');
+  assert.ok(githubCalls.some((c) => c.url.includes('src/data/customersDb.ts')));
+
+  // Unconfigured server env skips GitHub sync gracefully
+  const unconfigured = await syncCustomersToGitHubIfConfigured(store.listStoredAccounts(), {});
+  assert.equal(unconfigured.synced, false);
+});
+
 

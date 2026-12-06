@@ -8,21 +8,6 @@ interface BottomCtaAndFooterProps {
   showCtaBanner?: boolean;
 }
 
-const FOOTER_NAV = [
-  { label: 'Home', hash: '#top' },
-  { label: 'About', route: 'about' as const },
-  { label: 'Shop', route: 'shop' as const },
-  { label: 'Membership', hash: '#pricing' },
-  { label: 'Contact', route: 'contact' as const },
-];
-
-const SOCIAL_LINKS = [
-  { label: 'Instagram', href: 'https://instagram.com' },
-  { label: 'Twitter', href: 'https://x.com' },
-  { label: 'Facebook', href: 'https://facebook.com' },
-  { label: 'LinkedIn', href: 'https://linkedin.com' },
-];
-
 export function BottomCtaAndFooter({
   onNavigate,
   showCtaBanner = true,
@@ -34,7 +19,6 @@ export function BottomCtaAndFooter({
     { label: global.navHomeLabel, hash: '#top' },
     { label: global.navAboutLabel, route: 'about' as const },
     { label: global.navShopLabel, route: 'shop' as const },
-    { label: global.navMembershipLabel, hash: '#pricing' },
     { label: global.navContactLabel, route: 'contact' as const },
   ];
 
@@ -120,9 +104,9 @@ export function BottomCtaAndFooter({
         </section>
       )}
 
-      {/* Brand Yellow Footer + Pure Black Copyright Bar */}
-      <footer className="w-full overflow-hidden bg-[#FFFE54] text-[#0A0A0A]">
-        <div className="max-w-[1140px] mx-auto px-6 md:px-10 xl:px-0 pt-14 md:pt-16 pb-16">
+      {/* Seamless Brand Yellow Footer */}
+      <footer className="w-full overflow-hidden bg-gradient-to-b from-[#FFFF75] via-[#FFFE54] to-[#F7F547] text-[#0A0A0A]">
+        <div className="max-w-[1140px] mx-auto px-6 md:px-10 xl:px-0 pt-14 md:pt-16 pb-12">
           {/* Footer Logo Row */}
           <div className="flex items-center justify-start min-w-0">
             {(global.footerLogoUrl || global.brandLogoUrl) ? (
@@ -204,8 +188,8 @@ export function BottomCtaAndFooter({
           </div>
         </div>
 
-        {/* Bottom Copyright Strip */}
-        <div className="w-full bg-[#0A0A0A] text-white/80 py-3.5 px-6 text-center text-[12px]">
+        {/* Unified Bottom Copyright Row inside Footer Surface */}
+        <div className="w-full border-t border-[#0A0A0A]/12 bg-black/[0.03] text-[#0A0A0A]/75 py-4 px-6 text-center text-[12px]">
           {global.copyrightText}
         </div>
       </footer>

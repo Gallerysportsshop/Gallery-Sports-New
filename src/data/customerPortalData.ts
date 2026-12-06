@@ -59,18 +59,6 @@ export interface CustomerProfileFormErrors {
   city?: string;
 }
 
-export const DEMO_CUSTOMER_PROFILE: CustomerProfile = {
-  id: 'cust-demo-alex',
-  fullName: 'Alex Rivera',
-  email: 'alex.rivera@gallerysports.club',
-  phone: '+880 1711 550210',
-  address: 'House 24, Road 11, Banani',
-  city: 'Dhaka',
-  membershipTier: 'Premier Club Member',
-  memberSince: 'Jan 2025',
-  isDemo: true,
-};
-
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_CHARS_PATTERN = /^[+()0-9\s-]{7,20}$/;
 
@@ -173,7 +161,9 @@ export function validateCustomerProfileUpdate(
     errors.fullName = 'Please enter your full name.';
   }
 
-  if (!values.email.trim() || !EMAIL_PATTERN.test(values.email.trim())) {
+  if (!values.email.trim() && !values.phone.trim()) {
+    errors.email = 'Please enter an email address or phone number.';
+  } else if (values.email.trim() && !EMAIL_PATTERN.test(values.email.trim())) {
     errors.email = 'Please enter a valid email address.';
   }
 

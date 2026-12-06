@@ -1,6 +1,7 @@
 import express from 'express';
 import path from 'node:path';
 import { createCmsAuthService } from './cmsAuth.ts';
+import { createCustomerStore } from './customerStore.ts';
 import { createOrderStore, isValidOrderStatusInput } from './orderStore.ts';
 
 export interface ApiAppOptions {
@@ -14,12 +15,16 @@ export function registerApiRoutes(
   const safeDataDir = path.resolve(options.dataDir);
   const authFilePath = path.resolve(safeDataDir, 'cms-auth.json');
   const ordersFilePath = path.resolve(safeDataDir, 'orders.json');
+  const customersFilePath = path.resolve(safeDataDir, 'customers.json');
 
   const authService = createCmsAuthService(process.env, {
     storageFilePath: authFilePath,
   });
   const orderStore = createOrderStore({
     storageFilePath: ordersFilePath,
+  });
+  const customerStore = createCustomerStore(process.env, {
+    storageFilePath: customersFilePath,
   });
 
   app.set('trust proxy', 1);
@@ -102,6 +107,112 @@ export function registerApiRoutes(
     res.json(authService.logout(req.headers.authorization));
   });
 
+  // Real Customer Authentication & Profile Management (GitHub DB synced)
+  app.post('/api/customers/signup', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = (req.body ?? {}) as {
+      fullName?: unknown;
+      emailOrPhone?: unknown;
+      password?: unknown;
+    };
+    const result = await customerStore.signupCustomer({
+      fullName: typeof body.fullName === 'string' ? body.fullName : '',
+      emailOrPhone: typeof body.emailOrPhone === 'string' ? body.emailOrPhone : '',
+      password: typeof body.password === 'string' ? body.password : '',
+      clientIp: getClientIp(req),
+    });
+
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+
+    res.status(result.status).json({
+      token: result.token,
+      customer: result.customer,
+      expiresAt: result.expiresAt,
+      githubSynced: result.githubSynced ?? false,
+    });
+  });
+
+  app.post('/api/customers/login', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = (req.body ?? {}) as {
+      emailOrPhone?: unknown;
+      password?: unknown;
+    };
+    const result = customerStore.loginCustomer({
+      emailOrPhone: typeof body.emailOrPhone === 'string' ? body.emailOrPhone : '',
+      password: typeof body.password === 'string' ? body.password : '',
+      clientIp: getClientIp(req),
+    });
+
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+
+    res.status(result.status).json({
+      token: result.token,
+      customer: result.customer,
+      expiresAt: result.expiresAt,
+    });
+  });
+
+  app.get('/api/customers/session', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verified = customerStore.verifyCustomerToken(req.headers.authorization);
+    if (!verified.valid) {
+      res.status(401).json({ authenticated: false });
+      return;
+    }
+    res.json({
+      authenticated: true,
+      customer: verified.customer,
+      expiresAt: verified.payload.exp,
+    });
+  });
+
+  app.patch('/api/customers/profile', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verified = customerStore.verifyCustomerToken(req.headers.authorization);
+    if (!verified.valid) {
+      res.status(401).json({ error: 'Please sign in to update your customer details.' });
+      return;
+    }
+
+    const body = (req.body ?? {}) as {
+      fullName?: unknown;
+      email?: unknown;
+      phone?: unknown;
+      address?: unknown;
+      city?: unknown;
+    };
+
+    const result = await customerStore.updateCustomerProfile(verified.customer.id, {
+      fullName: typeof body.fullName === 'string' ? body.fullName : undefined,
+      email: typeof body.email === 'string' ? body.email : undefined,
+      phone: typeof body.phone === 'string' ? body.phone : undefined,
+      address: typeof body.address === 'string' ? body.address : undefined,
+      city: typeof body.city === 'string' ? body.city : undefined,
+    });
+
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+
+    res.json({
+      customer: result.customer,
+      githubSynced: result.githubSynced ?? false,
+    });
+  });
+
+  app.post('/api/customers/logout', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(customerStore.logoutCustomer(req.headers.authorization));
+  });
+
   // Customer Order Creation & Individual Order Tracking
   app.post('/api/orders', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -152,6 +263,21 @@ export function registerApiRoutes(
         stageDates: found.stageDates,
         estimatedDelivery: found.estimatedDelivery,
       },
+    });
+  });
+
+  // Protected Admin Portal Customer Database Export (for GitHub Sync & Inspection)
+  app.get('/api/admin/customers', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verified = authService.verifyBearerToken(req.headers.authorization);
+    if (!verified.valid) {
+      res.status(401).json({ error: 'Admin authentication required.' });
+      return;
+    }
+    res.json({
+      customers: customerStore.listPublicAdminCustomers(),
+      accountsForGitHub: customerStore.listStoredAccounts(),
+      serverGitHubConfigured: customerStore.isServerGitHubConfigured(),
     });
   });
 

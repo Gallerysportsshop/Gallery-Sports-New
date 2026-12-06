@@ -20,8 +20,6 @@ import {
   CustomerOrderRecord,
   CustomerProfile,
   CustomerProfileFormErrors,
-  DEMO_CUSTOMER_PROFILE,
-  buildSignedInProfile,
   normalizeOrderId,
   validateCustomerProfileUpdate,
   validateCustomerSignIn,
@@ -36,13 +34,14 @@ interface CustomerPortalModalProps {
   orders: CustomerOrderRecord[];
   cart: CartItem[];
   onClose: () => void;
-  onSignIn: (profile: CustomerProfile) => void;
+  onSignIn: (profile: CustomerProfile, token: string) => void;
   onSignOut: () => void;
-  onUpdateProfile: (profile: CustomerProfile) => void;
+  onUpdateProfile: (
+    updates: Pick<CustomerProfile, 'fullName' | 'email' | 'phone' | 'address' | 'city'>
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
   onReorderOrder: (order: CustomerOrderRecord) => void;
   onOpenCart: () => void;
   onBrowseShop: () => void;
-  onBookCourt: (planName?: string) => void;
   onRefreshOrders?: (profile: CustomerProfile) => Promise<void> | void;
   onTrackOrderById?: (
     orderId: string
@@ -50,7 +49,7 @@ interface CustomerPortalModalProps {
 }
 
 type AuthTab = 'signin' | 'signup';
-type PortalTab = 'profile' | 'status' | 'bag' | 'orders' | 'club';
+type PortalTab = 'profile' | 'status' | 'bag' | 'orders';
 
 export function CustomerPortalModal({
   isOpen,
@@ -64,7 +63,6 @@ export function CustomerPortalModal({
   onReorderOrder,
   onOpenCart,
   onBrowseShop,
-  onBookCourt,
   onRefreshOrders,
   onTrackOrderById,
 }: CustomerPortalModalProps) {
@@ -84,6 +82,8 @@ export function CustomerPortalModal({
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [authErrors, setAuthErrors] = useState<CustomerAuthFormErrors>({});
+  const [authSubmitting, setAuthSubmitting] = useState(false);
+  const [authServerError, setAuthServerError] = useState<string | null>(null);
 
   // Profile Edit State
   const [profileForm, setProfileForm] = useState({
@@ -95,6 +95,8 @@ export function CustomerPortalModal({
   });
   const [profileErrors, setProfileErrors] = useState<CustomerProfileFormErrors>({});
   const [profileSaved, setProfileSaved] = useState(false);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileServerError, setProfileServerError] = useState<string | null>(null);
 
   useEffect(() => {
     if (customer) {
@@ -194,8 +196,10 @@ export function CustomerPortalModal({
 
   const totals = calculateCartTotals(cart);
 
-  const handleAuthSubmit = (e: React.FormEvent) => {
+  const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setAuthServerError(null);
+
     if (authTab === 'signin') {
       const validation = validateCustomerSignIn(emailOrPhone, password);
       if (!validation.isValid) {
@@ -203,9 +207,33 @@ export function CustomerPortalModal({
         return;
       }
       setAuthErrors({});
-      setPassword('');
-      onSignIn(buildSignedInProfile(emailOrPhone));
-      setActiveTab('profile');
+      setAuthSubmitting(true);
+      try {
+        const response = await fetch('/api/customers/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            emailOrPhone: emailOrPhone.trim(),
+            password,
+          }),
+        });
+        const data = (await response.json()) as {
+          token?: string;
+          customer?: CustomerProfile;
+          error?: string;
+        };
+        if (!response.ok || !data.customer || !data.token) {
+          setAuthServerError(data.error || 'Invalid email/phone or password.');
+          return;
+        }
+        setPassword('');
+        onSignIn(data.customer, data.token);
+        setActiveTab('profile');
+      } catch {
+        setAuthServerError('Unable to reach server. Please try again.');
+      } finally {
+        setAuthSubmitting(false);
+      }
       return;
     }
 
@@ -216,36 +244,64 @@ export function CustomerPortalModal({
     }
 
     setAuthErrors({});
-    setPassword('');
-    onSignIn(buildSignedInProfile(emailOrPhone, fullName));
-    setActiveTab('profile');
+    setAuthSubmitting(true);
+    try {
+      const response = await fetch('/api/customers/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: fullName.trim(),
+          emailOrPhone: emailOrPhone.trim(),
+          password,
+        }),
+      });
+      const data = (await response.json()) as {
+        token?: string;
+        customer?: CustomerProfile;
+        error?: string;
+      };
+      if (!response.ok || !data.customer || !data.token) {
+        setAuthServerError(data.error || 'Unable to create customer account.');
+        return;
+      }
+      setPassword('');
+      onSignIn(data.customer, data.token);
+      setActiveTab('profile');
+    } catch {
+      setAuthServerError('Unable to reach server. Please try again.');
+    } finally {
+      setAuthSubmitting(false);
+    }
   };
 
-  const handleDemoAccess = () => {
-    setAuthErrors({});
-    onSignIn(DEMO_CUSTOMER_PROFILE);
-    setActiveTab('profile');
-  };
-
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!customer) return;
+    setProfileServerError(null);
     const validation = validateCustomerProfileUpdate(profileForm);
     if (!validation.isValid) {
       setProfileErrors(validation.errors);
       return;
     }
     setProfileErrors({});
-    onUpdateProfile({
-      ...customer,
-      fullName: profileForm.fullName.trim(),
-      email: profileForm.email.trim(),
-      phone: profileForm.phone.trim(),
-      address: profileForm.address.trim(),
-      city: profileForm.city.trim(),
-    });
-    setProfileSaved(true);
-    setTimeout(() => setProfileSaved(false), 2000);
+    setProfileSaving(true);
+    try {
+      const result = await onUpdateProfile({
+        fullName: profileForm.fullName.trim(),
+        email: profileForm.email.trim(),
+        phone: profileForm.phone.trim(),
+        address: profileForm.address.trim(),
+        city: profileForm.city.trim(),
+      });
+      if (!result.ok) {
+        setProfileServerError(result.error);
+        return;
+      }
+      setProfileSaved(true);
+      setTimeout(() => setProfileSaved(false), 2200);
+    } finally {
+      setProfileSaving(false);
+    }
   };
 
   const initials = (customer?.fullName || global.brandName || 'GS')
@@ -321,19 +377,19 @@ export function CustomerPortalModal({
                     Welcome to {global.brandName}
                   </p>
                   <h2 className="mt-2 md:mt-3 font-display text-[24px] sm:text-[30px] md:text-[34px] font-bold leading-[1.08] tracking-[-0.03em] text-[#0A0A0A] text-balance">
-                    Your account for gear, bookings, and club access.
+                    Your account for gear, orders, and fast checkout.
                   </h2>
                   <p className="mt-2.5 md:mt-3.5 text-[13.5px] md:text-[14px] leading-[1.5] text-[#0A0A0A]/80 max-w-[340px]">
-                    Sign in to track your sports gear orders, save shipping details for faster checkout, or manage your court passes.
+                    Sign in or create your customer account to track deliveries and save shipping details for faster checkout.
                   </p>
 
                   <div className="hidden sm:block">
                     <hr className="my-6 border-black/15" />
 
                     <ul className="space-y-2 text-[13.5px] font-medium text-[#0A0A0A]/85 list-disc pl-4">
-                      <li>Track gear orders and delivery updates</li>
+                      <li>Track gear orders and live delivery updates</li>
                       <li>Faster checkout with saved shipping details</li>
-                      <li>Manage court bookings and club memberships</li>
+                      <li>View past orders and reorder in one click</li>
                     </ul>
                   </div>
                 </div>
@@ -452,12 +508,29 @@ export function CustomerPortalModal({
                       )}
                     </div>
 
+                    {authServerError && (
+                      <div
+                        role="alert"
+                        data-testid="customer-auth-error"
+                        className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-[12.5px] text-red-700"
+                      >
+                        {authServerError}
+                      </div>
+                    )}
+
                     <button
                       type="submit"
+                      disabled={authSubmitting}
                       data-testid="customer-auth-submit"
-                      className="w-full h-11 rounded-xl bg-[#0A0A0A] hover:bg-[#01233E] text-white text-[14px] font-medium transition-colors cursor-pointer"
+                      className="w-full h-11 rounded-xl bg-[#0A0A0A] hover:bg-[#01233E] disabled:opacity-60 text-white text-[14px] font-medium transition-colors cursor-pointer"
                     >
-                      {authTab === 'signin' ? 'Sign in' : 'Create account'}
+                      {authSubmitting
+                        ? authTab === 'signin'
+                          ? 'Signing in...'
+                          : 'Creating account...'
+                        : authTab === 'signin'
+                        ? 'Sign in'
+                        : 'Create account'}
                     </button>
                   </form>
 
@@ -471,6 +544,7 @@ export function CustomerPortalModal({
                           onClick={() => {
                             setAuthTab('signup');
                             setAuthErrors({});
+                            setAuthServerError(null);
                           }}
                           className="font-semibold text-[#01233E] hover:underline underline-offset-2 cursor-pointer"
                         >
@@ -486,6 +560,7 @@ export function CustomerPortalModal({
                           onClick={() => {
                             setAuthTab('signin');
                             setAuthErrors({});
+                            setAuthServerError(null);
                           }}
                           className="font-semibold text-[#01233E] hover:underline underline-offset-2 cursor-pointer"
                         >
@@ -494,24 +569,11 @@ export function CustomerPortalModal({
                       </>
                     )}
                   </p>
-
-                  <p className="mt-2.5 text-[12px] leading-[1.45] text-[#0A0A0A]/60">
-                    Ordered as a guest? Sign in with your phone to set a password and claim your orders.
-                  </p>
                 </div>
 
-                {/* Secondary Demo Preview + Saved Cart Strip */}
-                <div className="mt-6 pt-4 border-t border-black/10 space-y-2.5">
-                  <button
-                    type="button"
-                    data-testid="demo-customer-btn"
-                    onClick={handleDemoAccess}
-                    className="w-full h-10 rounded-xl bg-white/80 hover:bg-[#FFFE54] text-[#0A0A0A] border border-black/10 text-[13px] font-medium transition-colors cursor-pointer"
-                  >
-                    Continue as Demo Member (Alex Rivera)
-                  </button>
-
-                  {totals.itemCount > 0 && (
+                {/* Saved Cart Strip */}
+                {totals.itemCount > 0 && (
+                  <div className="mt-6 pt-4 border-t border-black/10">
                     <div className="rounded-xl bg-white/80 border border-black/8 px-3.5 py-2.5 flex items-center justify-between gap-3">
                       <span className="text-[12.5px] text-[#0A0A0A]/75 tabular-nums">
                         {totals.itemCount} item{totals.itemCount > 1 ? 's' : ''} in bag (€{totals.subtotal})
@@ -527,8 +589,8 @@ export function CustomerPortalModal({
                         View Bag
                       </button>
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
             </motion.div>
           ) : (
@@ -596,7 +658,6 @@ export function CustomerPortalModal({
                       { id: 'status', label: 'Order Status' },
                       { id: 'bag', label: `Current Cart (${totals.itemCount})` },
                       { id: 'orders', label: `Orders (${orders.length})` },
-                      { id: 'club', label: 'Club Membership' },
                     ] as const
                   ).map((tab) => (
                     <button
@@ -772,12 +833,20 @@ export function CustomerPortalModal({
                         />
                       </div>
 
+                      {profileServerError && (
+                        <p className="text-[12.5px] text-red-700" role="alert">
+                          {profileServerError}
+                        </p>
+                      )}
+
                       <div className="pt-1 flex justify-end">
                         <button
                           type="submit"
-                          className="h-10 px-5 rounded-full bg-[#0A0A0A] hover:bg-[#01233E] text-white text-[13px] font-medium transition-colors cursor-pointer"
+                          disabled={profileSaving}
+                          data-testid="save-customer-profile-btn"
+                          className="h-10 px-5 rounded-full bg-[#0A0A0A] hover:bg-[#01233E] disabled:opacity-60 text-white text-[13px] font-medium transition-colors cursor-pointer"
                         >
-                          Save Customer Details
+                          {profileSaving ? 'Saving...' : 'Save Customer Details'}
                         </button>
                       </div>
                     </form>
@@ -1088,42 +1157,6 @@ export function CustomerPortalModal({
                   </div>
                 )}
 
-                {activeTab === 'club' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {content.pricingPlans.map((plan) => (
-                      <div
-                        key={plan.id}
-                        className="rounded-2xl border border-black/8 p-5 flex flex-col justify-between gap-4 bg-white"
-                      >
-                        <div>
-                          <div className="flex items-baseline justify-between gap-2">
-                            <h3 className="font-display text-[17px] font-bold">{plan.name}</h3>
-                            <span className="text-[16px] font-semibold tabular-nums">
-                              {plan.price}
-                              <span className="text-[12px] font-normal text-[#0A0A0A]/55">
-                                {plan.period}
-                              </span>
-                            </span>
-                          </div>
-                          <p className="mt-1.5 text-[13px] text-[#0A0A0A]/65">
-                            {plan.subtitle}
-                          </p>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onClose();
-                            onBookCourt(plan.name);
-                          }}
-                          className="h-9 px-4 rounded-full bg-[#0A0A0A] hover:bg-[#01233E] text-white text-[12px] font-medium transition-colors self-start cursor-pointer"
-                        >
-                          Book / Inquire Plan
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
             </motion.div>
           )}

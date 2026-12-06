@@ -1,31 +1,48 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
   Check,
   CheckCircle2,
   Code2,
   Copy,
+  Database,
   ExternalLink,
   Eye,
   EyeOff,
   GitBranch,
   KeyRound,
   Loader2,
+  RefreshCw,
   Rocket,
   ShieldCheck,
   Trash2,
+  Users,
 } from 'lucide-react';
 import {
+  DEFAULT_CUSTOMERS_FILE_PATH,
   GitHubPublishResult,
   GitHubSyncSettings,
+  generateCustomersDbFileContent,
   generateSiteDataFileContent,
+  publishCustomersDbToGitHub,
+  validateGitHubSettings,
 } from '../data/githubSync';
 import type { SiteContent } from '../data/cmsData';
+import type { StoredCustomerAccount } from '../data/customersDb';
 
 export interface PublishStatusState {
   kind: 'idle' | 'loading' | 'success' | 'error';
   message?: string;
   result?: GitHubPublishResult;
+}
+
+interface AdminCustomerRow {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  city: string;
+  createdAt: string;
 }
 
 interface CmsGitHubSyncPanelProps {
@@ -34,6 +51,7 @@ interface CmsGitHubSyncPanelProps {
   hasUnsavedChanges: boolean;
   publishStatus: PublishStatusState;
   copiedCode: boolean;
+  adminToken?: string;
   onChangeSettings: (next: GitHubSyncSettings) => void;
   onClearToken: () => void;
   onPublishToGitHub: () => void;
@@ -46,6 +64,7 @@ export function CmsGitHubSyncPanel({
   hasUnsavedChanges,
   publishStatus,
   copiedCode,
+  adminToken,
   onChangeSettings,
   onClearToken,
   onPublishToGitHub,
@@ -54,7 +73,19 @@ export function CmsGitHubSyncPanel({
   const [showToken, setShowToken] = useState(false);
   const [showCodePreview, setShowCodePreview] = useState(false);
 
+  const [customers, setCustomers] = useState<AdminCustomerRow[]>([]);
+  const [accountsForGitHub, setAccountsForGitHub] = useState<StoredCustomerAccount[]>([]);
+  const [serverGitHubConfigured, setServerGitHubConfigured] = useState(false);
+  const [loadingCustomers, setLoadingCustomers] = useState(false);
+  const [customerLoadError, setCustomerLoadError] = useState<string | null>(null);
+  const [customerSyncStatus, setCustomerSyncStatus] = useState<PublishStatusState>({
+    kind: 'idle',
+  });
+  const [copiedCustomersCode, setCopiedCustomersCode] = useState(false);
+  const [showCustomersCodePreview, setShowCustomersCodePreview] = useState(false);
+
   const generatedCode = generateSiteDataFileContent(content);
+  const generatedCustomersCode = generateCustomersDbFileContent(accountsForGitHub);
 
   const updateField = <K extends keyof GitHubSyncSettings>(
     key: K,
@@ -64,6 +95,114 @@ export function CmsGitHubSyncPanel({
       ...settings,
       [key]: value,
     });
+  };
+
+  const fetchAdminCustomers = useCallback(async (): Promise<StoredCustomerAccount[] | null> => {
+    if (!adminToken) return null;
+    setLoadingCustomers(true);
+    setCustomerLoadError(null);
+    try {
+      const res = await fetch('/api/admin/customers', {
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+        },
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        customers?: AdminCustomerRow[];
+        accountsForGitHub?: StoredCustomerAccount[];
+        serverGitHubConfigured?: boolean;
+        error?: string;
+      };
+      if (!res.ok) {
+        setCustomerLoadError(data.error || 'Unable to load customer database.');
+        return null;
+      }
+      const nextCustomers = Array.isArray(data.customers) ? data.customers : [];
+      const nextAccounts = Array.isArray(data.accountsForGitHub) ? data.accountsForGitHub : [];
+      setCustomers(nextCustomers);
+      setAccountsForGitHub(nextAccounts);
+      setServerGitHubConfigured(Boolean(data.serverGitHubConfigured));
+      return nextAccounts;
+    } catch {
+      setCustomerLoadError('Network error while loading registered customers.');
+      return null;
+    } finally {
+      setLoadingCustomers(false);
+    }
+  }, [adminToken]);
+
+  useEffect(() => {
+    void fetchAdminCustomers();
+  }, [fetchAdminCustomers]);
+
+  const handleSyncCustomersToGitHub = async () => {
+    const validation = validateGitHubSettings(settings);
+    if (!validation.isValid) {
+      setCustomerSyncStatus({
+        kind: 'error',
+        message:
+          validation.error ||
+          'Enter your GitHub Personal Access Token, repository, and branch above first.',
+      });
+      return;
+    }
+
+    setCustomerSyncStatus({
+      kind: 'loading',
+      message: `Fetching latest registered customers and committing ${validation.settings.customersFilePath || DEFAULT_CUSTOMERS_FILE_PATH}...`,
+    });
+
+    const latestAccounts = (await fetchAdminCustomers()) ?? accountsForGitHub;
+
+    try {
+      const result = await publishCustomersDbToGitHub(validation.settings, latestAccounts);
+      setCustomerSyncStatus({
+        kind: 'success',
+        message: `Synced ${latestAccounts.length} customer account${latestAccounts.length === 1 ? '' : 's'} to ${validation.settings.repo}@${validation.settings.branch}.`,
+        result,
+      });
+    } catch (error) {
+      setCustomerSyncStatus({
+        kind: 'error',
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Unable to sync customer database to GitHub.',
+      });
+    }
+  };
+
+  const handleCopyCustomersCode = async () => {
+    let copied = false;
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(generatedCustomersCode);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+    if (!copied && typeof document !== 'undefined') {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = generatedCustomersCode;
+        textarea.setAttribute('readonly', 'true');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(textarea);
+      } catch {
+        copied = false;
+      }
+    }
+    if (copied) {
+      setCopiedCustomersCode(true);
+      setTimeout(() => setCopiedCustomersCode(false), 2600);
+    } else {
+      setShowCustomersCodePreview(true);
+    }
   };
 
   return (
@@ -78,7 +217,12 @@ export function CmsGitHubSyncPanel({
             </h2>
           </div>
           <p className="text-[13px] text-[#4B5563] leading-[1.5]">
-            Visitors always load directly from <code className="px-1.5 py-0.5 rounded bg-black/[0.05] text-[#111111] text-[12px]">src/data/siteData.ts</code> with zero stale browser overrides. Publish via GitHub Sync below to trigger an automatic Vercel deploy across all devices.
+            Visitors always load directly from{' '}
+            <code className="px-1.5 py-0.5 rounded bg-black/[0.05] text-[#111111] text-[12px]">
+              src/data/siteData.ts
+            </code>{' '}
+            with zero stale browser overrides. Publish via GitHub Sync below to trigger an
+            automatic Vercel deploy across all devices.
           </p>
         </div>
         <span
@@ -105,7 +249,9 @@ export function CmsGitHubSyncPanel({
             </h3>
             <p className="mt-1 text-[13px] text-[#6B7280]">
               Fetches the latest file SHA from GitHub REST API and commits updated{' '}
-              <code className="text-[12px] text-[#111111]">{settings.filePath || 'src/data/siteData.ts'}</code>{' '}
+              <code className="text-[12px] text-[#111111]">
+                {settings.filePath || 'src/data/siteData.ts'}
+              </code>{' '}
               directly to your repository.
             </p>
           </div>
@@ -154,7 +300,9 @@ export function CmsGitHubSyncPanel({
               </button>
             </div>
             <p className="mt-1.5 text-[11.5px] text-[#6B7280]">
-              Saved securely in this admin browser only (<code className="text-[11px]">localStorage</code>). Requires repository <code className="text-[11px]">Contents: Read &amp; Write</code> permission.
+              Saved securely in this admin browser only (
+              <code className="text-[11px]">localStorage</code>). Requires repository{' '}
+              <code className="text-[11px]">Contents: Read &amp; Write</code> permission.
             </p>
           </div>
 
@@ -202,7 +350,7 @@ export function CmsGitHubSyncPanel({
               htmlFor="github-filepath-input"
               className="block text-[12.5px] font-medium text-[#111111] mb-1.5"
             >
-              Target Data File Path
+              Target Site Data File Path
             </label>
             <input
               id="github-filepath-input"
@@ -215,8 +363,27 @@ export function CmsGitHubSyncPanel({
             />
           </div>
 
-          {/* Commit Message */}
+          {/* Target Customer Database File Path */}
           <div>
+            <label
+              htmlFor="github-customers-filepath-input"
+              className="block text-[12.5px] font-medium text-[#111111] mb-1.5"
+            >
+              Customer Database File Path
+            </label>
+            <input
+              id="github-customers-filepath-input"
+              type="text"
+              value={settings.customersFilePath ?? DEFAULT_CUSTOMERS_FILE_PATH}
+              onChange={(e) => updateField('customersFilePath', e.target.value)}
+              placeholder={DEFAULT_CUSTOMERS_FILE_PATH}
+              spellCheck={false}
+              className="w-full h-10 px-3.5 rounded-lg border border-black/[0.12] bg-white text-[13.5px] text-[#111111] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#111111]/15"
+            />
+          </div>
+
+          {/* Commit Message */}
+          <div className="md:col-span-2">
             <label
               htmlFor="github-commit-message-input"
               className="block text-[12.5px] font-medium text-[#111111] mb-1.5"
@@ -329,6 +496,192 @@ export function CmsGitHubSyncPanel({
         </div>
       </section>
 
+      {/* Customer Database Sync Card */}
+      <section
+        aria-label="Customer Database Sync"
+        data-testid="customer-db-sync-section"
+        className="rounded-2xl border border-black/[0.08] bg-white p-5 sm:p-6 space-y-4"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-black/[0.06] pb-4">
+          <div>
+            <h3 className="text-[15.5px] font-medium text-[#111111] flex items-center gap-2">
+              <Database className="w-4 h-4 text-[#111111]" />
+              <span>
+                Customer Database Sync ({settings.customersFilePath || DEFAULT_CUSTOMERS_FILE_PATH})
+              </span>
+            </h3>
+            <p className="mt-1 text-[13px] text-[#6B7280]">
+              Stores registered customer accounts securely (salted scrypt hashes only) and syncs
+              them to your GitHub repository automatically on signup or on demand below.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span
+              className={`px-2.5 py-1 rounded-full text-[11.5px] font-medium border ${
+                serverGitHubConfigured
+                  ? 'bg-green-50 text-green-700 border-green-200'
+                  : 'bg-[#F3F4F6] text-[#374151] border-black/[0.08]'
+              }`}
+            >
+              {serverGitHubConfigured ? 'Server Auto-Sync Active' : 'Manual / Admin Token Sync'}
+            </span>
+            <button
+              type="button"
+              onClick={() => void fetchAdminCustomers()}
+              disabled={loadingCustomers}
+              aria-label="Refresh customer database"
+              className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-black/[0.1] bg-[#FAFAFB] hover:bg-[#F3F4F6] text-[12px] font-medium text-[#374151] cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingCustomers ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#FAFAFB] border border-black/[0.07] px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <Users className="w-4 h-4 text-[#111111]" />
+            <span className="text-[13.5px] font-medium text-[#111111]">
+              {customers.length} Registered Customer{customers.length === 1 ? '' : 's'}
+            </span>
+          </div>
+          <span className="text-[12px] text-[#6B7280]">
+            Real customer sign-ups &amp; profile saves appear here immediately.
+          </span>
+        </div>
+
+        {customerLoadError && (
+          <div className="rounded-xl p-3 bg-red-50 border border-red-200 text-red-900 text-[12.5px] flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-red-700" />
+            <span>{customerLoadError}</span>
+          </div>
+        )}
+
+        {customers.length > 0 ? (
+          <div className="rounded-xl border border-black/[0.08] overflow-hidden divide-y divide-black/[0.06]">
+            {customers.map((cust) => (
+              <div
+                key={cust.id}
+                className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px]"
+              >
+                <div className="min-w-0">
+                  <span className="font-medium text-[#111111]">{cust.fullName}</span>
+                  <span className="text-[#6B7280] ml-2">
+                    {[cust.email, cust.phone].filter(Boolean).join(' · ') || 'No contact set'}
+                  </span>
+                </div>
+                <div className="text-[#6B7280] text-[12px] shrink-0">
+                  {cust.city ? `${cust.city} · ` : ''}
+                  {cust.createdAt.slice(0, 10)}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-[12.5px] text-[#6B7280] py-1">
+            No registered customers yet. Once customers create accounts in the Customer Portal,
+            their records will appear here and sync to GitHub.
+          </p>
+        )}
+
+        {customerSyncStatus.kind !== 'idle' && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="customer-sync-status"
+            className={`rounded-xl p-3.5 border text-[12.5px] flex items-start gap-2.5 ${
+              customerSyncStatus.kind === 'loading'
+                ? 'bg-blue-50 border-blue-200 text-blue-900'
+                : customerSyncStatus.kind === 'success'
+                ? 'bg-green-50 border-green-200 text-green-900'
+                : 'bg-red-50 border-red-200 text-red-900'
+            }`}
+          >
+            {customerSyncStatus.kind === 'loading' ? (
+              <Loader2 className="w-4 h-4 animate-spin shrink-0 mt-0.5 text-blue-700" />
+            ) : customerSyncStatus.kind === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-green-700" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-700" />
+            )}
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="font-medium">{customerSyncStatus.message}</p>
+              {customerSyncStatus.kind === 'success' && customerSyncStatus.result && (
+                <a
+                  href={customerSyncStatus.result.commitUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[12px] underline font-medium text-green-800"
+                >
+                  <span>View Customer DB Commit on GitHub</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+          <button
+            type="button"
+            onClick={() => setShowCustomersCodePreview((prev) => !prev)}
+            className="h-9 px-3 rounded-lg border border-black/[0.1] bg-[#FAFAFB] hover:bg-[#F3F4F6] text-[12.5px] font-medium text-[#374151] cursor-pointer"
+          >
+            {showCustomersCodePreview ? 'Hide Customers Code' : 'Inspect Customers Code'}
+          </button>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="copy-customers-db-btn"
+              onClick={handleCopyCustomersCode}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-black/[0.12] bg-white hover:bg-[#FAFAFB] text-[12.5px] font-medium text-[#111111] cursor-pointer"
+            >
+              {copiedCustomersCode ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-[#16A34A]" />
+                  <span>Copied Customer DB!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copy Customer DB Code</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              data-testid="sync-customers-github-btn"
+              disabled={customerSyncStatus.kind === 'loading'}
+              onClick={handleSyncCustomersToGitHub}
+              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-[#111111] hover:bg-[#01233E] disabled:opacity-60 text-white text-[12.5px] font-medium cursor-pointer"
+            >
+              {customerSyncStatus.kind === 'loading' ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Syncing Customers...</span>
+                </>
+              ) : (
+                <>
+                  <GitBranch className="w-3.5 h-3.5 text-[#FFFE54]" />
+                  <span>Sync Customer DB to GitHub</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {showCustomersCodePreview && (
+          <pre
+            data-testid="generated-customersdb-preview"
+            className="max-h-[300px] overflow-auto rounded-xl bg-[#0F172A] text-[#E2E8F0] p-4 text-[12px] leading-[1.55] font-mono border border-black/15"
+          >
+            {generatedCustomersCode}
+          </pre>
+        )}
+      </section>
+
       {/* Manual Code Backup Card */}
       <section
         aria-label="Manual Code Backup"
@@ -338,11 +691,14 @@ export function CmsGitHubSyncPanel({
           <div>
             <h3 className="text-[15px] font-medium text-[#111111] flex items-center gap-2">
               <Code2 className="w-4 h-4 text-[#111111]" />
-              <span>Manual Backup: Complete Updated {settings.filePath || 'src/data/siteData.ts'}</span>
+              <span>
+                Manual Backup: Complete Updated {settings.filePath || 'src/data/siteData.ts'}
+              </span>
             </h3>
             <p className="mt-1 text-[12.5px] text-[#6B7280]">
-              Copy the complete generated TypeScript data file with 1 click and paste it directly into{' '}
-              <code className="text-[11.5px] text-[#111111]">src/data/siteData.ts</code> anytime.
+              Copy the complete generated TypeScript data file with 1 click and paste it directly
+              into <code className="text-[11.5px] text-[#111111]">src/data/siteData.ts</code>{' '}
+              anytime.
             </p>
           </div>
 
@@ -359,7 +715,11 @@ export function CmsGitHubSyncPanel({
               onClick={onCopyUpdatedCode}
               className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#111111] hover:bg-[#01233E] text-white text-[12.5px] font-medium cursor-pointer"
             >
-              {copiedCode ? <Check className="w-3.5 h-3.5 text-[#FFFE54]" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedCode ? (
+                <Check className="w-3.5 h-3.5 text-[#FFFE54]" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
               <span>{copiedCode ? 'Copied!' : 'Copy Updated Code'}</span>
             </button>
           </div>

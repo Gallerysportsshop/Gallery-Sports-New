@@ -30,17 +30,21 @@ export function Navbar({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const logoClicksRef = useRef<number[]>([]);
 
-  const announcementText = (global.announcementText || '').trim();
-  const showAnnouncement = Boolean(global.showAnnouncementBar && announcementText);
+  const announcementSource =
+    Array.isArray(global.announcementTexts) && global.announcementTexts.length > 0
+      ? global.announcementTexts
+      : [global.announcementText || ''];
+  const cleanedAnnouncements = announcementSource.map((t) => t.trim()).filter(Boolean);
+  const showAnnouncement = Boolean(global.showAnnouncementBar && cleanedAnnouncements.length > 0);
   const marqueeItems = showAnnouncement
-    ? buildAnnouncementRepeatItems(announcementText, 8)
+    ? buildAnnouncementRepeatItems(cleanedAnnouncements, 8)
     : [];
 
   const navLinks = [
     { label: global.navHomeLabel, hash: '#top' },
     { label: global.navAboutLabel, route: 'about' as const },
     { label: global.navShopLabel, route: 'shop' as const },
-    { label: global.navMembershipLabel, hash: '#pricing' },
+    { label: global.navContactLabel, route: 'contact' as const },
   ];
 
   const handleLogoClick = () => {
@@ -108,7 +112,7 @@ export function Navbar({
           setMobileMenuOpen(false);
           onOpenSearch();
         }}
-        className="w-10 h-10 rounded-full text-white hover:bg-white/15 flex items-center justify-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer shrink-0"
+        className="w-10 h-10 rounded-full text-white hover:bg-white/20 flex items-center justify-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer shrink-0"
       >
         <Search className="w-[19px] h-[19px] text-white" strokeWidth={1.85} />
       </button>
@@ -123,7 +127,7 @@ export function Navbar({
           onOpenCustomerPortal();
         }}
         className={`w-10 h-10 rounded-full text-white flex items-center justify-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer shrink-0 ${
-          isCustomerSignedIn ? 'bg-white/18 ring-1 ring-white/35' : 'hover:bg-white/15'
+          isCustomerSignedIn ? 'bg-white/22 ring-1 ring-white/40' : 'hover:bg-white/20'
         }`}
       >
         <User className="w-[19px] h-[19px] text-white" strokeWidth={1.85} />
@@ -138,7 +142,7 @@ export function Navbar({
           setMobileMenuOpen(false);
           onOpenCart();
         }}
-        className="relative w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer shrink-0"
+        className="relative w-10 h-10 rounded-full bg-white/18 hover:bg-white/28 text-white flex items-center justify-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer shrink-0"
       >
         <ShoppingBag className="w-[19px] h-[19px] text-white" strokeWidth={1.85} />
         <span
@@ -151,18 +155,25 @@ export function Navbar({
     </div>
   );
 
+  const isLightSubpage = currentRoute !== 'home';
+
   const renderAnnouncementBar = (isMobile = false) => {
     if (!showAnnouncement) return null;
+    const glassClass = isLightSubpage
+      ? 'bg-white/75 backdrop-blur-xl text-[#0A0A0A] border-b border-black/[0.06] hover:text-[#01233E] focus-visible:ring-[#0A0A0A]'
+      : 'bg-white/16 backdrop-blur-xl text-white border-b border-white/15 hover:text-[#FFFE54] focus-visible:ring-white';
+    const dotClass = isLightSubpage ? 'bg-[#0A0A0A]/45' : 'bg-[#FFFE54]';
+
     return (
       <button
         type="button"
         data-testid={isMobile ? 'mobile-top-offer-marquee' : 'top-offer-marquee'}
-        aria-label={`Current offer: ${announcementText}. Browse shop`}
+        aria-label={`Current offers: ${cleanedAnnouncements.join(' · ')}. Browse shop`}
         onClick={() => {
           setMobileMenuOpen(false);
           onNavigate('shop');
         }}
-        className={`offer-marquee-group w-full overflow-hidden bg-[#0A0A0A] text-white border-b border-[#FFFE54]/20 flex items-center cursor-pointer transition-colors hover:text-[#FFFE54] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#FFFE54] ${
+        className={`offer-marquee-group w-full overflow-hidden flex items-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset ${glassClass} ${
           isMobile ? 'h-[32px]' : 'h-[36px]'
         }`}
       >
@@ -174,10 +185,7 @@ export function Navbar({
                 className="inline-flex items-center gap-6 px-4 text-[12px] sm:text-[13px] font-medium tracking-[0.015em] whitespace-nowrap shrink-0"
               >
                 <span>{item}</span>
-                <span
-                  aria-hidden="true"
-                  className="w-1.5 h-1.5 rounded-full bg-[#FFFE54] shrink-0"
-                />
+                <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotClass}`} />
               </span>
             ))}
           </span>
@@ -188,7 +196,7 @@ export function Navbar({
                 className="inline-flex items-center gap-6 px-4 text-[12px] sm:text-[13px] font-medium tracking-[0.015em] whitespace-nowrap shrink-0"
               >
                 <span>{item}</span>
-                <span className="w-1.5 h-1.5 rounded-full bg-[#FFFE54] shrink-0" />
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotClass}`} />
               </span>
             ))}
           </span>
@@ -199,14 +207,14 @@ export function Navbar({
 
   return (
     <>
-      {/* Desktop Top Offer Marquee Strip above Navbar */}
+      {/* Desktop White Frosted Glass Top Offer Marquee Strip */}
       {showAnnouncement && (
         <div className="hidden md:block absolute top-0 left-0 right-0 z-50">
           {renderAnnouncementBar(false)}
         </div>
       )}
 
-      {/* Desktop Floating Glass / Black Pill Navbar */}
+      {/* Desktop Floating Glass Pill Navbar seamlessly matched with top white glass strip */}
       <header
         className={`hidden md:flex absolute left-0 right-0 z-50 justify-center px-6 pointer-events-none transition-[top] duration-200 ${
           showAnnouncement ? 'top-[52px]' : 'top-6'
@@ -215,9 +223,9 @@ export function Navbar({
         <nav
           aria-label="Primary Navigation"
           className={`pointer-events-auto w-full max-w-[1140px] h-[58px] rounded-[90px] px-4 pl-7 flex items-center justify-between gap-8 transition-colors duration-300 ${
-            currentRoute !== 'home'
-              ? 'bg-[#0A0A0A] text-white shadow-lg'
-              : 'bg-[#01182c]/45 backdrop-blur-md border border-white/18 text-white shadow-[0_8px_32px_rgba(1,23,41,0.22)]'
+            isLightSubpage
+              ? 'bg-[#01182c]/88 backdrop-blur-xl border border-white/15 text-white shadow-[0_8px_28px_rgba(1,23,41,0.16)]'
+              : 'bg-white/14 backdrop-blur-xl border border-white/25 text-white shadow-[0_8px_32px_rgba(1,23,41,0.18)]'
           }`}
         >
           <a
@@ -257,8 +265,14 @@ export function Navbar({
         </nav>
       </header>
 
-      {/* Mobile Top Bar matching announcement marquee + white utility icons + menu toggle */}
-      <header className="md:hidden fixed top-0 left-0 right-0 z-50 bg-[#0A0A0A] text-white border-b border-white/10">
+      {/* Mobile Top Bar matching frosted glass offer marquee + white utility icons + menu toggle */}
+      <header
+        className={`md:hidden fixed top-0 left-0 right-0 z-50 text-white backdrop-blur-xl border-b transition-colors ${
+          isLightSubpage
+            ? 'bg-[#01182c]/88 border-white/15'
+            : 'bg-white/14 border-white/20'
+        }`}
+      >
         {renderAnnouncementBar(true)}
         <div className="flex items-center justify-between px-4 h-[56px] gap-2">
           <a
@@ -303,7 +317,7 @@ export function Navbar({
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
               transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-              className="overflow-hidden bg-[#0A0A0A] border-t border-white/10"
+              className="overflow-hidden bg-[#01182c]/95 backdrop-blur-xl border-t border-white/15"
             >
               <div className="flex flex-col px-5 py-5 gap-3">
                 {navLinks.map((item, idx) => {
@@ -324,21 +338,6 @@ export function Navbar({
                     </a>
                   );
                 })}
-                <a
-                  href="/contact"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    setMobileMenuOpen(false);
-                    onNavigate('contact');
-                  }}
-                  className={`py-2 text-[17px] font-medium transition-colors ${
-                    currentRoute === 'contact'
-                      ? 'text-[#FFFE54]'
-                      : 'text-white/90 hover:text-[#FFFE54]'
-                  }`}
-                >
-                  {global.navContactLabel}
-                </a>
               </div>
             </motion.div>
           )}
