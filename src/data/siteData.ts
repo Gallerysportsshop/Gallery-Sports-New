@@ -47,6 +47,10 @@ export const SITE_DATA: SiteContent = {
         "label": "LinkedIn",
         "href": "https://linkedin.com"
       }
+    ],
+    "announcementTexts": [
+      "12.12 off—Your favorite item now less",
+      "Cash on Delivery Available – All over Bangladesh"
     ]
   },
   "brandMarquee": {
