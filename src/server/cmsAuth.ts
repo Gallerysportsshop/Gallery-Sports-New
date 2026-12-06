@@ -1,6 +1,14 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 
-export const DEFAULT_ALLOWED_ADMIN_EMAIL = 'shoikotzaman@gmail.com';
+export const DEFAULT_ALLOWED_ADMIN_EMAILS = [
+  'shoikotzaman@gmail.com',
+  'iftekharalamifti2213@gmail.com',
+] as const;
+
+export const DEFAULT_ALLOWED_ADMIN_EMAIL = DEFAULT_ALLOWED_ADMIN_EMAILS[0];
+
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000; // 8 hours
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const MAX_FAILED_ATTEMPTS = 10;
@@ -38,15 +46,37 @@ interface AttemptEntry {
   resetAt: number;
 }
 
+export interface CmsAuthServiceOptions {
+  storageFilePath?: string;
+}
+
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
+}
+
+export function getAllowedAdminEmails(
+  env: Record<string, string | undefined> = process.env
+): string[] {
+  const emailSet = new Set<string>(DEFAULT_ALLOWED_ADMIN_EMAILS);
+  const rawList = [env.CMS_ADMIN_EMAILS, env.CMS_ADMIN_EMAIL]
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .join(',');
+
+  if (rawList) {
+    rawList
+      .split(',')
+      .map((entry) => normalizeEmail(entry))
+      .filter((entry) => Boolean(entry) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(entry))
+      .forEach((entry) => emailSet.add(entry));
+  }
+
+  return Array.from(emailSet);
 }
 
 export function getAllowedAdminEmail(
   env: Record<string, string | undefined> = process.env
 ): string {
-  const configured = env.CMS_ADMIN_EMAIL?.trim();
-  return configured ? normalizeEmail(configured) : DEFAULT_ALLOWED_ADMIN_EMAIL;
+  return getAllowedAdminEmails(env)[0] ?? DEFAULT_ALLOWED_ADMIN_EMAIL;
 }
 
 export function timingSafeEqualStrings(a: string, b: string): boolean {
@@ -63,7 +93,14 @@ export function isAuthorizedAdminEmail(
   if (!normalized || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
     return false;
   }
-  return timingSafeEqualStrings(normalized, getAllowedAdminEmail(env));
+  const allowed = getAllowedAdminEmails(env);
+  let matched = false;
+  for (const candidate of allowed) {
+    if (timingSafeEqualStrings(normalized, candidate)) {
+      matched = true;
+    }
+  }
+  return matched;
 }
 
 export function hashPasswordScrypt(password: string, saltHex?: string): PasswordRecord {
@@ -93,12 +130,37 @@ function decodeBase64Url(input: string): string {
 }
 
 export function createCmsAuthService(
-  env: Record<string, string | undefined> = process.env
+  env: Record<string, string | undefined> = process.env,
+  options: CmsAuthServiceOptions = {}
 ) {
   const sessionSecret =
     env.CMS_SESSION_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
+  const storagePath = options.storageFilePath
+    ? path.resolve(options.storageFilePath)
+    : undefined;
 
   let claimedRecord: PasswordRecord | null = null;
+  if (storagePath && fs.existsSync(storagePath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(storagePath, 'utf8')) as Partial<PasswordRecord>;
+      if (typeof parsed.salt === 'string' && typeof parsed.hash === 'string') {
+        claimedRecord = { salt: parsed.salt, hash: parsed.hash };
+      }
+    } catch {
+      // Ignore malformed auth cache file
+    }
+  }
+
+  const persistClaimedRecord = (record: PasswordRecord) => {
+    if (!storagePath) return;
+    try {
+      fs.mkdirSync(path.dirname(storagePath), { recursive: true });
+      fs.writeFileSync(storagePath, JSON.stringify(record, null, 2), 'utf8');
+    } catch {
+      // Ignore write failures in read-only runtimes
+    }
+  };
+
   const revokedJtis = new Set<string>();
   const attemptsByIp = new Map<string, AttemptEntry>();
 
@@ -272,14 +334,15 @@ export function createCmsAuthService(
 
     // Atomically lock setup with scrypt hash
     claimedRecord = hashPasswordScrypt(password);
+    persistClaimedRecord(claimedRecord);
     clearAttempts(clientIp);
-    const allowedEmail = getAllowedAdminEmail(env);
-    const { token, expiresAt } = signSessionToken(allowedEmail, nowMs);
+    const activeEmail = normalizeEmail(email);
+    const { token, expiresAt } = signSessionToken(activeEmail, nowMs);
     return {
       ok: true,
       status: 201,
       token,
-      email: allowedEmail,
+      email: activeEmail,
       expiresAt,
     };
   };
@@ -333,13 +396,13 @@ export function createCmsAuthService(
     }
 
     clearAttempts(clientIp);
-    const allowedEmail = getAllowedAdminEmail(env);
-    const { token, expiresAt } = signSessionToken(allowedEmail, nowMs);
+    const activeEmail = normalizeEmail(email);
+    const { token, expiresAt } = signSessionToken(activeEmail, nowMs);
     return {
       ok: true,
       status: 200,
       token,
-      email: allowedEmail,
+      email: activeEmail,
       expiresAt,
     };
   };

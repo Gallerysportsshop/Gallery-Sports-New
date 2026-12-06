@@ -1,20 +1,40 @@
 import { useRef, useState } from 'react';
+import { Search, ShoppingBag, User } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCms } from '../context/CmsContext';
-import { recordLogoClick } from '../data/cmsData';
+import { buildAnnouncementRepeatItems, recordLogoClick } from '../data/cmsData';
 
 type NavRoute = 'home' | 'about' | 'shop' | 'contact' | 'cms';
 
 interface NavbarProps {
   currentRoute: NavRoute;
+  cartCount: number;
+  isCustomerSignedIn?: boolean;
   onNavigate: (route: NavRoute, hash?: string) => void;
+  onOpenSearch: () => void;
+  onOpenCustomerPortal: () => void;
+  onOpenCart: () => void;
 }
 
-export function Navbar({ currentRoute, onNavigate }: NavbarProps) {
+export function Navbar({
+  currentRoute,
+  cartCount,
+  isCustomerSignedIn = false,
+  onNavigate,
+  onOpenSearch,
+  onOpenCustomerPortal,
+  onOpenCart,
+}: NavbarProps) {
   const { content } = useCms();
   const { global } = content;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const logoClicksRef = useRef<number[]>([]);
+
+  const announcementText = (global.announcementText || '').trim();
+  const showAnnouncement = Boolean(global.showAnnouncementBar && announcementText);
+  const marqueeItems = showAnnouncement
+    ? buildAnnouncementRepeatItems(announcementText, 8)
+    : [];
 
   const navLinks = [
     { label: global.navHomeLabel, hash: '#top' },
@@ -56,34 +76,148 @@ export function Navbar({ currentRoute, onNavigate }: NavbarProps) {
   };
 
   const renderBrandMark = () => (
-    <span className="inline-flex items-center gap-2.5">
+    <span className="inline-flex items-center gap-2 min-w-0">
       {global.brandLogoUrl && (
         <img
           src={global.brandLogoUrl}
           alt={global.brandName}
           referrerPolicy="no-referrer"
-          className="h-7 sm:h-8 w-auto max-w-[140px] object-contain shrink-0"
+          className="h-7 sm:h-8 w-auto max-w-[110px] sm:max-w-[140px] object-contain shrink-0"
         />
       )}
       {(!global.brandLogoUrl || global.showBrandTextWithLogo) && (
-        <span className="text-[20px] font-medium tracking-[-0.03em] text-white whitespace-nowrap shrink-0">
+        <span className="text-[17px] sm:text-[20px] font-medium tracking-[-0.03em] text-white whitespace-nowrap truncate max-w-[125px] sm:max-w-none shrink-0">
           {global.brandName}
-          <sup className="text-[11px] ml-0.5 font-normal">®</sup>
+          <sup className="text-[10px] sm:text-[11px] ml-0.5 font-normal">®</sup>
         </span>
       )}
     </span>
   );
 
+  const renderUtilityIcons = (compact = false) => (
+    <div
+      className={`flex items-center shrink-0 ${compact ? 'gap-1' : 'gap-2'}`}
+      aria-label="Storefront quick actions"
+    >
+      {/* 1st icon: Product Search from Landing Page */}
+      <button
+        type="button"
+        data-testid={compact ? 'mobile-navbar-search-btn' : 'navbar-search-btn'}
+        aria-label="Search products"
+        onClick={() => {
+          setMobileMenuOpen(false);
+          onOpenSearch();
+        }}
+        className="w-10 h-10 rounded-full text-white hover:bg-white/15 flex items-center justify-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer shrink-0"
+      >
+        <Search className="w-[19px] h-[19px] text-white" strokeWidth={1.85} />
+      </button>
+
+      {/* 2nd icon: Customer Portal */}
+      <button
+        type="button"
+        data-testid={compact ? 'mobile-navbar-account-btn' : 'navbar-account-btn'}
+        aria-label="Customer portal"
+        onClick={() => {
+          setMobileMenuOpen(false);
+          onOpenCustomerPortal();
+        }}
+        className={`w-10 h-10 rounded-full text-white flex items-center justify-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer shrink-0 ${
+          isCustomerSignedIn ? 'bg-white/18 ring-1 ring-white/35' : 'hover:bg-white/15'
+        }`}
+      >
+        <User className="w-[19px] h-[19px] text-white" strokeWidth={1.85} />
+      </button>
+
+      {/* 3rd icon: Product Cart with Live Counter Badge */}
+      <button
+        type="button"
+        data-testid={compact ? 'mobile-navbar-cart-btn' : 'navbar-cart-btn'}
+        aria-label={`Open product cart (${cartCount} items)`}
+        onClick={() => {
+          setMobileMenuOpen(false);
+          onOpenCart();
+        }}
+        className="relative w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer shrink-0"
+      >
+        <ShoppingBag className="w-[19px] h-[19px] text-white" strokeWidth={1.85} />
+        <span
+          data-testid={compact ? 'mobile-navbar-cart-count' : 'navbar-cart-count'}
+          className="absolute -top-0.5 -right-0.5 min-w-[19px] h-[19px] px-1 rounded-full bg-[#D92D3A] text-white text-[11px] font-semibold leading-none flex items-center justify-center tabular-nums shadow-xs"
+        >
+          {cartCount}
+        </span>
+      </button>
+    </div>
+  );
+
+  const renderAnnouncementBar = (isMobile = false) => {
+    if (!showAnnouncement) return null;
+    return (
+      <button
+        type="button"
+        data-testid={isMobile ? 'mobile-top-offer-marquee' : 'top-offer-marquee'}
+        aria-label={`Current offer: ${announcementText}. Browse shop`}
+        onClick={() => {
+          setMobileMenuOpen(false);
+          onNavigate('shop');
+        }}
+        className={`offer-marquee-group w-full overflow-hidden bg-[#0A0A0A] text-white border-b border-[#FFFE54]/20 flex items-center cursor-pointer transition-colors hover:text-[#FFFE54] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#FFFE54] ${
+          isMobile ? 'h-[32px]' : 'h-[36px]'
+        }`}
+      >
+        <span className="animate-offer-marquee items-center">
+          <span className="flex items-center shrink-0">
+            {marqueeItems.map((item, idx) => (
+              <span
+                key={`offer-a-${idx}`}
+                className="inline-flex items-center gap-6 px-4 text-[12px] sm:text-[13px] font-medium tracking-[0.015em] whitespace-nowrap shrink-0"
+              >
+                <span>{item}</span>
+                <span
+                  aria-hidden="true"
+                  className="w-1.5 h-1.5 rounded-full bg-[#FFFE54] shrink-0"
+                />
+              </span>
+            ))}
+          </span>
+          <span className="flex items-center shrink-0" aria-hidden="true">
+            {marqueeItems.map((item, idx) => (
+              <span
+                key={`offer-b-${idx}`}
+                className="inline-flex items-center gap-6 px-4 text-[12px] sm:text-[13px] font-medium tracking-[0.015em] whitespace-nowrap shrink-0"
+              >
+                <span>{item}</span>
+                <span className="w-1.5 h-1.5 rounded-full bg-[#FFFE54] shrink-0" />
+              </span>
+            ))}
+          </span>
+        </span>
+      </button>
+    );
+  };
+
   return (
     <>
+      {/* Desktop Top Offer Marquee Strip above Navbar */}
+      {showAnnouncement && (
+        <div className="hidden md:block absolute top-0 left-0 right-0 z-50">
+          {renderAnnouncementBar(false)}
+        </div>
+      )}
+
       {/* Desktop Floating Glass / Black Pill Navbar */}
-      <header className="hidden md:flex absolute top-6 left-0 right-0 z-50 justify-center px-6 pointer-events-none">
+      <header
+        className={`hidden md:flex absolute left-0 right-0 z-50 justify-center px-6 pointer-events-none transition-[top] duration-200 ${
+          showAnnouncement ? 'top-[52px]' : 'top-6'
+        }`}
+      >
         <nav
           aria-label="Primary Navigation"
-          className={`pointer-events-auto w-full max-w-[1140px] h-[58px] rounded-[90px] px-5 pl-7 flex items-center justify-between gap-8 transition-colors duration-300 ${
+          className={`pointer-events-auto w-full max-w-[1140px] h-[58px] rounded-[90px] px-4 pl-7 flex items-center justify-between gap-8 transition-colors duration-300 ${
             currentRoute !== 'home'
               ? 'bg-[#0A0A0A] text-white shadow-lg'
-              : 'bg-white/10 backdrop-blur-md border border-white/15 text-white shadow-[0_8px_32px_rgba(1,23,41,0.18)]'
+              : 'bg-[#01182c]/45 backdrop-blur-md border border-white/18 text-white shadow-[0_8px_32px_rgba(1,23,41,0.22)]'
           }`}
         >
           <a
@@ -93,7 +227,7 @@ export function Navbar({ currentRoute, onNavigate }: NavbarProps) {
               e.preventDefault();
               handleLogoClick();
             }}
-            className="inline-flex items-center select-none"
+            className="inline-flex items-center select-none shrink-0"
           >
             {renderBrandMark()}
           </a>
@@ -119,51 +253,47 @@ export function Navbar({ currentRoute, onNavigate }: NavbarProps) {
             })}
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              onNavigate('contact');
-            }}
-            className="h-[40px] px-5 rounded-full bg-white text-[#0A0A0A] text-[13px] font-medium tracking-[-0.01em] hover:bg-[#FFFE54] transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            {global.navbarJoinLabel}
-          </button>
+          {renderUtilityIcons(false)}
         </nav>
       </header>
 
-      {/* Mobile Top Bar matching reference mobile view */}
+      {/* Mobile Top Bar matching announcement marquee + white utility icons + menu toggle */}
       <header className="md:hidden fixed top-0 left-0 right-0 z-50 bg-[#0A0A0A] text-white border-b border-white/10">
-        <div className="flex items-center justify-between px-5 h-[56px]">
+        {renderAnnouncementBar(true)}
+        <div className="flex items-center justify-between px-4 h-[56px] gap-2">
           <a
             href="#top"
             onClick={(e) => {
               e.preventDefault();
               handleLogoClick();
             }}
-            className="inline-flex items-center select-none"
+            className="inline-flex items-center select-none min-w-0"
           >
             {renderBrandMark()}
           </a>
 
-          <button
-            type="button"
-            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            aria-expanded={mobileMenuOpen}
-            onClick={() => setMobileMenuOpen((prev) => !prev)}
-            className="w-10 h-10 flex flex-col items-center justify-center gap-[5px] cursor-pointer"
-          >
-            <span
-              className={`block w-5 h-[1.5px] bg-white transition-transform duration-200 ${
-                mobileMenuOpen ? 'translate-y-[3.25px] rotate-45' : ''
-              }`}
-            />
-            <span
-              className={`block w-5 h-[1.5px] bg-white transition-transform duration-200 ${
-                mobileMenuOpen ? '-translate-y-[3.25px] -rotate-45' : ''
-              }`}
-            />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {renderUtilityIcons(true)}
+
+            <button
+              type="button"
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileMenuOpen}
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              className="w-10 h-10 flex flex-col items-center justify-center gap-[5px] cursor-pointer shrink-0"
+            >
+              <span
+                className={`block w-5 h-[1.5px] bg-white transition-transform duration-200 ${
+                  mobileMenuOpen ? 'translate-y-[3.25px] rotate-45' : ''
+                }`}
+              />
+              <span
+                className={`block w-5 h-[1.5px] bg-white transition-transform duration-200 ${
+                  mobileMenuOpen ? '-translate-y-[3.25px] -rotate-45' : ''
+                }`}
+              />
+            </button>
+          </div>
         </div>
 
         <AnimatePresence>
@@ -194,16 +324,21 @@ export function Navbar({ currentRoute, onNavigate }: NavbarProps) {
                     </a>
                   );
                 })}
-                <button
-                  type="button"
-                  onClick={() => {
+                <a
+                  href="/contact"
+                  onClick={(e) => {
+                    e.preventDefault();
                     setMobileMenuOpen(false);
                     onNavigate('contact');
                   }}
-                  className="mt-2 w-full py-3 rounded-full bg-[#FFFE54] text-[#0A0A0A] text-[15px] font-medium cursor-pointer"
+                  className={`py-2 text-[17px] font-medium transition-colors ${
+                    currentRoute === 'contact'
+                      ? 'text-[#FFFE54]'
+                      : 'text-white/90 hover:text-[#FFFE54]'
+                  }`}
                 >
-                  {global.navbarJoinLabel}
-                </button>
+                  {global.navContactLabel}
+                </a>
               </div>
             </motion.div>
           )}

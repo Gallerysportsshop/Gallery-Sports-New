@@ -22,6 +22,7 @@ import {
   Loader2,
   Lock,
   MessageSquare,
+  Package,
   PanelLeft,
   Plus,
   Rocket,
@@ -65,6 +66,7 @@ import {
   CmsToggleField,
 } from './CmsFieldControls';
 import { CmsGitHubSyncPanel, PublishStatusState } from './CmsGitHubSyncPanel';
+import { CmsOrdersPanel } from './CmsOrdersPanel';
 
 type SidebarSection =
   | 'overview'
@@ -72,6 +74,7 @@ type SidebarSection =
   | 'brands'
   | 'about'
   | 'shop'
+  | 'orders'
   | 'global'
   | 'media'
   | 'github';
@@ -94,12 +97,13 @@ interface CmsCardDescriptor {
   statusKind: 'done' | 'active';
   previewLine: string;
   hasImage: boolean;
-  pageScope: Exclude<SidebarSection, 'overview' | 'media' | 'github'>;
+  pageScope: Exclude<SidebarSection, 'overview' | 'orders' | 'media' | 'github'>;
 }
 
 interface CmsPortalProps {
   onBackToSite: () => void;
   adminEmail?: string;
+  adminToken?: string;
   onLockPortal?: () => void;
 }
 
@@ -122,7 +126,12 @@ const LANDING_SUBTABS = [
   'FAQ',
 ] as const;
 
-export function CmsPortal({ onBackToSite, adminEmail, onLockPortal }: CmsPortalProps) {
+export function CmsPortal({
+  onBackToSite,
+  adminEmail,
+  adminToken,
+  onLockPortal,
+}: CmsPortalProps) {
   const {
     content,
     hasUnsavedChanges,
@@ -173,17 +182,36 @@ export function CmsPortal({ onBackToSite, adminEmail, onLockPortal }: CmsPortalP
       id: 'company-logo',
       group: 'Company Logo & Navigation',
       title: 'Company Logo & Top Navbar',
-      subtitle: 'Header Logo Upload, Brand Name & Menu Links',
+      subtitle: 'Header & Footer Logo Upload, Brand Name & Menu Links',
       thumbnail: content.global.brandLogoUrl,
       isLogoThumb: true,
       monogram: content.global.brandName.charAt(0).toUpperCase() || 'P',
-      metricLeft: '8 fields',
-      metricRight: content.global.brandLogoUrl ? 'Custom logo' : 'Wordmark',
+      metricLeft: '9 fields',
+      metricRight: content.global.brandLogoUrl || content.global.footerLogoUrl ? 'Custom logo' : 'Wordmark',
       progressPercent: 100,
       barColor: 'green',
       statusKind: 'done',
-      previewLine: `${content.global.brandName}® • ${content.global.navbarJoinLabel}`,
+      previewLine: `${content.global.brandName}® • Search · Portal · Cart`,
       hasImage: true,
+      pageScope: 'global',
+    });
+
+    // Top Offer Marquee Bar
+    cards.push({
+      id: 'announcement-marquee',
+      group: 'Company Logo & Navigation',
+      title: 'Top Offer Marquee Bar',
+      subtitle: 'Scrolling Offer Text Above Navbar',
+      thumbnail: '',
+      isLogoThumb: true,
+      monogram: '12',
+      metricLeft: '2 fields',
+      metricRight: content.global.showAnnouncementBar ? 'Visible' : 'Hidden',
+      progressPercent: 100,
+      barColor: content.global.showAnnouncementBar ? 'amber' : 'blue',
+      statusKind: content.global.showAnnouncementBar ? 'active' : 'done',
+      previewLine: content.global.announcementText || 'Top offer marquee hidden',
+      hasImage: false,
       pageScope: 'global',
     });
 
@@ -529,9 +557,9 @@ export function CmsPortal({ onBackToSite, adminEmail, onLockPortal }: CmsPortalP
       id: 'global-brand',
       group: 'Navigation, CTA & Footer',
       title: 'Bottom CTA Banner, Footer & Socials',
-      subtitle: 'CTA Buttons, Community Card, Social Links & Copyright',
+      subtitle: 'Footer Logo, CTA Buttons, Community Card & Social Links',
       thumbnail: content.global.ctaBackgroundImage,
-      metricLeft: '14 fields',
+      metricLeft: '15 fields',
       metricRight: '100%',
       progressPercent: 100,
       barColor: 'green',
@@ -2048,7 +2076,7 @@ export function CmsPortal({ onBackToSite, adminEmail, onLockPortal }: CmsPortalP
       return (
         <div className="space-y-4">
           <CmsImageField
-            label="Company Logo Image (Navbar & Footer Emblem)"
+            label="Company Logo Image (Header Navbar)"
             value={content.global.brandLogoUrl}
             defaultUrl=""
             isLogo
@@ -2060,8 +2088,24 @@ export function CmsPortal({ onBackToSite, adminEmail, onLockPortal }: CmsPortalP
               }))
             }
           />
+          <CmsImageField
+            label="Footer Logo Image (Yellow Footer)"
+            value={content.global.footerLogoUrl}
+            defaultUrl=""
+            isLogo
+            allowClear
+            onChange={(url) =>
+              updateContent((p) => ({
+                ...p,
+                global: { ...p.global, footerLogoUrl: url },
+              }))
+            }
+          />
+          <p className="text-[11px] text-[#6B7280] -mt-2">
+            Leave Footer Logo empty to reuse the Header Navbar logo on the yellow footer.
+          </p>
           <CmsToggleField
-            label="Show Brand Name Text Beside Logo"
+            label="Show Brand Name Text Beside Navbar Logo"
             hint="Disable if your uploaded logo image already includes the company name"
             checked={content.global.showBrandTextWithLogo}
             onChange={(val) =>
@@ -2083,12 +2127,12 @@ export function CmsPortal({ onBackToSite, adminEmail, onLockPortal }: CmsPortalP
               }
             />
             <CmsTextField
-              label="Navbar Join CTA Button"
-              value={content.global.navbarJoinLabel}
+              label="Contact Link Label"
+              value={content.global.navContactLabel}
               onChange={(val) =>
                 updateContent((p) => ({
                   ...p,
-                  global: { ...p.global, navbarJoinLabel: val },
+                  global: { ...p.global, navContactLabel: val },
                 }))
               }
             />
@@ -2147,6 +2191,60 @@ export function CmsPortal({ onBackToSite, adminEmail, onLockPortal }: CmsPortalP
                 }
               />
             </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (editingCardId === 'announcement-marquee') {
+      const previewText =
+        content.global.announcementText.trim() || '12.12 off—Your favorite item now less.';
+      return (
+        <div className="space-y-4">
+          <CmsToggleField
+            label="Show Top Offer Marquee Above Navbar"
+            hint="Display the scrolling black & yellow offer strip at the top of the storefront"
+            checked={content.global.showAnnouncementBar}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                global: { ...p.global, showAnnouncementBar: val },
+              }))
+            }
+          />
+          <CmsTextField
+            label="Marquee Offer Text"
+            value={content.global.announcementText}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                global: { ...p.global, announcementText: val },
+              }))
+            }
+          />
+          <div className="rounded-xl border border-black/[0.08] bg-[#F7F8FA] p-3 space-y-2">
+            <p className="text-[11.5px] font-medium text-[#6B7280]">Live Marquee Preview</p>
+            {content.global.showAnnouncementBar ? (
+              <div className="w-full h-9 rounded-lg bg-[#0A0A0A] text-white px-4 flex items-center gap-4 overflow-hidden">
+                <span className="text-[12.5px] font-medium whitespace-nowrap shrink-0">
+                  {previewText}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="w-1.5 h-1.5 rounded-full bg-[#FFFE54] shrink-0"
+                />
+                <span
+                  aria-hidden="true"
+                  className="text-[12.5px] font-medium text-white/80 whitespace-nowrap"
+                >
+                  {previewText}
+                </span>
+              </div>
+            ) : (
+              <p className="text-[12px] text-[#6B7280]">
+                Top offer marquee is currently hidden from visitors.
+              </p>
+            )}
           </div>
         </div>
       );
@@ -2339,6 +2437,19 @@ export function CmsPortal({ onBackToSite, adminEmail, onLockPortal }: CmsPortalP
           </div>
           <div className="space-y-3 pt-2 border-t border-black/[0.06]">
             <p className="text-[12px] font-semibold text-[#111111]">Footer & Social Links</p>
+            <CmsImageField
+              label="Footer Logo Image (Yellow Footer)"
+              value={content.global.footerLogoUrl}
+              defaultUrl=""
+              isLogo
+              allowClear
+              onChange={(url) =>
+                updateContent((p) => ({
+                  ...p,
+                  global: { ...p.global, footerLogoUrl: url },
+                }))
+              }
+            />
             <CmsTextField
               label="Footer Description"
               multiline
@@ -2506,6 +2617,7 @@ export function CmsPortal({ onBackToSite, adminEmail, onLockPortal }: CmsPortalP
                 { id: 'brands', label: 'Brand Logos', icon: Award },
                 { id: 'about', label: 'About & Partners', icon: Users },
                 { id: 'shop', label: 'Shop Catalog', icon: ShoppingBag },
+                { id: 'orders', label: 'Customer Orders', icon: Package },
                 { id: 'global', label: 'Logo, Header & Footer', icon: Globe },
               ] as const
             ).map((item) => {
@@ -2898,6 +3010,7 @@ export function CmsPortal({ onBackToSite, adminEmail, onLockPortal }: CmsPortalP
               { id: 'brands', label: 'Brand Logos', icon: Award },
               { id: 'about', label: 'About & Partners', icon: Users },
               { id: 'shop', label: 'Shop Products', icon: Tag },
+              { id: 'orders', label: 'Customer Orders', icon: Package },
               { id: 'global', label: 'Logo & Footer', icon: FileText },
               { id: 'media', label: 'All Images', icon: Sparkles },
               { id: 'github', label: 'GitHub Sync', icon: GitBranch },
@@ -2909,6 +3022,7 @@ export function CmsPortal({ onBackToSite, adminEmail, onLockPortal }: CmsPortalP
               <button
                 key={tab.id}
                 type="button"
+                data-testid={`cms-top-tab-${tab.id}`}
                 onClick={() => {
                   setSidebarArea(tab.id);
                   setLandingSubtab('All Sections');
@@ -2927,7 +3041,7 @@ export function CmsPortal({ onBackToSite, adminEmail, onLockPortal }: CmsPortalP
         </div>
 
         {/* Filter Chips & View Mode Bar */}
-        {sidebarArea !== 'github' && (
+        {sidebarArea !== 'github' && sidebarArea !== 'orders' && (
           <div className="px-5 sm:px-7 py-3.5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               {sidebarArea === 'landing' && (
@@ -3034,6 +3148,8 @@ export function CmsPortal({ onBackToSite, adminEmail, onLockPortal }: CmsPortalP
               onPublishToGitHub={handlePublishToLiveSite}
               onCopyUpdatedCode={handleCopyUpdatedCode}
             />
+          ) : sidebarArea === 'orders' ? (
+            <CmsOrdersPanel adminToken={adminToken} />
           ) : groupedCards.length === 0 ? (
             <div className="py-16 text-center rounded-2xl border border-dashed border-black/15">
               <HelpCircle className="w-8 h-8 text-[#9CA3AF] mx-auto mb-2.5" />

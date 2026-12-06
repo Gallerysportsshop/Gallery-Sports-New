@@ -25,6 +25,7 @@ import {
 } from './aboutData';
 import {
   DEFAULT_SITE_CONTENT,
+  buildAnnouncementRepeatItems,
   deleteBrandFromContent,
   deleteProductFromContent,
   mergeSiteContent,
@@ -420,9 +421,11 @@ test('publishSiteDataToGitHub handles 404 new file creation and surfaces API err
   );
 });
 
-test('CMS auth enforces shoikotzaman@gmail.com allowlist and locks setup after first-run claim', () => {
+test('CMS auth enforces shoikotzaman@gmail.com and iftekharalamifti2213@gmail.com allowlist and locks setup after claim', () => {
   assert.equal(isAuthorizedAdminEmail('shoikotzaman@gmail.com', {}), true);
   assert.equal(isAuthorizedAdminEmail('  SHOIKOTZAMAN@GMAIL.COM ', {}), true);
+  assert.equal(isAuthorizedAdminEmail('iftekharalamifti2213@gmail.com', {}), true);
+  assert.equal(isAuthorizedAdminEmail('  IFTEKHARALAMIFTI2213@GMAIL.COM ', {}), true);
   assert.equal(isAuthorizedAdminEmail('someoneelse@gmail.com', {}), false);
 
   const auth = createCmsAuthService({});
@@ -457,6 +460,16 @@ test('CMS auth enforces shoikotzaman@gmail.com allowlist and locks setup after f
   assert.ok(claim.token);
   assert.deepEqual(auth.getStatus(), { configured: true, mode: 'claimed' });
 
+  // Second authorized admin can sign in with the same password
+  const coAdminLogin = auth.login({
+    email: 'iftekharalamifti2213@gmail.com',
+    password: 'StrongPassword!1',
+  });
+  assert.equal(coAdminLogin.ok, true);
+  assert.equal(coAdminLogin.email, 'iftekharalamifti2213@gmail.com');
+  assert.ok(coAdminLogin.token);
+  assert.equal(auth.verifyBearerToken(`Bearer ${coAdminLogin.token}`).valid, true);
+
   // Setup route is locked once claimed
   const secondClaim = auth.claimAdminPassword({
     email: 'shoikotzaman@gmail.com',
@@ -473,7 +486,7 @@ test('CMS auth enforces shoikotzaman@gmail.com allowlist and locks setup after f
   assert.equal(auth.verifyBearerToken(`Bearer ${claim.token}`).valid, false);
 });
 
-test('CMS auth in env mode verifies password, blocks wrong credentials, and rate-limits brute force', () => {
+test('CMS auth in env mode verifies shared password for both admin emails, blocks others, and rate-limits brute force', () => {
   const hashRecord = hashPasswordScrypt('test-pass-123');
   assert.equal(verifyPasswordScrypt('test-pass-123', hashRecord), true);
   assert.equal(verifyPasswordScrypt('wrong-pass', hashRecord), false);
@@ -500,16 +513,28 @@ test('CMS auth in env mode verifies password, blocks wrong credentials, and rate
   assert.equal(wrongPass.ok, false);
   assert.equal(wrongPass.status, 401);
 
-  const success = auth.login({
+  const successPrimary = auth.login({
     email: 'shoikotzaman@gmail.com',
     password: 'EnvTestPassword!9',
     clientIp: '10.0.0.5',
   });
-  assert.equal(success.ok, true);
-  assert.equal(success.status, 200);
-  assert.ok(success.token);
-  assert.equal(auth.verifyBearerToken(`Bearer ${success.token}`).valid, true);
-  assert.equal(auth.verifyBearerToken(`Bearer ${success.token}tampered`).valid, false);
+  assert.equal(successPrimary.ok, true);
+  assert.equal(successPrimary.status, 200);
+  assert.equal(successPrimary.email, 'shoikotzaman@gmail.com');
+  assert.ok(successPrimary.token);
+  assert.equal(auth.verifyBearerToken(`Bearer ${successPrimary.token}`).valid, true);
+  assert.equal(auth.verifyBearerToken(`Bearer ${successPrimary.token}tampered`).valid, false);
+
+  const successSecondary = auth.login({
+    email: 'iftekharalamifti2213@gmail.com',
+    password: 'EnvTestPassword!9',
+    clientIp: '10.0.0.6',
+  });
+  assert.equal(successSecondary.ok, true);
+  assert.equal(successSecondary.status, 200);
+  assert.equal(successSecondary.email, 'iftekharalamifti2213@gmail.com');
+  assert.ok(successSecondary.token);
+  assert.equal(auth.verifyBearerToken(`Bearer ${successSecondary.token}`).valid, true);
 
   // Trigger rate limit after 10 failures on a new IP
   for (let i = 0; i < 10; i++) {
@@ -528,4 +553,185 @@ test('CMS auth in env mode verifies password, blocks wrong credentials, and rate
   assert.equal(rateLimited.status, 429);
 });
 
+import {
+  DEMO_SEED_ORDERS,
+  ORDER_STATUS_STEPS,
+  applyOrderStatusUpdate,
+  buildReorderItems,
+  buildSignedInProfile,
+  getOrderStatusIndex,
+  mergeOrdersWithServer,
+  normalizeOrderId,
+  normalizeOrderStatus,
+  prependCustomerOrder,
+  validateCustomerProfileUpdate,
+  validateCustomerSignIn,
+  validateCustomerSignUp,
+} from './customerPortalData';
+import {
+  createOrderStore,
+  isValidOrderStatusInput,
+  normalizePhoneDigits,
+} from '../server/orderStore';
+
+test('customer portal auth validation rejects invalid sign-in/sign-up input and accepts email or phone', () => {
+  const badSignIn = validateCustomerSignIn('bad-email', '123');
+  assert.equal(badSignIn.isValid, false);
+  assert.ok(badSignIn.errors.email);
+  assert.ok(badSignIn.errors.password);
+
+  const okEmailSignIn = validateCustomerSignIn('member@gallerysports.club', 'secret123');
+  assert.equal(okEmailSignIn.isValid, true);
+
+  const okPhoneSignIn = validateCustomerSignIn('01711223344', 'secret123');
+  assert.equal(okPhoneSignIn.isValid, true);
+
+  const phoneProfile = buildSignedInProfile('01711223344');
+  assert.equal(phoneProfile.phone, '01711223344');
+  assert.equal(phoneProfile.email, '');
+
+  const emailProfile = buildSignedInProfile('alex.rivera@gallerysports.club');
+  assert.equal(emailProfile.email, 'alex.rivera@gallerysports.club');
+  assert.equal(emailProfile.fullName, 'Alex Rivera');
+
+  const badSignUp = validateCustomerSignUp('A', 'bad', '12');
+  assert.equal(badSignUp.isValid, false);
+  assert.ok(badSignUp.errors.fullName);
+  assert.ok(badSignUp.errors.email);
+  assert.ok(badSignUp.errors.password);
+
+  const okSignUp = validateCustomerSignUp('Nadia Karim', '01799887766', 'pass1234');
+  assert.equal(okSignUp.isValid, true);
+});
+
+test('customer portal profile update, order prepend, and reorder work cleanly', () => {
+  const badProfile = validateCustomerProfileUpdate({
+    fullName: '',
+    email: 'invalid',
+    phone: '12',
+    address: '',
+    city: '',
+  });
+  assert.equal(badProfile.isValid, false);
+  assert.ok(badProfile.errors.fullName);
+  assert.ok(badProfile.errors.email);
+  assert.ok(badProfile.errors.phone);
+
+  const seededOrder = DEMO_SEED_ORDERS[0];
+  const updatedOrders = prependCustomerOrder(DEMO_SEED_ORDERS, {
+    ...seededOrder,
+    orderId: 'PDL-2099',
+  });
+  assert.equal(updatedOrders[0].orderId, 'PDL-2099');
+  assert.equal(updatedOrders[0].status, 'Order Placed');
+
+  const reorderedCart = buildReorderItems([], seededOrder.items, SHOP_PRODUCTS);
+  assert.equal(reorderedCart.length, seededOrder.items.length);
+  assert.equal(reorderedCart[0].quantity, seededOrder.items[0].quantity);
+});
+
+test('order status helpers normalize IDs/stages, advance dates, and merge server state', () => {
+  assert.equal(ORDER_STATUS_STEPS.length, 5);
+  assert.equal(normalizeOrderId('  #pdl-8821 '), 'PDL-8821');
+  assert.equal(normalizeOrderStatus('Confirmed'), 'Order Placed');
+  assert.equal(normalizeOrderStatus('Preparing'), 'Order Processing');
+  assert.equal(getOrderStatusIndex('In Transit'), 2);
+  assert.equal(getOrderStatusIndex('Delivered'), 4);
+
+  const seeded = DEMO_SEED_ORDERS[0];
+  const fixedDate = new Date('2026-12-06T12:00:00Z');
+  const updated = applyOrderStatusUpdate(seeded, 'Out For Delivery', 'Dec 07 Monday', fixedDate);
+  assert.equal(updated.status, 'Out For Delivery');
+  assert.equal(updated.estimatedDelivery, 'Dec 07 Monday');
+  assert.ok(updated.stageDates?.['Out For Delivery']);
+
+  const merged = mergeOrdersWithServer([seeded], [{ ...seeded, status: 'Delivered' }]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].status, 'Delivered');
+});
+
+test('server orderStore creates orders, finds by Order ID/customer identity, and updates individual order status', () => {
+  const store = createOrderStore({ initialOrders: DEMO_SEED_ORDERS });
+  assert.equal(isValidOrderStatusInput('In Transit'), true);
+  assert.equal(isValidOrderStatusInput('Unknown Stage'), false);
+  assert.equal(normalizePhoneDigits('+880 1711-550210'), '8801711550210');
+
+  const created = store.createOrder({
+    orderId: '#pdl-7711',
+    customerName: 'Samira Rahman',
+    email: 'samira@club.test',
+    phone: '01711998877',
+    address: 'House 9, Gulshan 2',
+    city: 'Dhaka',
+    paymentMethod: 'cod',
+    items: DEMO_SEED_ORDERS[0].items,
+    subtotal: 94,
+    shipping: 0,
+    total: 94,
+    placedAt: 'Dec 06, 2026',
+  });
+  assert.ok(created);
+  assert.equal(created.orderId, 'PDL-7711');
+  assert.equal(created.status, 'Order Placed');
+
+  // Invalid empty order fails cleanly
+  assert.equal(store.createOrder({ orderId: 'BAD' }), null);
+
+  // Lookup by Order ID with or without # / lowercase
+  const foundById = store.findByOrderId('#pdl-7711');
+  assert.ok(foundById);
+  assert.equal(foundById.email, 'samira@club.test');
+
+  // Lookup by email or phone
+  const byEmail = store.findByCustomerIdentity('SAMIRA@club.test');
+  assert.equal(byEmail.length, 1);
+  const byPhone = store.findByCustomerIdentity(undefined, '01711-998877');
+  assert.equal(byPhone.length, 1);
+
+  // Admin locates by Order ID and updates status for only that individual order
+  const updated = store.updateOrderStatus('pdl-7711', 'Out For Delivery', 'Dec 08 Tuesday');
+  assert.ok(updated);
+  assert.equal(updated.status, 'Out For Delivery');
+  assert.equal(updated.estimatedDelivery, 'Dec 08 Tuesday');
+
+  // Existing seed order remains untouched
+  const demoOrder = store.findByOrderId('PDL-1042');
+  assert.equal(demoOrder?.status, 'In Transit');
+
+  // Query filter by Order ID
+  const filtered = store.listAllOrders('7711');
+  assert.equal(filtered.length, 1);
+  assert.equal(filtered[0].orderId, 'PDL-7711');
+});
+
+test('top offer announcement marquee defaults, repeat items helper, and independent footerLogoUrl merge & code generation', () => {
+  assert.equal(
+    DEFAULT_SITE_CONTENT.global.announcementText,
+    '12.12 off—Your favorite item now less.'
+  );
+  assert.equal(DEFAULT_SITE_CONTENT.global.showAnnouncementBar, true);
+  assert.equal(DEFAULT_SITE_CONTENT.global.footerLogoUrl, '');
+
+  assert.deepEqual(buildAnnouncementRepeatItems('   '), []);
+  const items = buildAnnouncementRepeatItems('  12.12 off—Your favorite item now less.  ', 8);
+  assert.equal(items.length, 8);
+  assert.ok(items.every((item) => item === '12.12 off—Your favorite item now less.'));
+  assert.equal(buildAnnouncementRepeatItems('Flash Sale', 2).length, 4);
+
+  const edited = mergeSiteContent({
+    global: {
+      announcementText: 'Winter Drop — 20% off rackets',
+      showAnnouncementBar: false,
+      footerLogoUrl: 'https://example.com/dark-footer-logo.png',
+    },
+  });
+  assert.equal(edited.global.announcementText, 'Winter Drop — 20% off rackets');
+  assert.equal(edited.global.showAnnouncementBar, false);
+  assert.equal(edited.global.footerLogoUrl, 'https://example.com/dark-footer-logo.png');
+  assert.equal(edited.global.brandLogoUrl, DEFAULT_SITE_CONTENT.global.brandLogoUrl);
+
+  const generated = generateSiteDataFileContent(edited);
+  assert.ok(generated.includes('Winter Drop — 20% off rackets'));
+  assert.ok(generated.includes('https://example.com/dark-footer-logo.png'));
+});
 

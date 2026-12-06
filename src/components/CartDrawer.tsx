@@ -23,10 +23,15 @@ import {
 interface CartDrawerProps {
   isOpen: boolean;
   items: CartItem[];
+  initialContact?: Partial<CheckoutFormValues>;
   onClose: () => void;
   onUpdateQuantity: (cartKey: string, delta: number) => void;
   onRemoveItem: (cartKey: string) => void;
   onClearCart: () => void;
+  onOrderComplete?: (confirmation: OrderConfirmation) => void;
+  onBrowseShop?: () => void;
+  onOpenSearch?: () => void;
+  onOpenCustomerPortal?: () => void;
 }
 
 type DrawerStep = 'cart' | 'checkout' | 'confirmed';
@@ -34,24 +39,41 @@ type DrawerStep = 'cart' | 'checkout' | 'confirmed';
 export function CartDrawer({
   isOpen,
   items,
+  initialContact,
   onClose,
   onUpdateQuantity,
   onRemoveItem,
   onClearCart,
+  onOrderComplete,
+  onBrowseShop,
+  onOpenSearch,
+  onOpenCustomerPortal,
 }: CartDrawerProps) {
   const [step, setStep] = useState<DrawerStep>('cart');
   const [confirmation, setConfirmation] = useState<OrderConfirmation | null>(null);
   const [formValues, setFormValues] = useState<CheckoutFormValues>({
-    fullName: '',
-    email: '',
-    phone: '',
-    address: '',
-    city: '',
+    fullName: initialContact?.fullName ?? '',
+    email: initialContact?.email ?? '',
+    phone: initialContact?.phone ?? '',
+    address: initialContact?.address ?? '',
+    city: initialContact?.city ?? '',
     paymentMethod: 'card',
   });
   const [errors, setErrors] = useState<CheckoutFormErrors>({});
 
   const totals = calculateCartTotals(items);
+
+  useEffect(() => {
+    if (!isOpen || !initialContact) return;
+    setFormValues((prev) => ({
+      ...prev,
+      fullName: prev.fullName || initialContact.fullName || '',
+      email: prev.email || initialContact.email || '',
+      phone: prev.phone || initialContact.phone || '',
+      address: prev.address || initialContact.address || '',
+      city: prev.city || initialContact.city || '',
+    }));
+  }, [isOpen, initialContact]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -88,10 +110,11 @@ export function CartDrawer({
     }
 
     const orderNum = Math.floor(1000 + Math.random() * 9000);
-    setConfirmation({
+    const nextConfirmation: OrderConfirmation = {
       orderId: `PDL-${orderNum}`,
       customerName: formValues.fullName.trim(),
       email: formValues.email.trim(),
+      phone: formValues.phone.trim(),
       address: formValues.address.trim(),
       city: formValues.city.trim(),
       paymentMethod: formValues.paymentMethod,
@@ -104,7 +127,9 @@ export function CartDrawer({
         day: 'numeric',
         year: 'numeric',
       }),
-    });
+    };
+    setConfirmation(nextConfirmation);
+    onOrderComplete?.(nextConfirmation);
     setErrors({});
     onClearCart();
     setStep('confirmed');
@@ -119,9 +144,9 @@ export function CartDrawer({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.22 }}
+            transition={{ duration: 0.18 }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/45 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/55"
           />
 
           {/* Slide-over Panel */}
@@ -129,7 +154,7 @@ export function CartDrawer({
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
-            transition={{ type: 'spring', stiffness: 320, damping: 32 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             className="relative z-10 w-full max-w-[460px] h-full bg-white text-[#0A0A0A] shadow-2xl flex flex-col"
           >
             {/* Header */}
@@ -201,6 +226,19 @@ export function CartDrawer({
                       <span>€{confirmation.total}</span>
                     </div>
                   </div>
+
+                  {onOpenCustomerPortal && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenCustomerPortal();
+                      }}
+                      className="mt-4 text-[13px] font-medium text-[#01233E] underline cursor-pointer"
+                    >
+                      Track this order in Customer Portal
+                    </button>
+                  )}
                 </div>
               ) : items.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center py-16">
@@ -213,13 +251,27 @@ export function CartDrawer({
                   <p className="mt-1.5 text-[14px] text-[#0A0A0A]/60 max-w-[260px]">
                     Explore jerseys, court accessories, indoor sets, and outdoor match gear.
                   </p>
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="mt-6 px-5 py-2.5 rounded-full bg-[#FFFE54] hover:bg-[#FFFE54] text-[#0A0A0A] text-[14px] font-medium transition-colors cursor-pointer"
-                  >
-                    Browse products
-                  </button>
+                  <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => (onBrowseShop ? onBrowseShop() : onClose())}
+                      className="px-5 py-2.5 rounded-full bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A] text-[14px] font-medium transition-colors cursor-pointer"
+                    >
+                      Browse products
+                    </button>
+                    {onOpenSearch && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenSearch();
+                        }}
+                        className="px-5 py-2.5 rounded-full bg-[#F4F6F8] hover:bg-black/10 text-[#0A0A0A] text-[14px] font-medium transition-colors cursor-pointer"
+                      >
+                        Quick Search
+                      </button>
+                    )}
+                  </div>
                 </div>
               ) : step === 'cart' ? (
                 <div className="space-y-5">

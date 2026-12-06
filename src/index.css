@@ -80,12 +80,13 @@
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+    overflow-x: clip;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
   body {
-    overflow-x: hidden;
+    overflow-x: clip;
     background-color: #ffffff;
     color: #0A0A0A;
   }
@@ -131,6 +132,27 @@
 }
 
 .group:hover .animate-brand-marquee {
+  animation-play-state: paused;
+}
+
+/* Top Navbar offer announcement marquee */
+@keyframes offer-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.animate-offer-marquee {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: offer-marquee 28s linear infinite;
+}
+
+.offer-marquee-group:hover .animate-offer-marquee {
   animation-play-state: paused;
 }
 

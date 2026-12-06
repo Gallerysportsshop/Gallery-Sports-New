@@ -44,17 +44,36 @@ export function CmsAuthGate({
 
   const loadStatus = async () => {
     setStatusError(null);
-    try {
-      const res = await fetch('/api/cms-auth/status', { cache: 'no-store' });
-      if (!res.ok) {
-        throw new Error('Unable to verify CMS lock status.');
+    const maxAttempts = 2;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        const res = await fetch('/api/cms-auth/status', {
+          cache: 'no-store',
+          headers: { Accept: 'application/json' },
+        });
+        const contentType = res.headers.get('content-type') || '';
+        if (!res.ok || !contentType.includes('application/json')) {
+          throw new Error(
+            res.status === 404 || !contentType.includes('application/json')
+              ? 'CMS authentication endpoint is not active on this host yet. Redeploy with /api routes or start the Node server.'
+              : 'Unable to verify CMS lock status.'
+          );
+        }
+        const data = (await res.json()) as { configured?: boolean; mode?: AuthMode };
+        if (data.mode !== 'env' && data.mode !== 'claimed' && data.mode !== 'setup') {
+          throw new Error('Unexpected response from CMS authentication server.');
+        }
+        setAuthMode(data.mode);
+        return;
+      } catch (err) {
+        if (attempt < maxAttempts - 1) {
+          await new Promise((resolve) => setTimeout(resolve, 450));
+          continue;
+        }
+        setStatusError(
+          err instanceof Error ? err.message : 'Unable to reach CMS authentication server.'
+        );
       }
-      const data = (await res.json()) as { configured: boolean; mode: AuthMode };
-      setAuthMode(data.mode);
-    } catch (err) {
-      setStatusError(
-        err instanceof Error ? err.message : 'Unable to reach CMS authentication server.'
-      );
     }
   };
 

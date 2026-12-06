@@ -121,22 +121,24 @@ export function BottomCtaAndFooter({
       )}
 
       {/* Brand Yellow Footer + Pure Black Copyright Bar */}
-      <footer className="w-full bg-[#FFFE54] text-[#0A0A0A]">
+      <footer className="w-full overflow-hidden bg-[#FFFE54] text-[#0A0A0A]">
         <div className="max-w-[1140px] mx-auto px-6 md:px-10 xl:px-0 pt-14 md:pt-16 pb-16">
-          {/* Giant Emblem + Wordmark Row */}
-          <div className="flex items-center justify-between gap-4 md:gap-8">
-            {global.brandLogoUrl ? (
+          {/* Footer Logo Row */}
+          <div className="flex items-center justify-start min-w-0">
+            {(global.footerLogoUrl || global.brandLogoUrl) ? (
               <img
-                src={global.brandLogoUrl}
+                src={global.footerLogoUrl || global.brandLogoUrl}
                 alt={global.brandName}
+                data-testid="footer-logo-image"
                 referrerPolicy="no-referrer"
-                className="h-[56px] sm:h-[88px] md:h-[108px] lg:h-[125px] w-auto max-w-[240px] object-contain shrink-0"
+                className="h-[56px] sm:h-[82px] md:h-[104px] lg:h-[120px] w-auto max-w-[240px] sm:max-w-[320px] object-contain shrink-0"
               />
             ) : (
               <svg
                 aria-hidden="true"
+                data-testid="footer-logo-emblem"
                 viewBox="0 0 125 173"
-                className="w-[56px] sm:w-[88px] md:w-[108px] lg:w-[125px] h-auto shrink-0"
+                className="w-[56px] sm:w-[82px] md:w-[104px] lg:w-[120px] h-auto shrink-0"
                 fill="none"
               >
                 <path
@@ -155,10 +157,6 @@ export function BottomCtaAndFooter({
                 />
               </svg>
             )}
-
-            <p className="text-[48px] sm:text-[88px] md:text-[130px] lg:text-[184px] font-medium leading-[0.95] tracking-[-0.01em] text-[#0A0A0A] select-none whitespace-nowrap uppercase">
-              {global.brandName}®
-            </p>
           </div>
 
           {/* Lower Centered 3-Column Links Grid */}

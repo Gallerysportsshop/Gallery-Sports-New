@@ -1,0 +1,200 @@
+import express from 'express';
+import path from 'node:path';
+import { createCmsAuthService } from './cmsAuth.ts';
+import { createOrderStore, isValidOrderStatusInput } from './orderStore.ts';
+
+export interface ApiAppOptions {
+  dataDir: string;
+}
+
+export function registerApiRoutes(
+  app: express.Express,
+  options: ApiAppOptions
+): void {
+  const safeDataDir = path.resolve(options.dataDir);
+  const authFilePath = path.resolve(safeDataDir, 'cms-auth.json');
+  const ordersFilePath = path.resolve(safeDataDir, 'orders.json');
+
+  const authService = createCmsAuthService(process.env, {
+    storageFilePath: authFilePath,
+  });
+  const orderStore = createOrderStore({
+    storageFilePath: ordersFilePath,
+  });
+
+  app.set('trust proxy', 1);
+  app.use(express.json({ limit: '100kb' }));
+
+  const getClientIp = (req: express.Request): string =>
+    req.ip || req.socket?.remoteAddress || 'unknown';
+
+  app.get('/api/cms-auth/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(authService.getStatus());
+  });
+
+  app.post('/api/cms-auth/claim', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = (req.body ?? {}) as {
+      email?: unknown;
+      password?: unknown;
+      confirmPassword?: unknown;
+    };
+    const result = authService.claimAdminPassword({
+      email: typeof body.email === 'string' ? body.email : '',
+      password: typeof body.password === 'string' ? body.password : '',
+      confirmPassword: typeof body.confirmPassword === 'string' ? body.confirmPassword : '',
+      clientIp: getClientIp(req),
+    });
+
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+
+    res.status(result.status).json({
+      token: result.token,
+      email: result.email,
+      expiresAt: result.expiresAt,
+    });
+  });
+
+  app.post('/api/cms-auth/login', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = (req.body ?? {}) as {
+      email?: unknown;
+      password?: unknown;
+    };
+    const result = authService.login({
+      email: typeof body.email === 'string' ? body.email : '',
+      password: typeof body.password === 'string' ? body.password : '',
+      clientIp: getClientIp(req),
+    });
+
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+
+    res.status(result.status).json({
+      token: result.token,
+      email: result.email,
+      expiresAt: result.expiresAt,
+    });
+  });
+
+  app.get('/api/cms-auth/session', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verified = authService.verifyBearerToken(req.headers.authorization);
+    if (!verified.valid) {
+      res.status(401).json({ authenticated: false });
+      return;
+    }
+    res.json({
+      authenticated: true,
+      email: verified.payload.sub,
+      expiresAt: verified.payload.exp,
+    });
+  });
+
+  app.post('/api/cms-auth/logout', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(authService.logout(req.headers.authorization));
+  });
+
+  // Customer Order Creation & Individual Order Tracking
+  app.post('/api/orders', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const created = orderStore.createOrder(req.body);
+    if (!created) {
+      res.status(400).json({ error: 'Invalid order details.' });
+      return;
+    }
+    res.status(201).json({ order: created });
+  });
+
+  app.get('/api/orders/customer', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const email = typeof req.query.email === 'string' ? req.query.email : undefined;
+    const phone = typeof req.query.phone === 'string' ? req.query.phone : undefined;
+    if (!email && !phone) {
+      res.status(400).json({ error: 'Customer email or phone is required.' });
+      return;
+    }
+    const orders = orderStore.findByCustomerIdentity(email, phone);
+    res.json({ orders });
+  });
+
+  app.get('/api/orders/track', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const orderId = typeof req.query.orderId === 'string' ? req.query.orderId : '';
+    if (!orderId.trim()) {
+      res.status(400).json({ error: 'Order ID is required.' });
+      return;
+    }
+    const found = orderStore.findByOrderId(orderId);
+    if (!found) {
+      res.status(404).json({ error: `Order #${orderId.trim().replace(/^#+/, '')} was not found.` });
+      return;
+    }
+    res.json({
+      order: {
+        orderId: found.orderId,
+        customerName: found.customerName.split(' ')[0] || 'Customer',
+        city: found.city,
+        paymentMethod: found.paymentMethod,
+        items: found.items,
+        subtotal: found.subtotal,
+        shipping: found.shipping,
+        total: found.total,
+        placedAt: found.placedAt,
+        status: found.status,
+        stageDates: found.stageDates,
+        estimatedDelivery: found.estimatedDelivery,
+      },
+    });
+  });
+
+  // Protected Admin Portal Order Management
+  app.get('/api/admin/orders', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verified = authService.verifyBearerToken(req.headers.authorization);
+    if (!verified.valid) {
+      res.status(401).json({ error: 'Admin authentication required.' });
+      return;
+    }
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    res.json({ orders: orderStore.listAllOrders(q) });
+  });
+
+  app.patch('/api/admin/orders/:orderId/status', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verified = authService.verifyBearerToken(req.headers.authorization);
+    if (!verified.valid) {
+      res.status(401).json({ error: 'Admin authentication required.' });
+      return;
+    }
+    const body = (req.body ?? {}) as {
+      status?: unknown;
+      estimatedDelivery?: unknown;
+    };
+    if (!isValidOrderStatusInput(body.status)) {
+      res.status(400).json({ error: 'Invalid order delivery status.' });
+      return;
+    }
+    const updated = orderStore.updateOrderStatus(
+      req.params.orderId,
+      body.status,
+      typeof body.estimatedDelivery === 'string' ? body.estimatedDelivery : undefined
+    );
+    if (!updated) {
+      res.status(404).json({ error: 'Order ID not found.' });
+      return;
+    }
+    res.json({ order: updated });
+  });
+
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'API route not found' });
+  });
+}

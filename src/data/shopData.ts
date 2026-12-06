@@ -55,6 +55,7 @@ export interface OrderConfirmation {
   orderId: string;
   customerName: string;
   email: string;
+  phone?: string;
   address: string;
   city: string;
   paymentMethod: 'card' | 'cod';

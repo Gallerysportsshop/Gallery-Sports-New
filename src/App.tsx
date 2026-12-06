@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AboutImpactSection } from './components/AboutImpactSection';
 import { AboutPage } from './components/AboutPage';
 import { BottomCtaAndFooter } from './components/BottomCtaAndFooter';
@@ -13,13 +13,25 @@ import { HeroSection } from './components/HeroSection';
 import { HowToJoinSection } from './components/HowToJoinSection';
 import { Navbar } from './components/Navbar';
 import { PricingSection } from './components/PricingSection';
+import { ProductSearchModal } from './components/ProductSearchModal';
+import { CustomerPortalModal } from './components/CustomerPortalModal';
 import { ServicesSection } from './components/ServicesSection';
 import { ShopPage } from './components/ShopPage';
 import { TestimonialsSection } from './components/TestimonialsSection';
 import { WhyUsSection } from './components/WhyUsSection';
-import { CmsProvider } from './context/CmsContext';
+import { CmsProvider, useCms } from './context/CmsContext';
+import {
+  CustomerOrderRecord,
+  CustomerProfile,
+  DEMO_SEED_ORDERS,
+  buildReorderItems,
+  mergeOrdersWithServer,
+  normalizeOrderId,
+  prependCustomerOrder,
+} from './data/customerPortalData';
 import {
   CartItem,
+  OrderConfirmation,
   ShopProduct,
   addCartItem,
   removeCartItem,
@@ -29,6 +41,8 @@ import {
 type AppRoute = 'home' | 'about' | 'shop' | 'contact' | 'cms';
 
 const CART_STORAGE_KEY = 'padelon_cart_v1';
+const CUSTOMER_STORAGE_KEY = 'padelon_customer_v1';
+const ORDERS_STORAGE_KEY = 'padelon_orders_v1';
 
 function resolveRouteFromPath(pathname: string): AppRoute {
   if (pathname.endsWith('/cms')) return 'cms';
@@ -39,16 +53,35 @@ function resolveRouteFromPath(pathname: string): AppRoute {
 }
 
 function AppShell() {
+  const { content } = useCms();
   const [route, setRoute] = useState<AppRoute>(() =>
     resolveRouteFromPath(window.location.pathname)
   );
   const [selectedPlan, setSelectedPlan] = useState<string | undefined>(undefined);
   const [cmsSession, setCmsSession] = useState<CmsAuthSession | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [customerPortalOpen, setCustomerPortalOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
       const saved = window.localStorage.getItem(CART_STORAGE_KEY);
       return saved ? (JSON.parse(saved) as CartItem[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [customerProfile, setCustomerProfile] = useState<CustomerProfile | null>(() => {
+    try {
+      const saved = window.localStorage.getItem(CUSTOMER_STORAGE_KEY);
+      return saved ? (JSON.parse(saved) as CustomerProfile) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [orders, setOrders] = useState<CustomerOrderRecord[]>(() => {
+    try {
+      const saved = window.localStorage.getItem(ORDERS_STORAGE_KEY);
+      return saved ? (JSON.parse(saved) as CustomerOrderRecord[]) : [];
     } catch {
       return [];
     }
@@ -61,6 +94,26 @@ function AppShell() {
       // Ignore storage quota errors in restricted frames
     }
   }, [cart]);
+
+  useEffect(() => {
+    try {
+      if (customerProfile) {
+        window.localStorage.setItem(CUSTOMER_STORAGE_KEY, JSON.stringify(customerProfile));
+      } else {
+        window.localStorage.removeItem(CUSTOMER_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [customerProfile]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(orders));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [orders]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -130,6 +183,93 @@ function AppShell() {
     setCart([]);
   };
 
+  const refreshCustomerOrders = useCallback(async (profile: CustomerProfile) => {
+    const params = new URLSearchParams();
+    if (profile.email.trim()) params.set('email', profile.email.trim());
+    if (profile.phone.trim()) params.set('phone', profile.phone.trim());
+    if (!params.toString()) return;
+
+    try {
+      const response = await fetch(`/api/orders/customer?${params.toString()}`, {
+        cache: 'no-store',
+      });
+      if (!response.ok) return;
+      const data = (await response.json()) as { orders?: CustomerOrderRecord[] };
+      if (Array.isArray(data.orders)) {
+        setOrders((prev) => mergeOrdersWithServer(prev, data.orders!));
+      }
+    } catch {
+      // Keep local orders if server fetch fails temporarily
+    }
+  }, []);
+
+  const handleTrackOrderById = useCallback(
+    async (
+      orderId: string
+    ): Promise<{ ok: true; order: CustomerOrderRecord } | { ok: false; error: string }> => {
+      const cleaned = normalizeOrderId(orderId);
+      if (!cleaned) {
+        return { ok: false, error: 'Please enter a valid Order ID.' };
+      }
+      try {
+        const response = await fetch(
+          `/api/orders/track?orderId=${encodeURIComponent(cleaned)}`,
+          { cache: 'no-store' }
+        );
+        const data = (await response.json()) as {
+          order?: CustomerOrderRecord;
+          error?: string;
+        };
+        if (!response.ok || !data.order) {
+          return {
+            ok: false,
+            error: data.error || `Order #${cleaned} was not found.`,
+          };
+        }
+        setOrders((prev) => mergeOrdersWithServer(prev, [data.order!]));
+        return { ok: true, order: data.order };
+      } catch {
+        return { ok: false, error: 'Unable to check live order status right now.' };
+      }
+    },
+    []
+  );
+
+  const handleOrderComplete = (confirmation: OrderConfirmation) => {
+    setOrders((prev) => prependCustomerOrder(prev, confirmation));
+    void (async () => {
+      try {
+        const response = await fetch('/api/orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(confirmation),
+        });
+        if (!response.ok) return;
+        const data = (await response.json()) as { order?: CustomerOrderRecord };
+        if (data.order) {
+          setOrders((prev) => mergeOrdersWithServer(prev, [data.order!]));
+        }
+      } catch {
+        // Local optimistic order remains saved if offline
+      }
+    })();
+  };
+
+  const handleCustomerSignIn = (profile: CustomerProfile) => {
+    setCustomerProfile(profile);
+    if (profile.isDemo) {
+      setOrders((prev) => {
+        const hasSeed = prev.some((o) => o.orderId === DEMO_SEED_ORDERS[0].orderId);
+        return hasSeed ? prev : [...prev, ...DEMO_SEED_ORDERS];
+      });
+    }
+    void refreshCustomerOrders(profile);
+  };
+
+  const handleReorderOrder = (order: CustomerOrderRecord) => {
+    setCart((prev) => buildReorderItems(prev, order.items, content.shopPage.products));
+  };
+
   const handleLockCmsPortal = async () => {
     const token = cmsSession?.token;
     setCmsSession(null);
@@ -155,6 +295,7 @@ function AppShell() {
         {(activeSession) => (
           <CmsPortal
             adminEmail={activeSession.email}
+            adminToken={activeSession.token}
             onLockPortal={handleLockCmsPortal}
             onBackToSite={() => navigate('home')}
           />
@@ -164,8 +305,16 @@ function AppShell() {
   }
 
   return (
-    <div className="min-h-screen bg-white text-[#0A0A0A]">
-      <Navbar currentRoute={route} onNavigate={(r, h) => navigate(r, h)} />
+    <div className="min-h-screen overflow-x-clip bg-white text-[#0A0A0A]">
+      <Navbar
+        currentRoute={route}
+        cartCount={cartCount}
+        isCustomerSignedIn={Boolean(customerProfile)}
+        onNavigate={(r, h) => navigate(r, h)}
+        onOpenSearch={() => setSearchOpen(true)}
+        onOpenCustomerPortal={() => setCustomerPortalOpen(true)}
+        onOpenCart={() => setCartOpen(true)}
+      />
 
       {route === 'contact' ? (
         <>
@@ -225,13 +374,47 @@ function AppShell() {
         </main>
       )}
 
+      <ProductSearchModal
+        isOpen={searchOpen}
+        cart={cart}
+        onClose={() => setSearchOpen(false)}
+        onAddToCart={handleAddToCart}
+        onOpenCart={() => setCartOpen(true)}
+        onOpenShopPage={() => navigate('shop')}
+      />
+
+      <CustomerPortalModal
+        isOpen={customerPortalOpen}
+        customer={customerProfile}
+        orders={orders}
+        cart={cart}
+        onClose={() => setCustomerPortalOpen(false)}
+        onSignIn={handleCustomerSignIn}
+        onSignOut={() => setCustomerProfile(null)}
+        onUpdateProfile={(nextProfile) => setCustomerProfile(nextProfile)}
+        onReorderOrder={handleReorderOrder}
+        onOpenCart={() => setCartOpen(true)}
+        onBrowseShop={() => navigate('shop')}
+        onBookCourt={(planName) => navigate('contact', undefined, planName)}
+        onRefreshOrders={refreshCustomerOrders}
+        onTrackOrderById={handleTrackOrderById}
+      />
+
       <CartDrawer
         isOpen={cartOpen}
         items={cart}
+        initialContact={customerProfile ?? undefined}
         onClose={() => setCartOpen(false)}
         onUpdateQuantity={handleUpdateQuantity}
         onRemoveItem={handleRemoveItem}
         onClearCart={handleClearCart}
+        onOrderComplete={handleOrderComplete}
+        onBrowseShop={() => {
+          setCartOpen(false);
+          navigate('shop');
+        }}
+        onOpenSearch={() => setSearchOpen(true)}
+        onOpenCustomerPortal={() => setCustomerPortalOpen(true)}
       />
     </div>
   );

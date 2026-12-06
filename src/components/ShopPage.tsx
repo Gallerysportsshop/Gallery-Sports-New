@@ -166,7 +166,7 @@ export function ShopPage({ cartCount, onAddToCart, onOpenCart }: ShopPageProps) 
       : shopCategories.filter((cat) => cat.id === activeCategory);
 
   return (
-    <main className="w-full bg-[#F5F4F0] text-[#0A0A0A] pt-24 md:pt-32 pb-24">
+    <main className="w-full bg-[#F5F4F0] text-[#0A0A0A] pt-28 md:pt-36 pb-24">
       <div className="max-w-[1240px] mx-auto px-5 sm:px-8 lg:px-10">
         {/* Storefront Title Header Row (SRIFUL Showcase Architecture, PADELON Font Preserved) */}
         <motion.div

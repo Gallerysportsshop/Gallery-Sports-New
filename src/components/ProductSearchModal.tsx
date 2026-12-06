@@ -1,0 +1,366 @@
+import { useEffect, useRef, useState } from 'react';
+import { ArrowRight, Check, Package, Search, ShoppingBag, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { useCms } from '../context/CmsContext';
+import {
+  ShopCategoryId,
+  ShopProduct,
+  calculateCartTotals,
+  filterProducts,
+} from '../data/shopData';
+import type { CartItem } from '../data/shopData';
+
+interface ProductSearchModalProps {
+  isOpen: boolean;
+  cart: CartItem[];
+  onClose: () => void;
+  onAddToCart: (product: ShopProduct, variant: string, quantity?: number) => void;
+  onOpenCart: () => void;
+  onOpenShopPage: () => void;
+}
+
+export function ProductSearchModal({
+  isOpen,
+  cart,
+  onClose,
+  onAddToCart,
+  onOpenCart,
+  onOpenShopPage,
+}: ProductSearchModalProps) {
+  const { content } = useCms();
+  const { categories, products } = content.shopPage;
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState<ShopCategoryId | 'all'>('all');
+  const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
+  const [justAddedId, setJustAddedId] = useState<string | null>(null);
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const focusTimer = setTimeout(() => {
+      inputRef.current?.focus();
+    }, 60);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      clearTimeout(focusTimer);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isOpen, onClose]);
+
+  const results = filterProducts(products, category, query);
+  const totals = calculateCartTotals(cart);
+
+  const getActiveVariant = (product: ShopProduct) =>
+    selectedVariants[product.id] ?? product.variants[0] ?? 'Standard';
+
+  const handleAdd = (product: ShopProduct) => {
+    const variant = getActiveVariant(product);
+    onAddToCart(product, variant, 1);
+    setJustAddedId(product.id);
+    setTimeout(() => {
+      setJustAddedId((curr) => (curr === product.id ? null : curr));
+    }, 1100);
+  };
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <div
+          className="fixed inset-0 z-[75] flex items-start justify-center p-4 sm:p-6 pt-16 sm:pt-24"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Search Products"
+          data-testid="product-search-modal"
+        >
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            onClick={onClose}
+            className="fixed inset-0 bg-[#011729]/65"
+          />
+
+          <motion.div
+            initial={{ opacity: 0, y: -12, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10, scale: 0.98 }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            className="relative z-10 w-full max-w-[820px] max-h-[82vh] rounded-3xl bg-white text-[#0A0A0A] shadow-2xl border border-black/10 flex flex-col overflow-hidden"
+          >
+            {/* Search Input Header */}
+            <div className="p-5 sm:p-6 border-b border-black/10 space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-[20px] sm:text-[22px] font-medium tracking-[-0.025em]">
+                    Search Products
+                  </h2>
+                  <p className="text-[13px] text-[#0A0A0A]/55">
+                    Browse jerseys, court accessories, indoor & outdoor gear directly
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  aria-label="Close product search"
+                  onClick={onClose}
+                  className="w-9 h-9 rounded-full bg-[#F4F6F8] hover:bg-black/10 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="relative flex items-center">
+                <Search className="w-4 h-4 text-[#0A0A0A]/50 absolute left-4 pointer-events-none" />
+                <label htmlFor="navbar-product-search-input" className="sr-only">
+                  Search sports products
+                </label>
+                <input
+                  id="navbar-product-search-input"
+                  ref={inputRef}
+                  type="text"
+                  placeholder="Type product name, edition, or gear (e.g. jersey, racket, ball)..."
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  className="w-full h-12 pl-11 pr-20 rounded-2xl bg-[#F4F6F8] text-[15px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/45 border border-black/8 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
+                />
+                {query.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setQuery('')}
+                    className="absolute right-3 px-2.5 py-1 rounded-lg bg-white text-[12px] font-medium text-[#0A0A0A]/75 hover:text-[#0A0A0A] border border-black/10 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              {/* Category Filter Tabs */}
+              <div
+                role="tablist"
+                aria-label="Filter search by category"
+                className="flex flex-wrap items-center gap-2"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={category === 'all'}
+                  onClick={() => setCategory('all')}
+                  className={`h-8 px-3.5 rounded-full text-[12px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    category === 'all'
+                      ? 'bg-[#FFFE54] text-[#0A0A0A]'
+                      : 'bg-[#F4F6F8] text-[#0A0A0A]/75 hover:text-[#0A0A0A]'
+                  }`}
+                >
+                  All ({products.length})
+                </button>
+                {categories.map((cat) => {
+                  const isActive = category === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => setCategory(cat.id)}
+                      className={`h-8 px-3.5 rounded-full text-[12px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        isActive
+                          ? 'bg-[#FFFE54] text-[#0A0A0A]'
+                          : 'bg-[#F4F6F8] text-[#0A0A0A]/75 hover:text-[#0A0A0A]'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Scrollable Search Results */}
+            <div className="flex-1 overflow-y-auto p-5 sm:p-6">
+              {results.length === 0 ? (
+                <div className="py-12 text-center">
+                  <div className="w-12 h-12 rounded-full bg-[#F4F6F8] mx-auto flex items-center justify-center text-[#0A0A0A]/55">
+                    <Search className="w-5 h-5" />
+                  </div>
+                  <h3 className="mt-4 text-[18px] font-medium">
+                    No matching products found
+                  </h3>
+                  <p className="mt-1 text-[14px] text-[#0A0A0A]/60">
+                    Try another keyword or clear your category filter.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuery('');
+                      setCategory('all');
+                    }}
+                    className="mt-5 h-10 px-5 rounded-full bg-[#FFFE54] text-[#0A0A0A] text-[13px] font-medium cursor-pointer"
+                  >
+                    Reset Search
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {results.map((product) => {
+                    const activeVariant = getActiveVariant(product);
+                    const isAdded = justAddedId === product.id;
+                    const categoryLabel =
+                      categories.find((c) => c.id === product.category)?.label ??
+                      product.category;
+                    const imgBroken = brokenImages[product.id];
+
+                    return (
+                      <article
+                        key={product.id}
+                        data-testid={`search-result-${product.id}`}
+                        className="rounded-2xl border border-black/10 bg-[#FAF9F6] p-3.5 flex gap-3.5 items-start"
+                      >
+                        <div className="w-20 h-24 rounded-xl bg-[#ECEAE2] overflow-hidden shrink-0 flex items-center justify-center">
+                          {imgBroken || !product.image ? (
+                            <div className="w-full h-full flex items-center justify-center text-[#0A0A0A]/40">
+                              <Package className="w-6 h-6" />
+                            </div>
+                          ) : (
+                            <img
+                              src={product.image}
+                              alt={product.name}
+                              referrerPolicy="no-referrer"
+                              onError={() =>
+                                setBrokenImages((prev) => ({
+                                  ...prev,
+                                  [product.id]: true,
+                                }))
+                              }
+                              style={{
+                                objectPosition:
+                                  product.objectPosition ?? 'center center',
+                                transformOrigin:
+                                  product.objectPosition ?? 'center center',
+                                transform: product.imageTransform ?? 'none',
+                              }}
+                              className="w-full h-full object-cover"
+                            />
+                          )}
+                        </div>
+
+                        <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
+                          <div>
+                            <p className="text-[11px] text-[#0A0A0A]/55 truncate">
+                              {categoryLabel} · {product.edition}
+                            </p>
+                            <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                              <h3 className="text-[15px] font-medium text-[#0A0A0A] leading-snug truncate">
+                                {product.name}
+                              </h3>
+                              <span className="text-[15px] font-semibold text-[#0A0A0A] tabular-nums shrink-0">
+                                €{product.price}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Variant Options */}
+                          <div className="flex flex-wrap gap-1">
+                            {product.variants.map((variant) => {
+                              const selected = activeVariant === variant;
+                              return (
+                                <button
+                                  key={variant}
+                                  type="button"
+                                  onClick={() =>
+                                    setSelectedVariants((prev) => ({
+                                      ...prev,
+                                      [product.id]: variant,
+                                    }))
+                                  }
+                                  className={`px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                                    selected
+                                      ? 'bg-[#01233E] text-white border-[#01233E]'
+                                      : 'bg-white text-[#0A0A0A]/75 border-black/15 hover:border-black/40'
+                                  }`}
+                                >
+                                  {variant}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <div className="pt-1 flex items-center gap-2">
+                            <button
+                              type="button"
+                              data-testid={`search-add-${product.id}`}
+                              onClick={() => handleAdd(product)}
+                              className={`h-8 px-3.5 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                                isAdded
+                                  ? 'bg-[#01233E] text-white'
+                                  : 'bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A]'
+                              }`}
+                            >
+                              {isAdded ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>Added</span>
+                                </>
+                              ) : (
+                                <>
+                                  <ShoppingBag className="w-3.5 h-3.5" />
+                                  <span>Add to Cart</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Footer Action Strip */}
+            <div className="px-5 sm:px-6 py-4 border-t border-black/10 bg-[#F4F6F8]/80 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-[13px] text-[#0A0A0A]/75 tabular-nums">
+                {totals.itemCount === 0
+                  ? `${results.length} products available`
+                  : `${totals.itemCount} item${totals.itemCount > 1 ? 's' : ''} in cart · Subtotal €${totals.subtotal}`}
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenShopPage();
+                  }}
+                  className="h-9 px-4 rounded-full bg-white hover:bg-black/5 text-[#0A0A0A] text-[13px] font-medium border border-black/15 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Open Full Shop
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenCart();
+                  }}
+                  className="h-9 px-4 rounded-full bg-[#0A0A0A] hover:bg-[#01233E] text-white text-[13px] font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums"
+                >
+                  <ShoppingBag className="w-3.5 h-3.5 text-[#FFFE54]" />
+                  <span>View Cart ({totals.itemCount})</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+}

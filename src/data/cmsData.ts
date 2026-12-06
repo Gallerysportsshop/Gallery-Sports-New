@@ -110,7 +110,10 @@ export interface SocialLinkItem {
 export interface GlobalBrandContent {
   brandName: string;
   brandLogoUrl: string;
+  footerLogoUrl: string;
   showBrandTextWithLogo: boolean;
+  showAnnouncementBar: boolean;
+  announcementText: string;
   navbarJoinLabel: string;
   navHomeLabel: string;
   navAboutLabel: string;
@@ -208,6 +211,13 @@ export interface SiteContent {
 
 export const DEFAULT_SITE_CONTENT: SiteContent = SITE_DATA;
 
+export function buildAnnouncementRepeatItems(rawText: string, minRepeats = 8): string[] {
+  const cleaned = rawText.trim();
+  if (!cleaned) return [];
+  const count = Math.max(4, minRepeats);
+  return Array.from({ length: count }, () => cleaned);
+}
+
 export function recordLogoClick(
   previousTimestamps: number[],
   nowMs: number,
@@ -232,6 +242,18 @@ export function mergeSiteContent(raw: unknown): SiteContent {
     global: {
       ...DEFAULT_SITE_CONTENT.global,
       ...(input.global ?? {}),
+      footerLogoUrl:
+        typeof input.global?.footerLogoUrl === 'string'
+          ? input.global.footerLogoUrl
+          : DEFAULT_SITE_CONTENT.global.footerLogoUrl,
+      showAnnouncementBar:
+        typeof input.global?.showAnnouncementBar === 'boolean'
+          ? input.global.showAnnouncementBar
+          : DEFAULT_SITE_CONTENT.global.showAnnouncementBar,
+      announcementText:
+        typeof input.global?.announcementText === 'string'
+          ? input.global.announcementText
+          : DEFAULT_SITE_CONTENT.global.announcementText,
       socialLinks:
         Array.isArray(input.global?.socialLinks) && input.global.socialLinks.length > 0
           ? input.global.socialLinks
