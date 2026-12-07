@@ -250,7 +250,7 @@ export const MEMBERSHIP_PLANS: MembershipPlan[] = [
     trustText: 'Trusted by 1,000+ Players',
     name: 'Starter',
     subtitle: 'For players who want to make padel part of their week.',
-    price: '€29',
+    price: '৳29',
     period: '/ month only',
     features: [
       '2 court hours every week',
@@ -269,7 +269,7 @@ export const MEMBERSHIP_PLANS: MembershipPlan[] = [
     trustText: 'Chosen by Our Community',
     name: 'Club',
     subtitle: 'For regular players ready to play more and improve faster.',
-    price: '€59',
+    price: '৳59',
     period: '/ month only',
     features: [
       '6 court hours every week',
@@ -288,7 +288,7 @@ export const MEMBERSHIP_PLANS: MembershipPlan[] = [
     trustText: 'Recommended by Expert Coaches',
     name: 'Performance',
     subtitle: 'For ambitious players focused on progress and performance.',
-    price: '€99',
+    price: '৳99',
     period: '/ month only',
     features: [
       'Unlimited court booking',

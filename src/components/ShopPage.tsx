@@ -36,9 +36,9 @@ interface ShopPageProps {
 
 const PRICE_FILTERS: { id: PriceRangeFilter; label: string }[] = [
   { id: 'all', label: 'Any price' },
-  { id: 'under-50', label: 'Under €50' },
-  { id: '50-100', label: '€50 – €100' },
-  { id: 'over-100', label: 'Over €100' },
+  { id: 'under-50', label: 'Under ৳50' },
+  { id: '50-100', label: '৳50 – ৳100' },
+  { id: 'over-100', label: 'Over ৳100' },
 ];
 
 const SORT_OPTIONS: { id: SortOption; label: string }[] = [
@@ -138,7 +138,7 @@ function HangingPriceTag({
 
               {/* Price Value */}
               <span className="text-[16px] font-bold leading-none tracking-[-0.03em] text-[#0A0A0A] tabular-nums">
-                €{price}
+                ৳{price}
               </span>
 
               {/* Bottom Micro Barcode Stripes */}
@@ -811,7 +811,7 @@ export function ShopPage({ cartCount, onAddToCart, onOpenCart }: ShopPageProps) 
                       data-testid="quick-view-price"
                       className="mt-2 inline-flex items-center px-3 py-1 rounded-lg bg-[#FFFE54] text-[18px] font-semibold tabular-nums"
                     >
-                      €{activeQuickPrice}
+                      ৳{activeQuickPrice}
                     </p>
                     <p className="mt-3 text-[14px] leading-[1.55] text-[#0A0A0A]/70">
                       {activeProduct.description}
@@ -891,7 +891,7 @@ export function ShopPage({ cartCount, onAddToCart, onOpenCart }: ShopPageProps) 
                       }}
                       className="flex-1 h-12 px-5 rounded-full bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A] text-[14px] font-medium transition-colors cursor-pointer tabular-nums"
                     >
-                      Add to Bag · €{activeQuickPrice * quickViewQuantity}
+                      Add to Bag · ৳{activeQuickPrice * quickViewQuantity}
                     </button>
                   </div>
                 </div>

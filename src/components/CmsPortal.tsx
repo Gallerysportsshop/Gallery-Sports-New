@@ -567,7 +567,7 @@ export function CmsPortal({
       const optionPrices = prod.variants.map((v) => resolveProductPrice(prod, v));
       const minPrice = optionPrices.length > 0 ? Math.min(...optionPrices) : prod.price;
       const maxPrice = optionPrices.length > 0 ? Math.max(...optionPrices) : prod.price;
-      const priceLabel = minPrice === maxPrice ? `€${minPrice}` : `€${minPrice}–€${maxPrice}`;
+      const priceLabel = minPrice === maxPrice ? `৳${minPrice}` : `৳${minPrice}–৳${maxPrice}`;
 
       cards.push({
         id: `product:${prod.id}`,
@@ -1602,7 +1602,7 @@ export function CmsPortal({
           </div>
           <div className="grid grid-cols-2 gap-3">
             <CmsTextField
-              label="Price (e.g. €59)"
+              label="Price (e.g. ৳59)"
               value={plan.price}
               onChange={(val) =>
                 updateContent((p) => ({
@@ -2250,7 +2250,7 @@ export function CmsPortal({
           />
           <div className="grid grid-cols-2 gap-3">
             <CmsNumberField
-              label="Base Price (€)"
+              label="Base Price (৳)"
               value={product.price}
               onChange={(val) => patchProduct({ price: val })}
             />
@@ -2291,7 +2291,7 @@ export function CmsPortal({
           <div className="rounded-xl border border-black/[0.08] bg-[#FAFAFB] p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[12px] font-medium text-[#374151]">
-                Options / Sizes & Option Pricing (€)
+                Options / Sizes & Option Pricing (৳)
               </span>
               <button
                 type="button"
@@ -2322,7 +2322,7 @@ export function CmsPortal({
                     />
                     <div className="relative w-24 shrink-0">
                       <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[12px] text-[#6B7280] pointer-events-none">
-                        €
+                        ৳
                       </span>
                       <input
                         type="number"

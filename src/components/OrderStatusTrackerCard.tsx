@@ -40,7 +40,7 @@ export function OrderStatusTrackerCard({ order }: OrderStatusTrackerCardProps) {
 
         <div className="sm:text-right shrink-0">
           <p className="font-display text-[17px] sm:text-[18px] font-bold tracking-[-0.02em] text-[#0A0A0A] tabular-nums">
-            Total: €{Number(order.total).toFixed(2)}
+            Total: ৳{Number(order.total).toFixed(2)}
           </p>
           <p
             data-testid="tracker-order-id"

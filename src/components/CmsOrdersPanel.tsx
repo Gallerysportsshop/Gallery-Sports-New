@@ -355,7 +355,7 @@ export function CmsOrdersPanel({ adminToken }: CmsOrdersPanelProps) {
 
                   <div className="text-right">
                     <p className="text-[16px] font-semibold text-[#111111] tabular-nums">
-                      Total: €{Number(order.total).toFixed(2)}
+                      Total: ৳{Number(order.total).toFixed(2)}
                     </p>
                     <p className="text-[12px] text-[#6B7280] tabular-nums">
                       {order.items.reduce((sum, item) => sum + item.quantity, 0)} item(s)
@@ -374,7 +374,7 @@ export function CmsOrdersPanel({ adminToken }: CmsOrdersPanelProps) {
                         {item.quantity}x {item.name} ({item.variant})
                       </span>
                       <span className="font-medium text-[#111111] tabular-nums shrink-0">
-                        €{item.price * item.quantity}
+                        ৳{item.price * item.quantity}
                       </span>
                     </div>
                   ))}

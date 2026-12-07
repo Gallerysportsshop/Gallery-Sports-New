@@ -279,7 +279,7 @@ export function ProductSearchModal({
                                 data-testid={`search-price-${product.id}`}
                                 className="text-[15px] font-semibold text-[#0A0A0A] tabular-nums shrink-0"
                               >
-                                €{activePrice}
+                                ৳{activePrice}
                               </span>
                             </div>
                           </div>
@@ -347,7 +347,7 @@ export function ProductSearchModal({
               <div className="text-[13px] text-[#0A0A0A]/75 tabular-nums">
                 {totals.itemCount === 0
                   ? `${results.length} products available`
-                  : `${totals.itemCount} item${totals.itemCount > 1 ? 's' : ''} in cart · Subtotal €${totals.subtotal}`}
+                  : `${totals.itemCount} item${totals.itemCount > 1 ? 's' : ''} in cart · Subtotal ৳${totals.subtotal}`}
               </div>
 
               <div className="flex items-center gap-2.5">

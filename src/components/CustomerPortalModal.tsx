@@ -576,7 +576,7 @@ export function CustomerPortalModal({
                   <div className="mt-6 pt-4 border-t border-black/10">
                     <div className="rounded-xl bg-white/80 border border-black/8 px-3.5 py-2.5 flex items-center justify-between gap-3">
                       <span className="text-[12.5px] text-[#0A0A0A]/75 tabular-nums">
-                        {totals.itemCount} item{totals.itemCount > 1 ? 's' : ''} in bag (€{totals.subtotal})
+                        {totals.itemCount} item{totals.itemCount > 1 ? 's' : ''} in bag (৳{totals.subtotal})
                       </span>
                       <button
                         type="button"
@@ -1039,7 +1039,7 @@ export function CustomerPortalModal({
                                 </div>
                               </div>
                               <span className="text-[14px] font-medium tabular-nums shrink-0">
-                                €{item.price * item.quantity}
+                                ৳{item.price * item.quantity}
                               </span>
                             </div>
                           ))}
@@ -1048,7 +1048,7 @@ export function CustomerPortalModal({
                         <div className="flex items-center justify-between pt-3 border-t border-black/10">
                           <div className="text-[14px] tabular-nums">
                             <span className="text-[#0A0A0A]/65">Subtotal: </span>
-                            <span className="font-semibold">€{totals.subtotal}</span>
+                            <span className="font-semibold">৳{totals.subtotal}</span>
                           </div>
                           <button
                             type="button"
@@ -1099,7 +1099,7 @@ export function CustomerPortalModal({
                               <span className="font-medium text-[#01233E]">{order.status}</span>
                             </div>
                             <span className="text-[15px] font-semibold tabular-nums">
-                              €{order.total}
+                              ৳{order.total}
                             </span>
                           </div>
 
@@ -1113,7 +1113,7 @@ export function CustomerPortalModal({
                                   {item.quantity}x {item.name} ({item.variant})
                                 </span>
                                 <span className="tabular-nums shrink-0">
-                                  €{item.price * item.quantity}
+                                  ৳{item.price * item.quantity}
                                 </span>
                               </div>
                             ))}

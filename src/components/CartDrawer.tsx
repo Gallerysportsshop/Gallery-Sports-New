@@ -217,13 +217,13 @@ export function CartDrawer({
                           {item.quantity}x {item.name} ({item.variant})
                         </span>
                         <span className="font-medium tabular-nums shrink-0">
-                          €{item.price * item.quantity}
+                          ৳{item.price * item.quantity}
                         </span>
                       </div>
                     ))}
                     <div className="pt-3 border-t border-black/10 flex items-center justify-between text-[15px] font-medium tabular-nums">
                       <span>Total Paid ({confirmation.paymentMethod === 'cod' ? 'Cash on Delivery' : 'Card'})</span>
-                      <span>€{confirmation.total}</span>
+                      <span>৳{confirmation.total}</span>
                     </div>
                   </div>
 
@@ -280,7 +280,7 @@ export function CartDrawer({
                     <p className="text-[13px] text-[#0A0A0A]/80 tabular-nums">
                       {totals.freeShippingRemaining === 0
                         ? 'Complimentary express club shipping unlocked.'
-                        : `Add €${totals.freeShippingRemaining} more for free express shipping (over €${FREE_SHIPPING_THRESHOLD}).`}
+                        : `Add ৳${totals.freeShippingRemaining} more for free express shipping (over ৳${FREE_SHIPPING_THRESHOLD}).`}
                     </p>
                     <div className="mt-2.5 h-1.5 w-full rounded-full bg-black/10 overflow-hidden">
                       <div
@@ -349,7 +349,7 @@ export function CartDrawer({
                             </div>
 
                             <span className="text-[15px] font-medium tabular-nums">
-                              €{item.price * item.quantity}
+                              ৳{item.price * item.quantity}
                             </span>
                           </div>
                         </div>
@@ -494,15 +494,15 @@ export function CartDrawer({
                   <div className="space-y-1.5 text-[14px] tabular-nums">
                     <div className="flex items-center justify-between text-[#0A0A0A]/70">
                       <span>Subtotal</span>
-                      <span>€{totals.subtotal}</span>
+                      <span>৳{totals.subtotal}</span>
                     </div>
                     <div className="flex items-center justify-between text-[#0A0A0A]/70">
                       <span>Shipping</span>
-                      <span>{totals.shipping === 0 ? 'Free' : `€${totals.shipping}`}</span>
+                      <span>{totals.shipping === 0 ? 'Free' : `৳${totals.shipping}`}</span>
                     </div>
                     <div className="pt-2 border-t border-black/10 flex items-center justify-between text-[16px] font-medium text-[#0A0A0A]">
                       <span>Total</span>
-                      <span>€{totals.total}</span>
+                      <span>৳{totals.total}</span>
                     </div>
                   </div>
 
@@ -523,7 +523,7 @@ export function CartDrawer({
                       form="shop-checkout-form"
                       className="group w-full h-[52px] pl-5 pr-1.5 rounded-full bg-[#FFFE54] hover:bg-[#FFFE54] text-[#0A0A0A] text-[14px] font-medium flex items-center justify-between transition-colors cursor-pointer"
                     >
-                      <span>Complete Order · €{totals.total}</span>
+                      <span>Complete Order · ৳{totals.total}</span>
                       <span className="w-10 h-10 rounded-full bg-[#0A0A0A] text-white flex items-center justify-center transition-transform duration-200 group-hover:translate-x-0.5">
                         <ArrowRight className="w-4 h-4" />
                       </span>
