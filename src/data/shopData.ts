@@ -1,6 +1,6 @@
 import { ASSETS } from './padelonData';
 
-export type ShopCategoryId = 'jersey' | 'accessories' | 'indoor' | 'outdoor';
+export type ShopCategoryId = string;
 
 export interface ShopCategoryMeta {
   id: ShopCategoryId;
@@ -15,7 +15,9 @@ export interface ShopProduct {
   category: ShopCategoryId;
   edition: string;
   price: number;
+  variantPrices?: Record<string, number>;
   image: string;
+  imageFit?: 'cover' | 'contain';
   objectPosition?: string;
   imageTransform?: string;
   variants: string[];
@@ -154,6 +156,10 @@ export const SHOP_PRODUCTS: ShopProduct[] = [
     category: 'accessories',
     edition: 'Pro Accessory',
     price: 18,
+    variantPrices: {
+      '3-Pack': 18,
+      '6-Pack': 32,
+    },
     image: SHOP_ASSETS.accessoriesKit,
     objectPosition: '60% 64%',
     imageTransform: 'scale(2.1)',
@@ -168,6 +174,10 @@ export const SHOP_PRODUCTS: ShopProduct[] = [
     category: 'accessories',
     edition: 'Everyday Gear',
     price: 36,
+    variantPrices: {
+      '750ml Set': 36,
+      '1L Set': 44,
+    },
     image: SHOP_ASSETS.accessoriesKit,
     objectPosition: '20% 52%',
     imageTransform: 'scale(1.85)',
@@ -182,6 +192,10 @@ export const SHOP_PRODUCTS: ShopProduct[] = [
     category: 'accessories',
     edition: 'Travel Grade',
     price: 125,
+    variantPrices: {
+      '38L': 125,
+      '48L': 149,
+    },
     image: SHOP_ASSETS.heroGear,
     objectPosition: '14% 58%',
     imageTransform: 'scale(1.55)',
@@ -226,6 +240,10 @@ export const SHOP_PRODUCTS: ShopProduct[] = [
     category: 'indoor',
     edition: 'Clinic Pack',
     price: 29,
+    variantPrices: {
+      '3-Ball Tube': 29,
+      '12-Ball Case': 96,
+    },
     image: ASSETS.racketCourt,
     objectPosition: '50% 62%',
     variants: ['3-Ball Tube', '12-Ball Case'],
@@ -328,6 +346,19 @@ export function queryProducts(
   return baseFiltered;
 }
 
+export function resolveProductPrice(
+  product: Pick<ShopProduct, 'price' | 'variantPrices'>,
+  variant?: string
+): number {
+  if (variant && product.variantPrices && Object.prototype.hasOwnProperty.call(product.variantPrices, variant)) {
+    const customPrice = product.variantPrices[variant];
+    if (typeof customPrice === 'number' && Number.isFinite(customPrice) && customPrice >= 0) {
+      return customPrice;
+    }
+  }
+  return product.price;
+}
+
 export function makeCartKey(productId: string, variant: string): string {
   return `${productId}__${variant}`;
 }
@@ -339,11 +370,14 @@ export function addCartItem(
   quantity = 1
 ): CartItem[] {
   const qtyToAdd = Math.max(1, Math.floor(quantity));
+  const resolvedPrice = resolveProductPrice(product, variant);
   const key = makeCartKey(product.id, variant);
   const existing = cart.find((item) => item.key === key);
   if (existing) {
     return cart.map((item) =>
-      item.key === key ? { ...item, quantity: item.quantity + qtyToAdd } : item
+      item.key === key
+        ? { ...item, price: resolvedPrice, quantity: item.quantity + qtyToAdd }
+        : item
     );
   }
   return [
@@ -354,7 +388,7 @@ export function addCartItem(
       name: product.name,
       category: product.category,
       variant,
-      price: product.price,
+      price: resolvedPrice,
       image: product.image,
       quantity: qtyToAdd,
     },

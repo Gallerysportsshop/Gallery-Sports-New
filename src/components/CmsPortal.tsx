@@ -46,11 +46,14 @@ import {
   DEFAULT_SITE_CONTENT,
   PartnerBrandItem,
   SiteContent,
+  createCategoryId,
   deleteBrandFromContent,
+  deleteCategoryFromContent,
   deleteProductFromContent,
   resolveBrowserFaviconUrl,
   resolveBrowserTabTitle,
   upsertBrandInContent,
+  upsertCategoryInContent,
   upsertProductInContent,
 } from '../data/cmsData';
 import type { StoredCustomerAccount } from '../data/customersDb';
@@ -64,7 +67,7 @@ import {
   saveGitHubSettings,
   validateGitHubSettings,
 } from '../data/githubSync';
-import { ShopCategoryId, ShopProduct } from '../data/shopData';
+import { ShopCategoryId, ShopProduct, resolveProductPrice } from '../data/shopData';
 import {
   CmsImageField,
   CmsNumberField,
@@ -162,6 +165,8 @@ export function CmsPortal({
   );
   const [publishStatus, setPublishStatus] = useState<PublishStatusState>({ kind: 'idle' });
   const [copiedCode, setCopiedCode] = useState(false);
+  const [newCategoryLabel, setNewCategoryLabel] = useState('');
+  const [newCategoryDesc, setNewCategoryDesc] = useState('');
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -556,16 +561,24 @@ export function CmsPortal({
     });
 
     content.shopPage.products.forEach((prod) => {
+      const catLabel =
+        content.shopPage.categories.find((c) => c.id === prod.category)?.label ??
+        prod.category;
+      const optionPrices = prod.variants.map((v) => resolveProductPrice(prod, v));
+      const minPrice = optionPrices.length > 0 ? Math.min(...optionPrices) : prod.price;
+      const maxPrice = optionPrices.length > 0 ? Math.max(...optionPrices) : prod.price;
+      const priceLabel = minPrice === maxPrice ? `€${minPrice}` : `€${minPrice}–€${maxPrice}`;
+
       cards.push({
         id: `product:${prod.id}`,
-        group: `Shop — ${prod.category.toUpperCase()}`,
+        group: `Shop — ${catLabel.toUpperCase()}`,
         title: prod.name,
-        subtitle: `${prod.edition} • €${prod.price}`,
+        subtitle: `${prod.edition} • ${priceLabel}`,
         thumbnail: prod.image,
-        metricLeft: `€${prod.price}`,
-        metricRight: `${prod.variants.length} variants`,
+        metricLeft: priceLabel,
+        metricRight: `${prod.variants.length} option${prod.variants.length === 1 ? '' : 's'}`,
         progressPercent: 95,
-        barColor: prod.price > 100 ? 'blue' : 'green',
+        barColor: maxPrice > 100 ? 'blue' : 'green',
         statusKind: 'done',
         previewLine: prod.description,
         hasImage: true,
@@ -664,13 +677,19 @@ export function CmsPortal({
 
   const handleAddNewProduct = () => {
     const id = `custom-product-${Date.now()}`;
+    const defaultCat = content.shopPage.categories[0]?.id ?? 'accessories';
     const nextProduct: ShopProduct = {
       id,
       name: 'New Pro Sports Gear',
-      category: 'accessories',
+      category: defaultCat,
       edition: 'NEW DROP 2026',
       price: 45,
+      variantPrices: {
+        Standard: 45,
+        Pro: 58,
+      },
       image: content.hero.backgroundImage,
+      imageFit: 'cover',
       objectPosition: 'center center',
       variants: ['Standard', 'Pro'],
       description: 'Newly added product from Gallery Sports® Studio CMS.',
@@ -1959,6 +1978,30 @@ export function CmsPortal({
     }
 
     if (editingCardId === 'shop-header') {
+      const canDeleteCategory = content.shopPage.categories.length > 1;
+      const handleCreateCategory = () => {
+        const cleanLabel = newCategoryLabel.trim();
+        if (!cleanLabel) return;
+        const id = createCategoryId(cleanLabel, content.shopPage.categories);
+        const nextCat = {
+          id,
+          number: String(content.shopPage.categories.length + 1).padStart(2, '0'),
+          label: cleanLabel,
+          description:
+            newCategoryDesc.trim() ||
+            `Curated ${cleanLabel.toLowerCase()} essentials from Gallery Sports®.`,
+        };
+        updateContent((p) => ({
+          ...p,
+          shopPage: {
+            ...p.shopPage,
+            categories: upsertCategoryInContent(p.shopPage.categories, nextCat),
+          },
+        }));
+        setNewCategoryLabel('');
+        setNewCategoryDesc('');
+      };
+
       return (
         <div className="space-y-4">
           <CmsTextField
@@ -1971,41 +2014,132 @@ export function CmsPortal({
               }))
             }
           />
-          {content.shopPage.categories.map((cat, idx) => (
-            <div key={cat.id} className="space-y-2 p-2.5 rounded-lg bg-[#FAFAFB]">
-              <CmsTextField
-                label={`Category ${cat.number} Title`}
-                value={cat.label}
-                onChange={(val) =>
-                  updateContent((p) => ({
-                    ...p,
-                    shopPage: {
-                      ...p.shopPage,
-                      categories: p.shopPage.categories.map((c, i) =>
-                        i === idx ? { ...c, label: val } : c
-                      ),
-                    },
-                  }))
-                }
-              />
-              <CmsTextField
-                label="Category Description"
-                multiline
-                value={cat.description}
-                onChange={(val) =>
-                  updateContent((p) => ({
-                    ...p,
-                    shopPage: {
-                      ...p.shopPage,
-                      categories: p.shopPage.categories.map((c, i) =>
-                        i === idx ? { ...c, description: val } : c
-                      ),
-                    },
-                  }))
-                }
-              />
+
+          {/* Add New Category Card */}
+          <div className="rounded-xl border border-dashed border-black/15 bg-[#FAFAFB] p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12px] font-semibold text-[#111111]">
+                Add New Product Category
+              </span>
+              <span className="text-[11px] text-[#6B7280] tabular-nums">
+                {content.shopPage.categories.length} active
+              </span>
             </div>
-          ))}
+            <input
+              type="text"
+              data-testid="new-category-label-input"
+              aria-label="New category name"
+              placeholder="Category name (e.g. Padel Shoes, Bags)"
+              value={newCategoryLabel}
+              onChange={(e) => setNewCategoryLabel(e.target.value)}
+              className="w-full h-9 rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] text-[#111111] focus:outline-none focus:ring-2 focus:ring-[#111111]/15"
+            />
+            <input
+              type="text"
+              data-testid="new-category-desc-input"
+              aria-label="New category description"
+              placeholder="Short description (optional)"
+              value={newCategoryDesc}
+              onChange={(e) => setNewCategoryDesc(e.target.value)}
+              className="w-full h-9 rounded-lg border border-black/[0.1] bg-white px-3 text-[13px] text-[#111111] focus:outline-none focus:ring-2 focus:ring-[#111111]/15"
+            />
+            <button
+              type="button"
+              data-testid="add-category-btn"
+              disabled={!newCategoryLabel.trim()}
+              onClick={handleCreateCategory}
+              className="w-full h-9 rounded-lg bg-[#111111] hover:bg-[#FFFE54] disabled:opacity-45 disabled:hover:bg-[#111111] disabled:hover:text-white text-white hover:text-[#111111] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:cursor-not-allowed"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Category</span>
+            </button>
+          </div>
+
+          <div className="space-y-3">
+            {content.shopPage.categories.map((cat, idx) => {
+              const assignedCount = content.shopPage.products.filter(
+                (p) => p.category === cat.id
+              ).length;
+              return (
+                <div
+                  key={cat.id}
+                  data-testid={`cms-category-row-${cat.id}`}
+                  className="space-y-2 p-3 rounded-xl border border-black/[0.08] bg-[#FAFAFB]"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11.5px] font-semibold text-[#374151] uppercase tracking-[0.06em] tabular-nums">
+                      Category {cat.number} · {assignedCount} product
+                      {assignedCount === 1 ? '' : 's'}
+                    </span>
+                    <button
+                      type="button"
+                      data-testid={`delete-category-${cat.id}`}
+                      disabled={!canDeleteCategory}
+                      title={
+                        canDeleteCategory
+                          ? assignedCount > 0
+                            ? 'Delete category and move its products to the first remaining category'
+                            : 'Delete category'
+                          : 'At least one category must remain'
+                      }
+                      onClick={() =>
+                        updateContent((p) => {
+                          const updated = deleteCategoryFromContent(
+                            p.shopPage.categories,
+                            p.shopPage.products,
+                            cat.id
+                          );
+                          return {
+                            ...p,
+                            shopPage: {
+                              ...p.shopPage,
+                              categories: updated.categories,
+                              products: updated.products,
+                            },
+                          };
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-red-700 bg-red-50 hover:bg-red-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Delete</span>
+                    </button>
+                  </div>
+                  <CmsTextField
+                    label="Title"
+                    value={cat.label}
+                    onChange={(val) =>
+                      updateContent((p) => ({
+                        ...p,
+                        shopPage: {
+                          ...p.shopPage,
+                          categories: p.shopPage.categories.map((c, i) =>
+                            i === idx ? { ...c, label: val } : c
+                          ),
+                        },
+                      }))
+                    }
+                  />
+                  <CmsTextField
+                    label="Description"
+                    multiline
+                    value={cat.description}
+                    onChange={(val) =>
+                      updateContent((p) => ({
+                        ...p,
+                        shopPage: {
+                          ...p.shopPage,
+                          categories: p.shopPage.categories.map((c, i) =>
+                            i === idx ? { ...c, description: val } : c
+                          ),
+                        },
+                      }))
+                    }
+                  />
+                </div>
+              );
+            })}
+          </div>
         </div>
       );
     }
@@ -2030,6 +2164,83 @@ export function CmsPortal({
         (p) => p.id === productId
       );
 
+      const handleVariantLabelChange = (idx: number, nextLabel: string) => {
+        const oldLabel = product.variants[idx];
+        const nextVariants = product.variants.map((v, i) => (i === idx ? nextLabel : v));
+        const nextVariantPrices: Record<string, number> = { ...(product.variantPrices ?? {}) };
+        if (oldLabel && nextLabel && oldLabel !== nextLabel) {
+          const oldPrice = resolveProductPrice(product, oldLabel);
+          delete nextVariantPrices[oldLabel];
+          nextVariantPrices[nextLabel] = oldPrice;
+        }
+        patchProduct({
+          variants: nextVariants,
+          variantPrices: nextVariantPrices,
+        });
+      };
+
+      const handleVariantPriceChange = (idx: number, nextPriceVal: number) => {
+        const variantLabel = product.variants[idx];
+        if (!variantLabel) return;
+        const safePrice = Number.isFinite(nextPriceVal) && nextPriceVal >= 0 ? nextPriceVal : 0;
+        const nextVariantPrices: Record<string, number> = {
+          ...(product.variantPrices ?? {}),
+          [variantLabel]: safePrice,
+        };
+        patchProduct({
+          variantPrices: nextVariantPrices,
+          ...(idx === 0 ? { price: safePrice } : {}),
+        });
+      };
+
+      const handleAddVariantOption = () => {
+        let candidate = `Option ${product.variants.length + 1}`;
+        let n = product.variants.length + 1;
+        while (product.variants.includes(candidate)) {
+          n += 1;
+          candidate = `Option ${n}`;
+        }
+        const nextVariantPrices: Record<string, number> = {
+          ...(product.variantPrices ?? {}),
+          [candidate]: product.price,
+        };
+        patchProduct({
+          variants: [...product.variants, candidate],
+          variantPrices: nextVariantPrices,
+        });
+      };
+
+      const handleRemoveVariantOption = (idx: number) => {
+        if (product.variants.length <= 1) return;
+        const removedLabel = product.variants[idx];
+        const nextVariants = product.variants.filter((_, i) => i !== idx);
+        const nextVariantPrices: Record<string, number> = { ...(product.variantPrices ?? {}) };
+        if (removedLabel) {
+          delete nextVariantPrices[removedLabel];
+        }
+        patchProduct({
+          variants: nextVariants,
+          variantPrices: nextVariantPrices,
+        });
+      };
+
+      const handleSpecChange = (idx: number, nextVal: string) => {
+        const nextSpecs = product.specs.map((s, i) => (i === idx ? nextVal : s));
+        patchProduct({ specs: nextSpecs });
+      };
+
+      const handleAddSpec = () => {
+        patchProduct({ specs: [...product.specs, 'New product feature'] });
+      };
+
+      const handleRemoveSpec = (idx: number) => {
+        patchProduct({ specs: product.specs.filter((_, i) => i !== idx) });
+      };
+
+      const hasKnownCategory = content.shopPage.categories.some(
+        (c) => c.id === product.category
+      );
+
       return (
         <div className="space-y-4">
           <CmsTextField
@@ -2039,25 +2250,34 @@ export function CmsPortal({
           />
           <div className="grid grid-cols-2 gap-3">
             <CmsNumberField
-              label="Price (€)"
+              label="Base Price (€)"
               value={product.price}
               onChange={(val) => patchProduct({ price: val })}
             />
             <div>
-              <label className="block text-[12px] font-medium text-[#374151] mb-1.5">
+              <label
+                htmlFor={`product-cat-${product.id}`}
+                className="block text-[12px] font-medium text-[#374151] mb-1.5"
+              >
                 Category
               </label>
               <select
+                id={`product-cat-${product.id}`}
+                data-testid="cms-product-category-select"
                 value={product.category}
                 onChange={(e) =>
                   patchProduct({ category: e.target.value as ShopCategoryId })
                 }
                 className="w-full h-9 rounded-lg border border-black/[0.1] bg-[#FAFAFB] px-2.5 text-[13px] text-[#111111]"
               >
-                <option value="jersey">Jersey</option>
-                <option value="accessories">Sports Accessories</option>
-                <option value="indoor">Indoor Games</option>
-                <option value="outdoor">Outdoor Games</option>
+                {!hasKnownCategory && (
+                  <option value={product.category}>{product.category}</option>
+                )}
+                {content.shopPage.categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.number}. {cat.label}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -2066,30 +2286,185 @@ export function CmsPortal({
             value={product.edition}
             onChange={(val) => patchProduct({ edition: val })}
           />
-          <CmsTextField
-            label="Variants / Sizes (comma separated)"
-            value={product.variants.join(', ')}
-            onChange={(val) =>
-              patchProduct({
-                variants: val
-                  .split(',')
-                  .map((v) => v.trim())
-                  .filter(Boolean),
-              })
-            }
-          />
+
+          {/* Structured Options / Sizes with Individual Prices */}
+          <div className="rounded-xl border border-black/[0.08] bg-[#FAFAFB] p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12px] font-medium text-[#374151]">
+                Options / Sizes & Option Pricing (€)
+              </span>
+              <button
+                type="button"
+                data-testid="add-variant-option-btn"
+                onClick={handleAddVariantOption}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#111111] hover:bg-[#FFFE54] text-white hover:text-[#111111] text-[11px] font-medium transition-colors cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Add Option</span>
+              </button>
+            </div>
+            <div className="space-y-2">
+              {product.variants.map((variant, idx) => {
+                const optionPrice = resolveProductPrice(product, variant);
+                return (
+                  <div
+                    key={idx}
+                    data-testid={`cms-variant-row-${idx}`}
+                    className="flex items-center gap-2"
+                  >
+                    <input
+                      type="text"
+                      aria-label={`Option ${idx + 1} label`}
+                      placeholder="Size / Pack (e.g. 6-Pack)"
+                      value={variant}
+                      onChange={(e) => handleVariantLabelChange(idx, e.target.value)}
+                      className="flex-1 min-w-0 h-8 rounded-md border border-black/[0.1] bg-white px-2.5 text-[12.5px] text-[#111111] focus:outline-none focus:ring-2 focus:ring-[#111111]/15"
+                    />
+                    <div className="relative w-24 shrink-0">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[12px] text-[#6B7280] pointer-events-none">
+                        €
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        step="1"
+                        aria-label={`Option ${idx + 1} price`}
+                        value={optionPrice}
+                        onChange={(e) =>
+                          handleVariantPriceChange(idx, Number(e.target.value))
+                        }
+                        className="w-full h-8 rounded-md border border-black/[0.1] bg-white pl-6 pr-2 text-[12.5px] text-[#111111] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#111111]/15"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Remove option ${idx + 1}`}
+                      disabled={product.variants.length <= 1}
+                      onClick={() => handleRemoveVariantOption(idx)}
+                      className="w-8 h-8 rounded-md border border-black/[0.08] bg-white hover:bg-red-50 text-[#6B7280] hover:text-red-600 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           <CmsTextField
             label="Description"
             multiline
             value={product.description}
             onChange={(val) => patchProduct({ description: val })}
           />
+
+          {/* Editable Checkmark Features (Specs) */}
+          <div className="rounded-xl border border-black/[0.08] bg-[#FAFAFB] p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12px] font-medium text-[#374151]">
+                Product Features (✓ Checkmark List)
+              </span>
+              <button
+                type="button"
+                data-testid="add-product-feature-btn"
+                onClick={handleAddSpec}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#111111] hover:bg-[#FFFE54] text-white hover:text-[#111111] text-[11px] font-medium transition-colors cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Add Feature</span>
+              </button>
+            </div>
+            {product.specs.length === 0 ? (
+              <p className="text-[11.5px] text-[#6B7280]">
+                No features added yet. Click &ldquo;Add Feature&rdquo; to display ✓ bullet points.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {product.specs.map((spec, idx) => (
+                  <div
+                    key={idx}
+                    data-testid={`cms-spec-row-${idx}`}
+                    className="flex items-center gap-2"
+                  >
+                    <Check className="w-3.5 h-3.5 text-[#01233E] shrink-0" />
+                    <input
+                      type="text"
+                      aria-label={`Product feature ${idx + 1}`}
+                      placeholder="e.g. 0.6mm shock absorption layer"
+                      value={spec}
+                      onChange={(e) => handleSpecChange(idx, e.target.value)}
+                      className="flex-1 min-w-0 h-8 rounded-md border border-black/[0.1] bg-white px-2.5 text-[12.5px] text-[#111111] focus:outline-none focus:ring-2 focus:ring-[#111111]/15"
+                    />
+                    <button
+                      type="button"
+                      aria-label={`Remove feature ${idx + 1}`}
+                      onClick={() => handleRemoveSpec(idx)}
+                      className="w-8 h-8 rounded-md border border-black/[0.08] bg-white hover:bg-red-50 text-[#6B7280] hover:text-red-600 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           <CmsImageField
             label="Product Showcase Photo"
+            recommendedSize="Recommended: 800 × 1000 px (4:5)"
             value={product.image}
             defaultUrl={defaultProd?.image}
-            onChange={(url) => patchProduct({ image: url })}
+            onChange={(url) => {
+              if (defaultProd && url === defaultProd.image) {
+                patchProduct({
+                  image: url,
+                  objectPosition: defaultProd.objectPosition,
+                  imageTransform: defaultProd.imageTransform,
+                });
+              } else {
+                patchProduct({
+                  image: url,
+                  objectPosition: 'center center',
+                  imageTransform: undefined,
+                });
+              }
+            }}
           />
+
+          <div className="rounded-xl border border-black/[0.08] bg-[#FAFAFB] p-3 flex items-center justify-between gap-3">
+            <div>
+              <span className="block text-[12px] font-medium text-[#374151]">
+                Image Framing
+              </span>
+              <span className="block text-[11px] text-[#6B7280]">
+                Switch to Fit Full Image if your photo gets cropped at the edges.
+              </span>
+            </div>
+            <div className="inline-flex rounded-lg border border-black/[0.1] bg-white p-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => patchProduct({ imageFit: 'cover' })}
+                className={`px-2.5 py-1 rounded-md text-[11.5px] font-medium transition-colors cursor-pointer ${
+                  (product.imageFit ?? 'cover') === 'cover'
+                    ? 'bg-[#111111] text-white'
+                    : 'text-[#4B5563] hover:text-[#111111]'
+                }`}
+              >
+                Fill 4:5
+              </button>
+              <button
+                type="button"
+                onClick={() => patchProduct({ imageFit: 'contain' })}
+                className={`px-2.5 py-1 rounded-md text-[11.5px] font-medium transition-colors cursor-pointer ${
+                  product.imageFit === 'contain'
+                    ? 'bg-[#111111] text-white'
+                    : 'text-[#4B5563] hover:text-[#111111]'
+                }`}
+              >
+                Fit Full
+              </button>
+            </div>
+          </div>
 
           <div className="pt-3 border-t border-black/[0.06] flex justify-end">
             <button
@@ -3330,6 +3705,18 @@ export function CmsPortal({
                   </select>
                   <ChevronDown className="w-3.5 h-3.5 text-[#6B7280] absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
+              )}
+
+              {sidebarArea === 'shop' && (
+                <button
+                  type="button"
+                  data-testid="manage-categories-chip"
+                  onClick={() => setEditingCardId('shop-header')}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-black/[0.12] bg-[#FFFE54] hover:bg-[#FFFF7A] text-[12.5px] font-medium text-[#111111] cursor-pointer transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Manage Categories ({content.shopPage.categories.length})</span>
+                </button>
               )}
 
               <button

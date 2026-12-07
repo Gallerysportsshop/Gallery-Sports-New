@@ -626,6 +626,10 @@ export const SITE_DATA: SiteContent = {
         "category": "accessories",
         "edition": "Pro Accessory",
         "price": 18,
+        "variantPrices": {
+          "3-Pack": 18,
+          "6-Pack": 32
+        },
         "image": "/src/assets/images/product_accessories_kit_1796310425106.jpg",
         "objectPosition": "60% 64%",
         "imageTransform": "scale(2.1)",
@@ -646,6 +650,10 @@ export const SITE_DATA: SiteContent = {
         "category": "accessories",
         "edition": "Everyday Gear",
         "price": 36,
+        "variantPrices": {
+          "750ml Set": 36,
+          "1L Set": 44
+        },
         "image": "/src/assets/images/product_accessories_kit_1796310425106.jpg",
         "objectPosition": "20% 52%",
         "imageTransform": "scale(1.85)",
@@ -666,6 +674,10 @@ export const SITE_DATA: SiteContent = {
         "category": "accessories",
         "edition": "Travel Grade",
         "price": 125,
+        "variantPrices": {
+          "38L": 125,
+          "48L": 149
+        },
         "image": "/src/assets/images/shop_hero_gear_1796310422718.jpg",
         "objectPosition": "14% 58%",
         "imageTransform": "scale(1.55)",
@@ -726,6 +738,10 @@ export const SITE_DATA: SiteContent = {
         "category": "indoor",
         "edition": "Clinic Pack",
         "price": 29,
+        "variantPrices": {
+          "3-Ball Tube": 29,
+          "12-Ball Case": 96
+        },
         "image": "/src/assets/images/padel_racket_court_1796308796639.jpg",
         "objectPosition": "50% 62%",
         "variants": [

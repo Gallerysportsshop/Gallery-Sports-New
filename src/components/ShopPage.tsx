@@ -19,6 +19,7 @@ import {
   ShopProduct,
   SortOption,
   queryProducts,
+  resolveProductPrice,
 } from '../data/shopData';
 import {
   computeEntranceDangleAngle,
@@ -194,6 +195,8 @@ function ShopProductCard({
   const isCardVisible = isTopPriorityRow || inView;
   const restingAngle = computeRestingTagAngle(cardIndex);
   const isSizeDock = product.variants.every((v) => v.length <= 3);
+  const displayPrice = resolveProductPrice(product, activeVariant);
+  const isContainFit = product.imageFit === 'contain';
 
   return (
     <motion.div
@@ -231,7 +234,7 @@ function ShopProductCard({
         {/* Hanging Electric Lime Price Tag Protruding Above Card Edge */}
         <HangingPriceTag
           productId={product.id}
-          price={product.price}
+          price={displayPrice}
           cardIndex={cardIndex}
           restingAngle={restingAngle}
           isHovered={isHovered}
@@ -260,12 +263,23 @@ function ShopProductCard({
               src={product.image}
               alt={product.name}
               referrerPolicy="no-referrer"
-              style={{
-                objectPosition: product.objectPosition ?? 'center center',
-                transformOrigin: product.objectPosition ?? 'center center',
-                transform: product.imageTransform ?? 'none',
-              }}
-              className="w-full h-full object-cover"
+              style={
+                isContainFit
+                  ? {
+                      objectPosition: 'center center',
+                      transform: 'none',
+                    }
+                  : {
+                      objectPosition: product.objectPosition ?? 'center center',
+                      transformOrigin: product.objectPosition ?? 'center center',
+                      transform: product.imageTransform ?? 'none',
+                    }
+              }
+              className={
+                isContainFit
+                  ? 'w-full h-full object-contain p-3'
+                  : 'w-full h-full object-cover'
+              }
             />
           </div>
 
@@ -720,142 +734,171 @@ export function ShopPage({ cartCount, onAddToCart, onOpenCart }: ShopPageProps) 
 
       {/* Product Detail / Quick-View Modal */}
       <AnimatePresence>
-        {quickViewProduct && (
-          <div
-            className="fixed inset-0 z-[65] flex items-center justify-center p-4 sm:p-6"
-            role="dialog"
-            aria-modal="true"
-            aria-label={quickViewProduct.name}
-          >
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setQuickViewProduct(null)}
-              className="fixed inset-0 bg-black/50 backdrop-blur-xs"
-            />
+        {quickViewProduct && (() => {
+          const activeProduct =
+            shopProducts.find((p) => p.id === quickViewProduct.id) ?? quickViewProduct;
+          const activeQuickVariant = getActiveVariant(activeProduct);
+          const activeQuickPrice = resolveProductPrice(activeProduct, activeQuickVariant);
+          const isQuickContain = activeProduct.imageFit === 'contain';
+          const visibleSpecs = activeProduct.specs.filter((s) => s.trim().length > 0);
 
-            <motion.div
-              initial={{ opacity: 0, scale: 0.96, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 12 }}
-              transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-              className="relative z-10 w-full max-w-[840px] rounded-3xl bg-white text-[#0A0A0A] shadow-2xl overflow-hidden grid grid-cols-1 md:grid-cols-12"
+          return (
+            <div
+              className="fixed inset-0 z-[65] flex items-center justify-center p-4 sm:p-6"
+              role="dialog"
+              aria-modal="true"
+              aria-label={activeProduct.name}
             >
-              <button
-                type="button"
-                aria-label="Close product details"
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
                 onClick={() => setQuickViewProduct(null)}
-                className="absolute top-4 right-4 z-20 w-9 h-9 rounded-full bg-white/90 hover:bg-[#FFFE54] text-[#0A0A0A] flex items-center justify-center shadow-xs transition-colors cursor-pointer"
+                className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+              />
+
+              <motion.div
+                initial={{ opacity: 0, scale: 0.96, y: 12 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.96, y: 12 }}
+                transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+                className="relative z-10 w-full max-w-[840px] rounded-3xl bg-white text-[#0A0A0A] shadow-2xl overflow-hidden grid grid-cols-1 md:grid-cols-12"
               >
-                <X className="w-4 h-4" />
-              </button>
+                <button
+                  type="button"
+                  aria-label="Close product details"
+                  onClick={() => setQuickViewProduct(null)}
+                  className="absolute top-4 right-4 z-20 w-9 h-9 rounded-full bg-white/90 hover:bg-[#FFFE54] text-[#0A0A0A] flex items-center justify-center shadow-xs transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
 
-              <div className="md:col-span-6 bg-[#ECEAE2] min-h-[280px] overflow-hidden relative">
-                <img
-                  src={quickViewProduct.image}
-                  alt={quickViewProduct.name}
-                  referrerPolicy="no-referrer"
-                  style={{
-                    objectPosition: quickViewProduct.objectPosition ?? 'center center',
-                    transformOrigin: quickViewProduct.objectPosition ?? 'center center',
-                    transform: quickViewProduct.imageTransform ?? 'none',
-                  }}
-                  className="w-full h-full object-cover"
-                />
-              </div>
+                <div className="md:col-span-6 bg-[#ECEAE2] min-h-[280px] overflow-hidden relative">
+                  <img
+                    src={activeProduct.image}
+                    alt={activeProduct.name}
+                    referrerPolicy="no-referrer"
+                    style={
+                      isQuickContain
+                        ? {
+                            objectPosition: 'center center',
+                            transform: 'none',
+                          }
+                        : {
+                            objectPosition: activeProduct.objectPosition ?? 'center center',
+                            transformOrigin: activeProduct.objectPosition ?? 'center center',
+                            transform: activeProduct.imageTransform ?? 'none',
+                          }
+                    }
+                    className={
+                      isQuickContain
+                        ? 'w-full h-full object-contain p-4'
+                        : 'w-full h-full object-cover'
+                    }
+                  />
+                </div>
 
-              <div className="md:col-span-6 p-6 sm:p-8 flex flex-col justify-between gap-6">
-                <div>
-                  <p className="text-[12px] text-[#0A0A0A]/55">
-                    {shopCategories.find((c) => c.id === quickViewProduct.category)?.label} ·{' '}
-                    {quickViewProduct.edition}
-                  </p>
-                  <h3 className="mt-1.5 text-[24px] sm:text-[28px] font-medium leading-[1.15] tracking-[-0.025em]">
-                    {quickViewProduct.name}
-                  </h3>
-                  <p className="mt-2 inline-flex items-center px-3 py-1 rounded-lg bg-[#FFFE54] text-[18px] font-semibold tabular-nums">
-                    €{quickViewProduct.price}
-                  </p>
-                  <p className="mt-3 text-[14px] leading-[1.55] text-[#0A0A0A]/70">
-                    {quickViewProduct.description}
-                  </p>
+                <div className="md:col-span-6 p-6 sm:p-8 flex flex-col justify-between gap-6">
+                  <div>
+                    <p className="text-[12px] text-[#0A0A0A]/55">
+                      {shopCategories.find((c) => c.id === activeProduct.category)?.label} ·{' '}
+                      {activeProduct.edition}
+                    </p>
+                    <h3 className="mt-1.5 text-[24px] sm:text-[28px] font-medium leading-[1.15] tracking-[-0.025em]">
+                      {activeProduct.name}
+                    </h3>
+                    <p
+                      data-testid="quick-view-price"
+                      className="mt-2 inline-flex items-center px-3 py-1 rounded-lg bg-[#FFFE54] text-[18px] font-semibold tabular-nums"
+                    >
+                      €{activeQuickPrice}
+                    </p>
+                    <p className="mt-3 text-[14px] leading-[1.55] text-[#0A0A0A]/70">
+                      {activeProduct.description}
+                    </p>
 
-                  <ul className="mt-4 space-y-1.5 text-[13px] text-[#0A0A0A]/80">
-                    {quickViewProduct.specs.map((spec) => (
-                      <li key={spec} className="flex items-center gap-2">
-                        <Check className="w-3.5 h-3.5 text-[#01233E] shrink-0" />
-                        <span>{spec}</span>
-                      </li>
-                    ))}
-                  </ul>
+                    {visibleSpecs.length > 0 && (
+                      <ul
+                        data-testid="quick-view-specs"
+                        className="mt-4 space-y-1.5 text-[13px] text-[#0A0A0A]/80"
+                      >
+                        {visibleSpecs.map((spec, idx) => (
+                          <li key={`${spec}-${idx}`} className="flex items-center gap-2">
+                            <Check className="w-3.5 h-3.5 text-[#01233E] shrink-0" />
+                            <span>{spec}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
 
-                  {/* Option Selection */}
-                  <div className="mt-5">
-                    <span className="block text-[12px] font-medium text-[#0A0A0A]/65 mb-2">
-                      Select Option
-                    </span>
-                    <div className="flex flex-wrap gap-2">
-                      {quickViewProduct.variants.map((variant) => {
-                        const isActive = getActiveVariant(quickViewProduct) === variant;
-                        return (
-                          <button
-                            key={variant}
-                            type="button"
-                            onClick={() => handleSelectVariant(quickViewProduct.id, variant)}
-                            className={`px-3.5 py-1.5 rounded-xl text-[13px] font-medium transition-colors cursor-pointer ${
-                              isActive
-                                ? 'bg-[#01233E] text-white'
-                                : 'bg-[#F4F6F8] text-[#0A0A0A] hover:bg-black/10'
-                            }`}
-                          >
-                            {variant}
-                          </button>
-                        );
-                      })}
+                    {/* Option Selection */}
+                    <div className="mt-5">
+                      <span className="block text-[12px] font-medium text-[#0A0A0A]/65 mb-2">
+                        Select Option
+                      </span>
+                      <div className="flex flex-wrap gap-2">
+                        {activeProduct.variants.map((variant) => {
+                          const isActive = activeQuickVariant === variant;
+                          return (
+                            <button
+                              key={variant}
+                              type="button"
+                              onClick={() => handleSelectVariant(activeProduct.id, variant)}
+                              className={`px-3.5 py-1.5 rounded-xl text-[13px] font-medium transition-colors cursor-pointer ${
+                                isActive
+                                  ? 'bg-[#01233E] text-white'
+                                  : 'bg-[#F4F6F8] text-[#0A0A0A] hover:bg-black/10'
+                              }`}
+                            >
+                              {variant}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div className="flex items-center gap-3 pt-2">
-                  <div className="inline-flex items-center rounded-full border border-black/15 h-12 px-1">
+                  <div className="flex items-center gap-3 pt-2">
+                    <div className="inline-flex items-center rounded-full border border-black/15 h-12 px-1">
+                      <button
+                        type="button"
+                        aria-label="Decrease quantity"
+                        onClick={() => setQuickViewQuantity((q) => Math.max(1, q - 1))}
+                        className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-black/5 cursor-pointer"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="w-8 text-center text-[14px] font-medium tabular-nums">
+                        {quickViewQuantity}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Increase quantity"
+                        onClick={() => setQuickViewQuantity((q) => q + 1)}
+                        className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-black/5 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
                     <button
                       type="button"
-                      aria-label="Decrease quantity"
-                      onClick={() => setQuickViewQuantity((q) => Math.max(1, q - 1))}
-                      className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-black/5 cursor-pointer"
+                      data-testid="quick-view-add-to-bag"
+                      onClick={() => {
+                        handleQuickAdd(activeProduct, quickViewQuantity, activeQuickVariant);
+                        setQuickViewProduct(null);
+                        onOpenCart();
+                      }}
+                      className="flex-1 h-12 px-5 rounded-full bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A] text-[14px] font-medium transition-colors cursor-pointer tabular-nums"
                     >
-                      <Minus className="w-3.5 h-3.5" />
-                    </button>
-                    <span className="w-8 text-center text-[14px] font-medium tabular-nums">
-                      {quickViewQuantity}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label="Increase quantity"
-                      onClick={() => setQuickViewQuantity((q) => q + 1)}
-                      className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-black/5 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
+                      Add to Bag · €{activeQuickPrice * quickViewQuantity}
                     </button>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleQuickAdd(quickViewProduct, quickViewQuantity);
-                      setQuickViewProduct(null);
-                      onOpenCart();
-                    }}
-                    className="flex-1 h-12 px-5 rounded-full bg-[#FFFE54] hover:bg-[#FFFE54] text-[#0A0A0A] text-[14px] font-medium transition-colors cursor-pointer tabular-nums"
-                  >
-                    Add to Bag · €{quickViewProduct.price * quickViewQuantity}
-                  </button>
                 </div>
-              </div>
-            </motion.div>
-          </div>
-        )}
+              </motion.div>
+            </div>
+          );
+        })()}
       </AnimatePresence>
     </main>
   );

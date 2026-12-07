@@ -464,6 +464,69 @@ export function deleteProductFromContent(
   return products.filter((p) => p.id !== productId);
 }
 
+export function createCategoryId(
+  label: string,
+  existing: ShopCategoryMeta[]
+): string {
+  const baseSlug = label
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'category';
+  if (!existing.some((c) => c.id === baseSlug)) {
+    return baseSlug;
+  }
+  let suffix = 2;
+  while (existing.some((c) => c.id === `${baseSlug}-${suffix}`)) {
+    suffix += 1;
+  }
+  return `${baseSlug}-${suffix}`;
+}
+
+function renumberShopCategories(
+  categories: ShopCategoryMeta[]
+): ShopCategoryMeta[] {
+  return categories.map((cat, idx) => ({
+    ...cat,
+    number: String(idx + 1).padStart(2, '0'),
+  }));
+}
+
+export function upsertCategoryInContent(
+  categories: ShopCategoryMeta[],
+  nextCategory: ShopCategoryMeta
+): ShopCategoryMeta[] {
+  const existingIdx = categories.findIndex((c) => c.id === nextCategory.id);
+  const nextList =
+    existingIdx === -1
+      ? [...categories, nextCategory]
+      : categories.map((c, idx) => (idx === existingIdx ? nextCategory : c));
+  return renumberShopCategories(nextList);
+}
+
+export function deleteCategoryFromContent(
+  categories: ShopCategoryMeta[],
+  products: ShopProduct[],
+  categoryId: string
+): { categories: ShopCategoryMeta[]; products: ShopProduct[] } {
+  if (categories.length <= 1) {
+    return { categories, products };
+  }
+  const filtered = categories.filter((c) => c.id !== categoryId);
+  if (filtered.length === categories.length) {
+    return { categories, products };
+  }
+  const renumbered = renumberShopCategories(filtered);
+  const fallbackCategoryId = renumbered[0].id;
+  const updatedProducts = products.map((p) =>
+    p.category === categoryId ? { ...p, category: fallbackCategoryId } : p
+  );
+  return {
+    categories: renumbered,
+    products: updatedProducts,
+  };
+}
+
 export function upsertBrandInContent(
   brands: PartnerBrandItem[],
   nextBrand: PartnerBrandItem

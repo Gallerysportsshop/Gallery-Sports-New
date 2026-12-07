@@ -8,7 +8,7 @@ export const ORDER_STATUS_STEPS = [
 
 export type OrderStatus = (typeof ORDER_STATUS_STEPS)[number];
 
-export type CoreShopCategoryId = 'jersey' | 'accessories' | 'indoor' | 'outdoor';
+export type CoreShopCategoryId = string;
 
 export interface CoreOrderItem {
   key: string;

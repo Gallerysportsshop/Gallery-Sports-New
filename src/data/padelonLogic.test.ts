@@ -13,6 +13,7 @@ import {
   filterProducts,
   queryProducts,
   removeCartItem,
+  resolveProductPrice,
   updateCartQuantity,
   validateCheckoutForm,
 } from './shopData';
@@ -26,13 +27,16 @@ import {
 import {
   DEFAULT_SITE_CONTENT,
   buildAnnouncementRepeatItems,
+  createCategoryId,
   deleteBrandFromContent,
+  deleteCategoryFromContent,
   deleteProductFromContent,
   mergeSiteContent,
   recordLogoClick,
   resolveBrowserFaviconUrl,
   resolveBrowserTabTitle,
   upsertBrandInContent,
+  upsertCategoryInContent,
   upsertProductInContent,
 } from './cmsData';
 import {
@@ -978,4 +982,59 @@ test('real customer store enforces scrypt signup/login, duplicate checks, profil
   assert.equal(unconfigured.synced, false);
 });
 
+test('resolveProductPrice and addCartItem compute option-dependent pricing cleanly', () => {
+  const grip = SHOP_PRODUCTS.find((p) => p.id === 'padelon-carbon-grip-pack')!;
+  assert.equal(resolveProductPrice(grip, '3-Pack'), 18);
+  assert.equal(resolveProductPrice(grip, '6-Pack'), 32);
+  assert.equal(resolveProductPrice(grip, 'Unknown-Size'), 18);
+
+  let cart = addCartItem([], grip, '3-Pack', 1);
+  cart = addCartItem(cart, grip, '6-Pack', 1);
+  assert.equal(cart.length, 2);
+  assert.equal(cart[0].price, 18);
+  assert.equal(cart[1].price, 32);
+
+  const totals = calculateCartTotals(cart);
+  assert.equal(totals.subtotal, 50);
+  assert.equal(totals.itemCount, 2);
+});
+
+test('CMS category CRUD adds unique slugs, renumbers, reassigns orphaned products on delete, and protects last category', () => {
+  const initialCategories = DEFAULT_SITE_CONTENT.shopPage.categories;
+  const initialProducts = DEFAULT_SITE_CONTENT.shopPage.products;
+
+  const newId = createCategoryId('Padel Shoes', initialCategories);
+  assert.equal(newId, 'padel-shoes');
+  const dupId = createCategoryId('Jersey', initialCategories);
+  assert.equal(dupId, 'jersey-2');
+
+  const added = upsertCategoryInContent(initialCategories, {
+    id: newId,
+    number: '05',
+    label: 'Padel Shoes',
+    description: 'Grip-engineered court shoes.',
+  });
+  assert.equal(added.length, initialCategories.length + 1);
+  assert.equal(added[added.length - 1].number, '05');
+
+  const withMovedProduct = upsertProductInContent(initialProducts, {
+    ...initialProducts[0],
+    id: 'shoe-test-item',
+    category: newId,
+  });
+
+  const deleted = deleteCategoryFromContent(added, withMovedProduct, newId);
+  assert.equal(deleted.categories.length, initialCategories.length);
+  const reassignedProduct = deleted.products.find((p) => p.id === 'shoe-test-item');
+  assert.equal(reassignedProduct?.category, deleted.categories[0].id);
+
+  // Deleting down to a single category stops at 1
+  const singleCatOnly = [initialCategories[0]];
+  const blockedDelete = deleteCategoryFromContent(
+    singleCatOnly,
+    initialProducts,
+    initialCategories[0].id
+  );
+  assert.equal(blockedDelete.categories.length, 1);
+});
 

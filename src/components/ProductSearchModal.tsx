@@ -7,6 +7,7 @@ import {
   ShopProduct,
   calculateCartTotals,
   filterProducts,
+  resolveProductPrice,
 } from '../data/shopData';
 import type { CartItem } from '../data/shopData';
 
@@ -212,11 +213,13 @@ export function ProductSearchModal({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {results.map((product) => {
                     const activeVariant = getActiveVariant(product);
+                    const activePrice = resolveProductPrice(product, activeVariant);
                     const isAdded = justAddedId === product.id;
                     const categoryLabel =
                       categories.find((c) => c.id === product.category)?.label ??
                       product.category;
                     const imgBroken = brokenImages[product.id];
+                    const isContainFit = product.imageFit === 'contain';
 
                     return (
                       <article
@@ -240,14 +243,25 @@ export function ProductSearchModal({
                                   [product.id]: true,
                                 }))
                               }
-                              style={{
-                                objectPosition:
-                                  product.objectPosition ?? 'center center',
-                                transformOrigin:
-                                  product.objectPosition ?? 'center center',
-                                transform: product.imageTransform ?? 'none',
-                              }}
-                              className="w-full h-full object-cover"
+                              style={
+                                isContainFit
+                                  ? {
+                                      objectPosition: 'center center',
+                                      transform: 'none',
+                                    }
+                                  : {
+                                      objectPosition:
+                                        product.objectPosition ?? 'center center',
+                                      transformOrigin:
+                                        product.objectPosition ?? 'center center',
+                                      transform: product.imageTransform ?? 'none',
+                                    }
+                              }
+                              className={
+                                isContainFit
+                                  ? 'w-full h-full object-contain p-1.5'
+                                  : 'w-full h-full object-cover'
+                              }
                             />
                           )}
                         </div>
@@ -261,8 +275,11 @@ export function ProductSearchModal({
                               <h3 className="text-[15px] font-medium text-[#0A0A0A] leading-snug truncate">
                                 {product.name}
                               </h3>
-                              <span className="text-[15px] font-semibold text-[#0A0A0A] tabular-nums shrink-0">
-                                €{product.price}
+                              <span
+                                data-testid={`search-price-${product.id}`}
+                                className="text-[15px] font-semibold text-[#0A0A0A] tabular-nums shrink-0"
+                              >
+                                €{activePrice}
                               </span>
                             </div>
                           </div>

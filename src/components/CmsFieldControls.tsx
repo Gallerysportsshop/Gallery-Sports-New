@@ -184,6 +184,7 @@ interface CmsImageFieldProps {
   isLogo?: boolean;
   allowClear?: boolean;
   previewBg?: 'light' | 'dark' | 'yellow';
+  recommendedSize?: string;
 }
 
 export function CmsImageField({
@@ -194,6 +195,7 @@ export function CmsImageField({
   isLogo = false,
   allowClear = false,
   previewBg = 'light',
+  recommendedSize,
 }: CmsImageFieldProps) {
   const inputId = useId();
   const fileId = useId();
@@ -231,8 +233,18 @@ export function CmsImageField({
 
   return (
     <div className="rounded-xl border border-black/[0.08] bg-[#FAFAFB] p-3 space-y-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[12px] font-medium text-[#374151]">{label}</span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-baseline gap-1.5 min-w-0">
+          <span className="text-[12px] font-medium text-[#374151]">{label}</span>
+          {recommendedSize && (
+            <span
+              data-testid="image-recommended-size"
+              className="text-[11px] font-normal text-[#6B7280] tabular-nums"
+            >
+              ({recommendedSize})
+            </span>
+          )}
+        </div>
         <div className="flex items-center gap-2.5">
           {allowClear && value && (
             <button
