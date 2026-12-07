@@ -20,6 +20,7 @@ import { ShopPage } from './components/ShopPage';
 import { TestimonialsSection } from './components/TestimonialsSection';
 import { WhyUsSection } from './components/WhyUsSection';
 import { CmsProvider, useCms } from './context/CmsContext';
+import { resolveBrowserFaviconUrl, resolveBrowserTabTitle } from './data/cmsData';
 import {
   CustomerOrderRecord,
   CustomerProfile,
@@ -111,6 +112,34 @@ function AppShell() {
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
+
+  useEffect(() => {
+    const resolvedTitle = resolveBrowserTabTitle(content.global);
+    const resolvedFavicon = resolveBrowserFaviconUrl(content.global);
+    document.title = resolvedTitle;
+
+    const ogTitle = document.querySelector<HTMLMetaElement>('meta[property="og:title"]');
+    if (ogTitle) {
+      ogTitle.content = resolvedTitle;
+    }
+
+    const ensureIconLink = (id: string, rel: string) => {
+      let link = document.getElementById(id) as HTMLLinkElement | null;
+      if (!link) {
+        link = document.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
+      }
+      if (!link) {
+        link = document.createElement('link');
+        link.id = id;
+        link.rel = rel;
+        document.head.appendChild(link);
+      }
+      link.href = resolvedFavicon;
+    };
+
+    ensureIconLink('site-favicon', 'icon');
+    ensureIconLink('site-apple-touch-icon', 'apple-touch-icon');
+  }, [content.global.siteTitle, content.global.brandName, content.global.faviconUrl]);
 
   const navigate = (nextRoute: AppRoute, hash?: string, plan?: string) => {
     setSelectedPlan(plan);

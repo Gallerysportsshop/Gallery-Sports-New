@@ -109,6 +109,8 @@ export interface SocialLinkItem {
 
 export interface GlobalBrandContent {
   brandName: string;
+  siteTitle?: string;
+  faviconUrl?: string;
   brandLogoUrl: string;
   footerLogoUrl: string;
   showBrandTextWithLogo: boolean;
@@ -239,6 +241,22 @@ export function recordLogoClick(
   return { timestamps: next, triggered: false };
 }
 
+export function resolveBrowserTabTitle(
+  global: Pick<GlobalBrandContent, 'siteTitle' | 'brandName'>
+): string {
+  const custom = global.siteTitle?.trim();
+  if (custom) return custom;
+  const brand = global.brandName?.trim() || 'Gallery Sports';
+  return `${brand}® — Sports Club & Pro Shop`;
+}
+
+export function resolveBrowserFaviconUrl(
+  global: Pick<GlobalBrandContent, 'faviconUrl'>
+): string {
+  const custom = global.faviconUrl?.trim();
+  return custom || '/favicon.ico';
+}
+
 function normalizeAnnouncementTexts(
   rawTexts: unknown,
   rawSingleText: unknown
@@ -276,6 +294,15 @@ export function mergeSiteContent(raw: unknown): SiteContent {
     global: {
       ...DEFAULT_SITE_CONTENT.global,
       ...(input.global ?? {}),
+      siteTitle:
+        typeof input.global?.siteTitle === 'string'
+          ? input.global.siteTitle
+          : DEFAULT_SITE_CONTENT.global.siteTitle ??
+            'Gallery Sports® — Sports Club & Pro Shop',
+      faviconUrl:
+        typeof input.global?.faviconUrl === 'string'
+          ? input.global.faviconUrl
+          : DEFAULT_SITE_CONTENT.global.faviconUrl ?? '',
       footerLogoUrl:
         typeof input.global?.footerLogoUrl === 'string'
           ? input.global.footerLogoUrl

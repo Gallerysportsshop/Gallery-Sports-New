@@ -30,6 +30,8 @@ import {
   deleteProductFromContent,
   mergeSiteContent,
   recordLogoClick,
+  resolveBrowserFaviconUrl,
+  resolveBrowserTabTitle,
   upsertBrandInContent,
   upsertProductInContent,
 } from './cmsData';
@@ -767,6 +769,45 @@ test('top offer announcement marquee defaults, multi-text cycling, and independe
   assert.ok(generated.includes('Free grip on pro bags'));
   assert.ok(generated.includes('https://example.com/dark-footer-logo.png'));
   assert.ok(generated.includes('hello@gallerysports.club'));
+});
+
+test('browser tab title and favicon resolvers default to Gallery Sports and preserve CMS overrides', () => {
+  assert.equal(
+    DEFAULT_SITE_CONTENT.global.siteTitle,
+    'Gallery Sports® — Sports Club & Pro Shop'
+  );
+  assert.equal(DEFAULT_SITE_CONTENT.global.faviconUrl, '');
+  assert.equal(
+    resolveBrowserTabTitle(DEFAULT_SITE_CONTENT.global),
+    'Gallery Sports® — Sports Club & Pro Shop'
+  );
+  assert.equal(resolveBrowserFaviconUrl(DEFAULT_SITE_CONTENT.global), '/favicon.ico');
+
+  assert.equal(
+    resolveBrowserTabTitle({ siteTitle: '  ', brandName: 'Gallery Sports Pro' }),
+    'Gallery Sports Pro® — Sports Club & Pro Shop'
+  );
+  assert.equal(
+    resolveBrowserTabTitle({ siteTitle: 'Custom Store Tab', brandName: 'Gallery Sports' }),
+    'Custom Store Tab'
+  );
+  assert.equal(
+    resolveBrowserFaviconUrl({ faviconUrl: ' https://example.com/tab-icon.png ' }),
+    'https://example.com/tab-icon.png'
+  );
+
+  const merged = mergeSiteContent({
+    global: {
+      siteTitle: 'Gallery Sports — Official Shop',
+      faviconUrl: 'https://example.com/gs-favicon.png',
+    },
+  });
+  assert.equal(merged.global.siteTitle, 'Gallery Sports — Official Shop');
+  assert.equal(merged.global.faviconUrl, 'https://example.com/gs-favicon.png');
+
+  const generated = generateSiteDataFileContent(merged);
+  assert.ok(generated.includes('Gallery Sports — Official Shop'));
+  assert.ok(generated.includes('https://example.com/gs-favicon.png'));
 });
 
 import {

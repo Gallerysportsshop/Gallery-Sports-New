@@ -48,6 +48,8 @@ import {
   SiteContent,
   deleteBrandFromContent,
   deleteProductFromContent,
+  resolveBrowserFaviconUrl,
+  resolveBrowserTabTitle,
   upsertBrandInContent,
   upsertProductInContent,
 } from '../data/cmsData';
@@ -180,21 +182,25 @@ export function CmsPortal({
   const allCards = useMemo<CmsCardDescriptor[]>(() => {
     const cards: CmsCardDescriptor[] = [];
 
-    // Company Logo & Navbar
+    // Company Logo, Browser Tab Icon & Navbar
     cards.push({
       id: 'company-logo',
       group: 'Company Logo & Navigation',
-      title: 'Header Logo & Top Navbar',
-      subtitle: 'Navbar Logo Upload, Brand Name & Menu Links',
+      title: 'Header Logo, Tab Icon & Top Navbar',
+      subtitle: 'Navbar Logo, Browser Tab Icon/Title & Menu Links',
       thumbnail: content.global.brandLogoUrl,
       isLogoThumb: true,
       monogram: content.global.brandName.charAt(0).toUpperCase() || 'G',
-      metricLeft: '6 fields',
-      metricRight: content.global.brandLogoUrl ? 'Custom logo' : 'Wordmark',
+      metricLeft: '8 fields',
+      metricRight: content.global.faviconUrl
+        ? 'Custom tab icon'
+        : content.global.brandLogoUrl
+        ? 'Custom logo'
+        : 'Wordmark',
       progressPercent: 100,
       barColor: 'green',
       statusKind: 'done',
-      previewLine: `${content.global.brandName}® • Search · Portal · Cart`,
+      previewLine: `${resolveBrowserTabTitle(content.global)} • Search · Portal · Cart`,
       hasImage: true,
       pageScope: 'global',
     });
@@ -2130,7 +2136,7 @@ export function CmsPortal({
           />
           <div className="rounded-xl border border-black/[0.08] bg-[#FFFBEB] px-3.5 py-2.5 flex items-center justify-between gap-3">
             <span className="text-[12px] text-[#374151]">
-              Want a different logo on the yellow footer?
+              Want a different logo on the white footer?
             </span>
             <button
               type="button"
@@ -2139,6 +2145,52 @@ export function CmsPortal({
             >
               Edit Footer Logo
             </button>
+          </div>
+          <div className="space-y-3 pt-2 border-t border-black/[0.06]">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[12px] font-semibold text-[#111111]">
+                Browser Tab Icon &amp; Title
+              </p>
+              <div
+                data-testid="cms-browser-tab-preview"
+                className="inline-flex items-center gap-1.5 rounded-t-md border border-black/[0.1] bg-[#F3F4F6] px-2.5 py-1 max-w-[230px]"
+              >
+                <img
+                  src={resolveBrowserFaviconUrl(content.global)}
+                  alt="Browser tab icon preview"
+                  referrerPolicy="no-referrer"
+                  className="w-3.5 h-3.5 object-contain shrink-0 rounded-[2px]"
+                />
+                <span className="text-[11px] font-medium text-[#111111] truncate">
+                  {resolveBrowserTabTitle(content.global)}
+                </span>
+              </div>
+            </div>
+            <CmsImageField
+              label="Browser Tab Icon (Favicon)"
+              value={content.global.faviconUrl ?? ''}
+              defaultUrl=""
+              isLogo
+              allowClear
+              previewBg="light"
+              onChange={(url) =>
+                updateContent((p) => ({
+                  ...p,
+                  global: { ...p.global, faviconUrl: url },
+                }))
+              }
+            />
+            <CmsTextField
+              label="Browser Tab Title"
+              value={content.global.siteTitle ?? ''}
+              placeholder={`${content.global.brandName || 'Gallery Sports'}® — Sports Club & Pro Shop`}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  global: { ...p.global, siteTitle: val },
+                }))
+              }
+            />
           </div>
           <CmsToggleField
             label="Show Brand Name Text Beside Navbar Logo"

@@ -189,16 +189,15 @@ function ShopProductCard({
   onQuickAdd,
   onOpenQuickView,
 }: ShopProductCardProps) {
-  const cardRef = useRef<HTMLElement | null>(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
   const inView = useInView(cardRef, { once: true, amount: 0.06 });
   const isCardVisible = isTopPriorityRow || inView;
   const restingAngle = computeRestingTagAngle(cardIndex);
   const isSizeDock = product.variants.every((v) => v.length <= 3);
 
   return (
-    <motion.article
+    <motion.div
       ref={cardRef}
-      data-testid={`product-card-${product.id}`}
       initial={reducedMotion ? false : { opacity: 0, y: 28, scale: 0.965 }}
       animate={
         isCardVisible
@@ -216,131 +215,141 @@ function ShopProductCard({
               ease: [0.16, 1, 0.3, 1],
             }
       }
-      onMouseEnter={() => onHoverChange(true)}
-      onMouseLeave={() => onHoverChange(false)}
-      className="group relative pt-3 flex flex-col"
     >
-      {/* Hanging Electric Lime Price Tag Protruding Above Card Edge */}
-      <HangingPriceTag
-        productId={product.id}
-        price={product.price}
-        cardIndex={cardIndex}
-        restingAngle={restingAngle}
-        isHovered={isHovered}
-        isCardVisible={isCardVisible}
-        smoothVelocity={smoothVelocity}
-        reducedMotion={reducedMotion}
-      />
-
-      {/* Tall 4:5 Portrait Product Container */}
-      <div
-        onClick={onOpenQuickView}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            onOpenQuickView();
-          }
-        }}
-        aria-label={`View details for ${product.name}`}
-        className="relative w-full aspect-[4/5] rounded-2xl overflow-hidden bg-[#ECEAE2] shadow-[0_3px_18px_rgba(0,0,0,0.04)] group-hover:-translate-y-0.5 group-hover:shadow-[0_16px_36px_rgba(0,0,0,0.12)] transition-all duration-400 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#01233E]"
+      <motion.article
+        data-testid={`product-card-${product.id}`}
+        whileHover={reducedMotion ? undefined : { scale: 1.022, y: -5 }}
+        transition={
+          reducedMotion
+            ? { duration: 0 }
+            : { duration: 0.32, ease: [0.16, 1, 0.3, 1] }
+        }
+        onMouseEnter={() => onHoverChange(true)}
+        onMouseLeave={() => onHoverChange(false)}
+        className="group relative pt-3 flex flex-col will-change-transform"
       >
-        {/* Product Image with Smooth Zoom */}
-        <div className="w-full h-full transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.07]">
-          <img
-            src={product.image}
-            alt={product.name}
-            referrerPolicy="no-referrer"
-            style={{
-              objectPosition: product.objectPosition ?? 'center center',
-              transformOrigin: product.objectPosition ?? 'center center',
-              transform: product.imageTransform ?? 'none',
-            }}
-            className="w-full h-full object-cover"
-          />
-        </div>
-
-        {/* Electric Lime Hover Aura Overlay */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-400"
-          style={{
-            background:
-              'radial-gradient(circle at 50% 42%, rgba(255, 254, 84, 0.34) 0%, rgba(255, 254, 84, 0.08) 52%, transparent 76%)',
-          }}
+        {/* Hanging Electric Lime Price Tag Protruding Above Card Edge */}
+        <HangingPriceTag
+          productId={product.id}
+          price={product.price}
+          cardIndex={cardIndex}
+          restingAngle={restingAngle}
+          isHovered={isHovered}
+          isCardVisible={isCardVisible}
+          smoothVelocity={smoothVelocity}
+          reducedMotion={reducedMotion}
         />
 
-        {/* Bottom Dark Translucent Floating Variant & Quick-Add Dock */}
+        {/* Tall 4:5 Portrait Product Container */}
         <div
-          onClick={(e) => e.stopPropagation()}
-          className="absolute bottom-3 left-3 right-3 z-20 rounded-xl bg-[#161614]/94 md:group-hover:backdrop-blur-md text-white px-2.5 py-2 border border-white/10 shadow-xl flex items-center justify-between gap-2 opacity-100 translate-y-0 md:opacity-0 md:translate-y-2.5 md:group-hover:opacity-100 md:group-hover:translate-y-0 md:focus-within:opacity-100 md:focus-within:translate-y-0 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
+          onClick={onOpenQuickView}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onOpenQuickView();
+            }
+          }}
+          aria-label={`View details for ${product.name}`}
+          className="relative w-full aspect-[4/5] rounded-2xl overflow-hidden bg-[#ECEAE2] shadow-[0_4px_18px_rgba(0,0,0,0.05)] group-hover:shadow-[0_20px_42px_-10px_rgba(1,24,44,0.16),0_8px_18px_-4px_rgba(0,0,0,0.08)] transition-shadow duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#01233E]"
         >
-          <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto no-scrollbar">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-white/55 px-1 shrink-0">
-              {isSizeDock ? 'SIZE' : 'OPT'}
-            </span>
-            {product.variants.map((variant) => {
-              const isActive = activeVariant === variant;
-              return (
-                <button
-                  key={variant}
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSelectVariant(variant);
-                  }}
-                  className={`px-2 py-1 rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    isActive
-                      ? 'border-[#FFFE54] bg-[#FFFE54]/18 text-[#FFFE54]'
-                      : 'border-white/18 text-white/80 hover:border-white/50 hover:text-white'
-                  }`}
-                >
-                  {variant}
-                </button>
-              );
-            })}
+          {/* Product Image with Smooth Zoom */}
+          <div className="w-full h-full transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.06]">
+            <img
+              src={product.image}
+              alt={product.name}
+              referrerPolicy="no-referrer"
+              style={{
+                objectPosition: product.objectPosition ?? 'center center',
+                transformOrigin: product.objectPosition ?? 'center center',
+                transform: product.imageTransform ?? 'none',
+              }}
+              className="w-full h-full object-cover"
+            />
           </div>
 
+          {/* Electric Lime Hover Aura Overlay */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-400"
+            style={{
+              background:
+                'radial-gradient(circle at 50% 42%, rgba(255, 254, 84, 0.34) 0%, rgba(255, 254, 84, 0.08) 52%, transparent 76%)',
+            }}
+          />
+
+          {/* Bottom Dark Translucent Floating Variant & Quick-Add Dock */}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="absolute bottom-3 left-3 right-3 z-20 rounded-xl bg-[#161614]/94 md:group-hover:backdrop-blur-md text-white px-2.5 py-2 border border-white/10 shadow-xl flex items-center justify-between gap-2 opacity-100 translate-y-0 md:opacity-0 md:translate-y-2.5 md:group-hover:opacity-100 md:group-hover:translate-y-0 md:focus-within:opacity-100 md:focus-within:translate-y-0 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
+          >
+            <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto no-scrollbar">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-white/55 px-1 shrink-0">
+                {isSizeDock ? 'SIZE' : 'OPT'}
+              </span>
+              {product.variants.map((variant) => {
+                const isActive = activeVariant === variant;
+                return (
+                  <button
+                    key={variant}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectVariant(variant);
+                    }}
+                    className={`px-2 py-1 rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      isActive
+                        ? 'border-[#FFFE54] bg-[#FFFE54]/18 text-[#FFFE54]'
+                        : 'border-white/18 text-white/80 hover:border-white/50 hover:text-white'
+                    }`}
+                  >
+                    {variant}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              data-testid={`quick-add-${product.id}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onQuickAdd(activeVariant);
+              }}
+              className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1 ${
+                isJustAdded
+                  ? 'bg-white text-[#0A0A0A]'
+                  : 'bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A]'
+              }`}
+            >
+              {isJustAdded ? (
+                <>
+                  <Check className="w-3 h-3" />
+                  <span>Added</span>
+                </>
+              ) : (
+                <span>+ Add</span>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Minimal Editorial Card Footer Below Photo */}
+        <div className="mt-3.5">
           <button
             type="button"
-            data-testid={`quick-add-${product.id}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onQuickAdd(activeVariant);
-            }}
-            className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1 ${
-              isJustAdded
-                ? 'bg-white text-[#0A0A0A]'
-                : 'bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A]'
-            }`}
+            onClick={onOpenQuickView}
+            className="text-left text-[17px] sm:text-[18px] font-medium leading-[1.25] tracking-[-0.02em] text-[#0A0A0A] group-hover:text-[#01233E] transition-colors cursor-pointer"
           >
-            {isJustAdded ? (
-              <>
-                <Check className="w-3 h-3" />
-                <span>Added</span>
-              </>
-            ) : (
-              <span>+ Add</span>
-            )}
+            {product.name}
           </button>
+          <p className="mt-0.5 text-[13px] text-[#0A0A0A]/55">
+            {categoryLabel} · {product.edition}
+          </p>
         </div>
-      </div>
-
-      {/* Minimal Editorial Card Footer Below Photo */}
-      <div className="mt-3.5">
-        <button
-          type="button"
-          onClick={onOpenQuickView}
-          className="text-left text-[17px] sm:text-[18px] font-medium leading-[1.25] tracking-[-0.02em] text-[#0A0A0A] group-hover:text-[#01233E] transition-colors cursor-pointer"
-        >
-          {product.name}
-        </button>
-        <p className="mt-0.5 text-[13px] text-[#0A0A0A]/55">
-          {categoryLabel} · {product.edition}
-        </p>
-      </div>
-    </motion.article>
+      </motion.article>
+    </motion.div>
   );
 }
 
