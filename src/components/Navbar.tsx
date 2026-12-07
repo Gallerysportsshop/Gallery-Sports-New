@@ -222,9 +222,9 @@ export function Navbar({
       >
         <nav
           aria-label="Primary Navigation"
-          className={`pointer-events-auto w-full max-w-[1140px] h-[58px] rounded-[90px] px-4 pl-7 flex items-center justify-between gap-8 transition-colors duration-300 ${
+          className={`pointer-events-auto w-full max-w-[1140px] h-[58px] rounded-[90px] px-4 pl-7 flex items-center justify-between gap-8 transition-colors duration-100 ${
             isLightSubpage
-              ? 'bg-[#01182c]/88 backdrop-blur-xl border border-white/15 text-white shadow-[0_8px_28px_rgba(1,23,41,0.16)]'
+              ? 'bg-[#01182c]/92 backdrop-blur-xl border border-white/15 text-white shadow-[0_8px_28px_rgba(1,23,41,0.16)]'
               : 'bg-white/14 backdrop-blur-xl border border-white/25 text-white shadow-[0_8px_32px_rgba(1,23,41,0.18)]'
           }`}
         >

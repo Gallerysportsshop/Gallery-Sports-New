@@ -1,4 +1,4 @@
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Globe, Mail } from 'lucide-react';
 import { useCms } from '../context/CmsContext';
 
 type FooterRoute = 'home' | 'about' | 'shop' | 'contact' | 'cms';
@@ -8,12 +8,81 @@ interface BottomCtaAndFooterProps {
   showCtaBanner?: boolean;
 }
 
+function renderSocialIcon(idOrLabel: string) {
+  const key = idOrLabel.trim().toLowerCase();
+  if (key.includes('insta')) {
+    return (
+      <svg viewBox="0 0 24 24" className="w-[20px] h-[20px]" aria-hidden="true">
+        <defs>
+          <radialGradient id="gs-footer-ig-grad" cx="30%" cy="107%" r="150%">
+            <stop offset="0%" stopColor="#FDF497" />
+            <stop offset="5%" stopColor="#FDF497" />
+            <stop offset="45%" stopColor="#FD5949" />
+            <stop offset="60%" stopColor="#D6249F" />
+            <stop offset="90%" stopColor="#285AEB" />
+          </radialGradient>
+        </defs>
+        <rect x="2" y="2" width="20" height="20" rx="5.5" fill="url(#gs-footer-ig-grad)" />
+        <rect
+          x="6.2"
+          y="6.2"
+          width="11.6"
+          height="11.6"
+          rx="3.4"
+          fill="none"
+          stroke="#FFFFFF"
+          strokeWidth="1.7"
+        />
+        <circle cx="12" cy="12" r="2.75" fill="none" stroke="#FFFFFF" strokeWidth="1.7" />
+        <circle cx="15.7" cy="8.3" r="0.95" fill="#FFFFFF" />
+      </svg>
+    );
+  }
+  if (key.includes('twitter') || key === 'x') {
+    return (
+      <svg viewBox="0 0 24 24" className="w-[20px] h-[20px]" aria-hidden="true">
+        <path
+          fill="#1DA1F2"
+          d="M22.46 5.92c-.77.34-1.6.57-2.46.68a4.3 4.3 0 0 0 1.88-2.37 8.59 8.59 0 0 1-2.72 1.04 4.28 4.28 0 0 0-7.3 3.9 12.15 12.15 0 0 1-8.82-4.47 4.28 4.28 0 0 0 1.32 5.71 4.24 4.24 0 0 1-1.94-.54v.05a4.28 4.28 0 0 0 3.43 4.2 4.3 4.3 0 0 1-1.93.07 4.29 4.29 0 0 0 4 2.97A8.59 8.59 0 0 1 2 18.58a12.11 12.11 0 0 0 6.56 1.92c7.88 0 12.19-6.53 12.19-12.19 0-.19 0-.37-.01-.56.84-.6 1.56-1.36 2.14-2.23l-.42.4z"
+        />
+      </svg>
+    );
+  }
+  if (key.includes('facebook') || key === 'fb') {
+    return (
+      <svg viewBox="0 0 24 24" className="w-[20px] h-[20px]" aria-hidden="true">
+        <circle cx="12" cy="12" r="10" fill="#1877F2" />
+        <path
+          fill="#FFFFFF"
+          d="M15.4 12.8l.45-2.9h-2.78V8.02c0-.79.39-1.56 1.63-1.56h1.26V4s-1.15-.2-2.24-.2c-2.29 0-3.78 1.39-3.78 3.9v2.2H7.4v2.9h2.54v7.02a10.1 10.1 0 0 0 3.13 0V12.8h2.33z"
+        />
+      </svg>
+    );
+  }
+  if (key.includes('linkedin')) {
+    return (
+      <svg viewBox="0 0 24 24" className="w-[20px] h-[20px]" aria-hidden="true">
+        <rect x="2" y="2" width="20" height="20" rx="4.5" fill="#0A66C2" />
+        <path
+          fill="#FFFFFF"
+          d="M7.75 9.65h2.2v7.1h-2.2v-7.1zm1.1-3.52a1.28 1.28 0 1 1 0 2.56 1.28 1.28 0 0 1 0-2.56zm3.3 3.52h2.1v.97h.03c.29-.55 1.01-1.14 2.08-1.14 2.23 0 2.64 1.47 2.64 3.38v3.89h-2.2v-3.45c0-.82-.02-1.88-1.15-1.88-1.15 0-1.33.9-1.33 1.82v3.51h-2.17v-7.1z"
+        />
+      </svg>
+    );
+  }
+  return <Globe className="w-[18px] h-[18px] text-[#01233E]" strokeWidth={2} aria-hidden="true" />;
+}
+
 export function BottomCtaAndFooter({
   onNavigate,
   showCtaBanner = true,
 }: BottomCtaAndFooterProps) {
   const { content } = useCms();
   const { global } = content;
+
+  const footerEmail = global.footerEmail?.trim() || 'gallerysportsshop@gmail.com';
+  const hasDedicatedFooterLogo = Boolean(global.footerLogoUrl && global.footerLogoUrl.trim());
+  const hasHeaderLogo = Boolean(global.brandLogoUrl && global.brandLogoUrl.trim());
 
   const footerNav = [
     { label: global.navHomeLabel, hash: '#top' },
@@ -104,93 +173,124 @@ export function BottomCtaAndFooter({
         </section>
       )}
 
-      {/* Seamless Brand Yellow Footer */}
-      <footer className="w-full overflow-hidden bg-gradient-to-b from-[#FFFF75] via-[#FFFE54] to-[#F7F547] text-[#0A0A0A]">
-        <div className="max-w-[1140px] mx-auto px-6 md:px-10 xl:px-0 pt-14 md:pt-16 pb-12">
-          {/* Footer Logo Row */}
-          <div className="flex items-center justify-start min-w-0">
-            {(global.footerLogoUrl || global.brandLogoUrl) ? (
-              <img
-                src={global.footerLogoUrl || global.brandLogoUrl}
-                alt={global.brandName}
-                data-testid="footer-logo-image"
-                referrerPolicy="no-referrer"
-                className="h-[56px] sm:h-[82px] md:h-[104px] lg:h-[120px] w-auto max-w-[240px] sm:max-w-[320px] object-contain shrink-0"
-              />
-            ) : (
-              <svg
-                aria-hidden="true"
-                data-testid="footer-logo-emblem"
-                viewBox="0 0 125 173"
-                className="w-[56px] sm:w-[82px] md:w-[104px] lg:w-[120px] h-auto shrink-0"
-                fill="none"
+      {/* Minimal White Architectural Footer */}
+      <footer
+        data-testid="site-footer"
+        className="w-full overflow-hidden bg-white text-[#0A0A0A] border-t border-black/[0.08]"
+      >
+        <div className="max-w-[1140px] mx-auto px-6 md:px-10 xl:px-0 pt-14 md:pt-16 pb-12 md:pb-14">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-10 md:gap-8 items-start">
+            {/* Left Column: Compact Logo Mark + Description + Email */}
+            <div className="md:col-span-5 flex flex-col items-start">
+              <a
+                href="#top"
+                aria-label={`${global.brandName} home`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  onNavigate('home');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="inline-flex items-center select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A] rounded-xl"
               >
-                <path
-                  d="M4 12 C4 5.5 9.2 0 15.8 0 H62 C98.5 0 124 23.5 124 58 C124 92.5 98.5 116 62 116 H38 V157 C38 164 32.5 170 25.5 170 H10 C6.7 170 4 167.3 4 164 V12 Z"
-                  fill="#0A0A0A"
-                />
-                <path
-                  d="M7 166 C18 118 36 86 58 66"
-                  stroke="#FFFE54"
-                  strokeWidth="12"
-                  strokeLinecap="round"
-                />
-                <path
-                  d="M62 34 L67.8 48.2 L83 49.4 L71.4 59.3 L75 74 L62 66 L49 74 L52.6 59.3 L41 49.4 L56.2 48.2 Z"
-                  fill="#FFFE54"
-                />
-              </svg>
-            )}
-          </div>
+                {hasDedicatedFooterLogo ? (
+                  <img
+                    src={global.footerLogoUrl}
+                    alt={global.brandName}
+                    data-testid="footer-logo-image"
+                    referrerPolicy="no-referrer"
+                    className="h-10 sm:h-11 w-auto max-w-[200px] object-contain shrink-0"
+                  />
+                ) : hasHeaderLogo ? (
+                  <img
+                    src={global.brandLogoUrl}
+                    alt={global.brandName}
+                    data-testid="footer-logo-image"
+                    referrerPolicy="no-referrer"
+                    className="h-10 sm:h-11 w-auto max-w-[180px] object-contain shrink-0 drop-shadow-[0_1px_1.5px_rgba(1,24,44,0.45)]"
+                  />
+                ) : (
+                  <span
+                    data-testid="footer-logo-emblem"
+                    className="text-[20px] font-bold tracking-[-0.03em] text-[#0A0A0A]"
+                  >
+                    {global.brandName}
+                  </span>
+                )}
+              </a>
 
-          {/* Lower Centered 3-Column Links Grid */}
-          <div className="mt-12 md:mt-14 grid grid-cols-1 md:grid-cols-12 gap-10 items-start">
-            <p className="md:col-span-7 max-w-[300px] text-[15px] leading-[1.45] text-[#0A0A0A]/85">
-              {global.footerDescription}
-            </p>
+              <p className="mt-5 max-w-[330px] text-[14.5px] leading-[1.6] text-[#0A0A0A]/60">
+                {global.footerDescription}
+              </p>
 
-            <div className="md:col-span-2 flex flex-col items-start gap-2.5">
-              {footerNav.map((item, idx) => (
-                <a
-                  key={`${idx}-${item.label}`}
-                  href={'route' in item ? `/${item.route}` : item.hash}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    if ('route' in item && item.route) {
-                      onNavigate(item.route);
-                    } else if (item.hash === '#top') {
-                      onNavigate('home');
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    } else {
-                      onNavigate('home', item.hash);
-                    }
-                  }}
-                  className="nav-link-line text-[15px] font-normal text-[#0A0A0A] py-0.5"
-                >
-                  {item.label}
-                </a>
-              ))}
+              <a
+                href={`mailto:${footerEmail}`}
+                data-testid="footer-email-link"
+                className="mt-6 inline-flex items-center gap-2.5 text-[14px] font-medium text-[#0A0A0A]/60 hover:text-[#0A0A0A] transition-colors"
+              >
+                <Mail className="w-4 h-4 shrink-0" strokeWidth={1.85} aria-hidden="true" />
+                <span>{footerEmail}</span>
+              </a>
             </div>
 
-            <div className="md:col-span-3 flex flex-col items-start gap-2.5">
-              {global.socialLinks.map((social) => (
-                <a
-                  key={social.id}
-                  href={social.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="nav-link-line text-[22px] sm:text-[24px] font-normal leading-[1.3] tracking-[-0.02em] text-[#0A0A0A] py-0.5"
-                >
-                  {social.label}
-                </a>
-              ))}
+            {/* Middle Column: Tracked Navigation List */}
+            <div className="md:col-span-3 md:col-start-7 flex flex-col items-start">
+              <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-[#0A0A0A]/45 mb-4">
+                Navigation
+              </p>
+              <nav aria-label="Footer navigation" className="flex flex-col items-start gap-2.5">
+                {footerNav.map((item, idx) => (
+                  <a
+                    key={`${idx}-${item.label}`}
+                    href={'route' in item ? `/${item.route}` : item.hash}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      if ('route' in item && item.route) {
+                        onNavigate(item.route);
+                      } else if (item.hash === '#top') {
+                        onNavigate('home');
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      } else {
+                        onNavigate('home', item.hash);
+                      }
+                    }}
+                    className="nav-link-line text-[14.5px] font-normal text-[#0A0A0A]/85 hover:text-[#0A0A0A] py-0.5 transition-colors"
+                  >
+                    {item.label}
+                  </a>
+                ))}
+              </nav>
+            </div>
+
+            {/* Right Column: Tracked Connect Social Icon Buttons */}
+            <div className="md:col-span-3 md:col-start-10 flex flex-col items-start">
+              <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-[#0A0A0A]/45 mb-4">
+                Connect
+              </p>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {global.socialLinks.map((social) => (
+                  <a
+                    key={social.id}
+                    href={social.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={social.label}
+                    title={social.label}
+                    className="w-10 h-10 rounded-lg border border-black/[0.08] bg-[#F7F7F5] hover:bg-white hover:border-black/20 hover:shadow-xs transition-all flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A]"
+                  >
+                    {renderSocialIcon(social.id || social.label)}
+                  </a>
+                ))}
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Unified Bottom Copyright Row inside Footer Surface */}
-        <div className="w-full border-t border-[#0A0A0A]/12 bg-black/[0.03] text-[#0A0A0A]/75 py-4 px-6 text-center text-[12px]">
-          {global.copyrightText}
+        {/* Clean Minimal Bottom Copyright Bar on White */}
+        <div className="border-t border-black/[0.07]">
+          <div className="max-w-[1140px] mx-auto px-6 md:px-10 xl:px-0 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-[12px] text-[#0A0A0A]/50">
+            <span>{global.copyrightText}</span>
+            <span>{global.brandName}®</span>
+          </div>
         </div>
       </footer>
     </>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import { AboutImpactSection } from './components/AboutImpactSection';
 import { AboutPage } from './components/AboutPage';
 import { BottomCtaAndFooter } from './components/BottomCtaAndFooter';
@@ -51,6 +52,7 @@ function resolveRouteFromPath(pathname: string): AppRoute {
 
 function AppShell() {
   const { content } = useCms();
+  const prefersReducedMotion = Boolean(useReducedMotion());
   const [route, setRoute] = useState<AppRoute>(() =>
     resolveRouteFromPath(window.location.pathname)
   );
@@ -326,7 +328,11 @@ function AppShell() {
   }
 
   return (
-    <div className="min-h-screen overflow-x-clip bg-white text-[#0A0A0A]">
+    <div
+      className={`min-h-screen overflow-x-clip text-[#0A0A0A] ${
+        route === 'shop' ? 'bg-[#F5F4F0]' : 'bg-white'
+      }`}
+    >
       <Navbar
         currentRoute={route}
         cartCount={cartCount}
@@ -337,60 +343,71 @@ function AppShell() {
         onOpenCart={() => setCartOpen(true)}
       />
 
-      {route === 'contact' ? (
-        <>
-          <ContactPage
-            selectedPlan={selectedPlan}
-            onBackHome={() => navigate('home')}
-          />
-          <BottomCtaAndFooter
-            showCtaBanner={false}
-            onNavigate={(r, h) => navigate(r, h)}
-          />
-        </>
-      ) : route === 'about' ? (
-        <>
-          <AboutPage
-            onBookTour={() => navigate('contact')}
-            onExploreShop={() => navigate('shop')}
-          />
-          <BottomCtaAndFooter
-            showCtaBanner={true}
-            onNavigate={(r, h) => navigate(r, h)}
-          />
-        </>
-      ) : route === 'shop' ? (
-        <>
-          <ShopPage
-            cartCount={cartCount}
-            onAddToCart={handleAddToCart}
-            onOpenCart={() => setCartOpen(true)}
-          />
-          <BottomCtaAndFooter
-            showCtaBanner={false}
-            onNavigate={(r, h) => navigate(r, h)}
-          />
-        </>
-      ) : (
-        <main>
-          <HeroSection
-            onBookCourt={() => navigate('contact')}
-            onExploreClub={() => navigate('home', '#service')}
-          />
-          <BrandMarquee surface="white" />
-          <AboutImpactSection
-            onNavigateToCoaches={() => navigate('home', '#coaches')}
-            onNavigateToTestimonials={() => navigate('home', '#testimonials')}
-          />
-          <ServicesSection />
-          <HowToJoinSection />
-          <WhyUsSection />
-          <TestimonialsSection />
-          <CoachesSection />
-          <FaqSection />
-          <BottomCtaAndFooter onNavigate={(r, h) => navigate(r, h)} />
-        </main>
-      )}
+      <motion.div
+        key={route}
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={
+          prefersReducedMotion
+            ? { duration: 0 }
+            : { duration: 0.34, ease: [0.16, 1, 0.3, 1] }
+        }
+      >
+        {route === 'contact' ? (
+          <>
+            <ContactPage
+              selectedPlan={selectedPlan}
+              onBackHome={() => navigate('home')}
+            />
+            <BottomCtaAndFooter
+              showCtaBanner={false}
+              onNavigate={(r, h) => navigate(r, h)}
+            />
+          </>
+        ) : route === 'about' ? (
+          <>
+            <AboutPage
+              onBookTour={() => navigate('contact')}
+              onExploreShop={() => navigate('shop')}
+            />
+            <BottomCtaAndFooter
+              showCtaBanner={true}
+              onNavigate={(r, h) => navigate(r, h)}
+            />
+          </>
+        ) : route === 'shop' ? (
+          <>
+            <ShopPage
+              cartCount={cartCount}
+              onAddToCart={handleAddToCart}
+              onOpenCart={() => setCartOpen(true)}
+            />
+            <BottomCtaAndFooter
+              showCtaBanner={false}
+              onNavigate={(r, h) => navigate(r, h)}
+            />
+          </>
+        ) : (
+          <main>
+            <HeroSection
+              onBookCourt={() => navigate('contact')}
+              onExploreClub={() => navigate('home', '#service')}
+            />
+            <BrandMarquee surface="white" />
+            <AboutImpactSection
+              onNavigateToCoaches={() => navigate('home', '#coaches')}
+              onNavigateToTestimonials={() => navigate('home', '#testimonials')}
+            />
+            <ServicesSection />
+            <HowToJoinSection />
+            <WhyUsSection />
+            <TestimonialsSection />
+            <CoachesSection />
+            <FaqSection />
+            <BottomCtaAndFooter onNavigate={(r, h) => navigate(r, h)} />
+          </main>
+        )}
+      </motion.div>
 
       <ProductSearchModal
         isOpen={searchOpen}

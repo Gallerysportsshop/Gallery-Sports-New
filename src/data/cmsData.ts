@@ -130,6 +130,7 @@ export interface GlobalBrandContent {
   ctaCardCopy: string;
   ctaCardButtonLabel: string;
   footerDescription: string;
+  footerEmail?: string;
   copyrightText: string;
   socialLinks: SocialLinkItem[];
 }
@@ -279,6 +280,10 @@ export function mergeSiteContent(raw: unknown): SiteContent {
         typeof input.global?.footerLogoUrl === 'string'
           ? input.global.footerLogoUrl
           : DEFAULT_SITE_CONTENT.global.footerLogoUrl,
+      footerEmail:
+        typeof input.global?.footerEmail === 'string'
+          ? input.global.footerEmail
+          : DEFAULT_SITE_CONTENT.global.footerEmail ?? 'gallerysportsshop@gmail.com',
       showAnnouncementBar:
         typeof input.global?.showAnnouncementBar === 'boolean'
           ? input.global.showAnnouncementBar

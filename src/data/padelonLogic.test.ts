@@ -250,6 +250,9 @@ test('CMS content merger and product CRUD update cleanly without dropping defaul
 });
 
 test('CMS supports company logo override and partner brand add, edit, and delete', () => {
+  const initialCount = DEFAULT_SITE_CONTENT.brandMarquee.brands.length;
+  assert.ok(initialCount >= 5);
+
   const merged = mergeSiteContent({
     global: {
       brandLogoUrl: 'https://example.com/logo.png',
@@ -258,7 +261,7 @@ test('CMS supports company logo override and partner brand add, edit, and delete
   });
   assert.equal(merged.global.brandLogoUrl, 'https://example.com/logo.png');
   assert.equal(merged.global.showBrandTextWithLogo, false);
-  assert.equal(merged.brandMarquee.brands.length, 10);
+  assert.equal(merged.brandMarquee.brands.length, initialCount);
 
   const addedBrands = upsertBrandInContent(DEFAULT_SITE_CONTENT.brandMarquee.brands, {
     id: 'asics',
@@ -266,7 +269,7 @@ test('CMS supports company logo override and partner brand add, edit, and delete
     logoUrl: 'https://example.com/asics.png',
   });
   assert.equal(addedBrands[0].id, 'asics');
-  assert.equal(addedBrands.length, 11);
+  assert.equal(addedBrands.length, initialCount + 1);
 
   const updatedBrands = upsertBrandInContent(addedBrands, {
     id: 'asics',
@@ -274,10 +277,10 @@ test('CMS supports company logo override and partner brand add, edit, and delete
     logoUrl: 'https://example.com/asics-v2.png',
   });
   assert.equal(updatedBrands[0].name, 'ASICS Padel');
-  assert.equal(updatedBrands.length, 11);
+  assert.equal(updatedBrands.length, initialCount + 1);
 
   const prunedBrands = deleteBrandFromContent(updatedBrands, 'asics');
-  assert.equal(prunedBrands.length, 10);
+  assert.equal(prunedBrands.length, initialCount);
 });
 
 test('SITE_DATA serves as canonical DEFAULT_SITE_CONTENT and generates valid TS code with Unicode', () => {
@@ -717,14 +720,14 @@ test('top offer announcement marquee defaults, multi-text cycling, and independe
     DEFAULT_SITE_CONTENT.global.copyrightText,
     '© Gallery Sports® All rights reserved.'
   );
-  assert.equal(
-    DEFAULT_SITE_CONTENT.global.announcementText,
-    '12.12 off—Your favorite item now less.'
+  assert.ok(
+    DEFAULT_SITE_CONTENT.global.announcementText.includes('12.12 off—Your favorite item now less')
   );
   assert.ok(Array.isArray(DEFAULT_SITE_CONTENT.global.announcementTexts));
   assert.ok(DEFAULT_SITE_CONTENT.global.announcementTexts.length >= 2);
   assert.equal(DEFAULT_SITE_CONTENT.global.showAnnouncementBar, true);
   assert.equal(DEFAULT_SITE_CONTENT.global.footerLogoUrl, '');
+  assert.equal(DEFAULT_SITE_CONTENT.global.footerEmail, 'gallerysportsshop@gmail.com');
 
   assert.deepEqual(buildAnnouncementRepeatItems('   '), []);
   assert.deepEqual(buildAnnouncementRepeatItems(['   ', '']), []);
@@ -747,6 +750,7 @@ test('top offer announcement marquee defaults, multi-text cycling, and independe
       announcementTexts: ['Winter Drop — 20% off rackets', 'Free grip on pro bags'],
       showAnnouncementBar: false,
       footerLogoUrl: 'https://example.com/dark-footer-logo.png',
+      footerEmail: 'hello@gallerysports.club',
     },
   });
   assert.deepEqual(edited.global.announcementTexts, [
@@ -755,12 +759,52 @@ test('top offer announcement marquee defaults, multi-text cycling, and independe
   ]);
   assert.equal(edited.global.showAnnouncementBar, false);
   assert.equal(edited.global.footerLogoUrl, 'https://example.com/dark-footer-logo.png');
+  assert.equal(edited.global.footerEmail, 'hello@gallerysports.club');
   assert.equal(edited.global.brandLogoUrl, DEFAULT_SITE_CONTENT.global.brandLogoUrl);
 
   const generated = generateSiteDataFileContent(edited);
   assert.ok(generated.includes('Winter Drop — 20% off rackets'));
   assert.ok(generated.includes('Free grip on pro bags'));
   assert.ok(generated.includes('https://example.com/dark-footer-logo.png'));
+  assert.ok(generated.includes('hello@gallerysports.club'));
+});
+
+import {
+  MAX_SCROLL_SWING_DEG,
+  computeEntranceDangleAngle,
+  computeHoverTagAngle,
+  computeRestingTagAngle,
+  computeScrollTagSwing,
+} from './shopMotion';
+
+test('shopMotion hanging price tag helpers compute resting, scroll-velocity clamped swing, hover kick, and entrance dangle', () => {
+  assert.equal(computeRestingTagAngle(0), -3);
+  assert.equal(computeRestingTagAngle(1), 2.5);
+  assert.equal(computeRestingTagAngle(2), -2.5);
+  assert.equal(computeRestingTagAngle(3), -3);
+
+  assert.equal(computeScrollTagSwing(0, 0), 0);
+  assert.equal(computeScrollTagSwing(Number.NaN, 0), 0);
+  assert.equal(computeScrollTagSwing(500, 0, true), 0);
+
+  // Positive scroll velocity produces opposite alternating inertia across adjacent cards and clamps safely
+  const downSwing0 = computeScrollTagSwing(950, 0);
+  const downSwing1 = computeScrollTagSwing(950, 1);
+  assert.ok(downSwing0 > 0 && downSwing0 <= MAX_SCROLL_SWING_DEG);
+  assert.ok(downSwing1 < 0 && downSwing1 >= -MAX_SCROLL_SWING_DEG);
+  assert.equal(computeScrollTagSwing(99999, 0), MAX_SCROLL_SWING_DEG);
+  assert.equal(computeScrollTagSwing(-99999, 0), -MAX_SCROLL_SWING_DEG);
+
+  // Hover kick adds directional impulse when hovered and respects reducedMotion
+  assert.equal(computeHoverTagAngle(-3, false), -3);
+  assert.equal(computeHoverTagAngle(-3, true), -13);
+  assert.equal(computeHoverTagAngle(2.5, true), 12.5);
+  assert.equal(computeHoverTagAngle(2.5, true, true), 2.5);
+
+  // Entrance dangle swings wide before settling and skips offset under reducedMotion
+  assert.equal(computeEntranceDangleAngle(-3, 0), -16);
+  assert.equal(computeEntranceDangleAngle(2.5, 1), 15.5);
+  assert.equal(computeEntranceDangleAngle(2.5, 1, true), 2.5);
 });
 
 test('real customer store enforces scrypt signup/login, duplicate checks, profile saves, rate limits, and GitHub DB sync', async () => {

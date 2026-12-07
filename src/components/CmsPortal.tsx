@@ -203,19 +203,19 @@ export function CmsPortal({
     cards.push({
       id: 'footer-logo',
       group: 'Company Logo & Navigation',
-      title: 'Footer Logo (Yellow Footer)',
-      subtitle: 'Replace Yellow Footer Logo Independently',
+      title: 'Footer Logo (White Footer)',
+      subtitle: 'Replace Minimal White Footer Logo Independently',
       thumbnail: content.global.footerLogoUrl || content.global.brandLogoUrl,
       isLogoThumb: true,
       monogram: content.global.brandName.charAt(0).toUpperCase() || 'G',
-      metricLeft: 'Yellow Footer',
+      metricLeft: 'White Footer',
       metricRight: content.global.footerLogoUrl ? 'Custom footer' : 'Follows Header',
       progressPercent: 100,
       barColor: content.global.footerLogoUrl ? 'green' : 'amber',
       statusKind: 'done',
       previewLine: content.global.footerLogoUrl
-        ? 'Dedicated yellow-footer logo active'
-        : 'Using Header logo on Yellow Footer — click to replace independently',
+        ? 'Dedicated white-footer logo active'
+        : 'Using Header logo badge on White Footer — click to replace independently',
       hasImage: true,
       pageScope: 'global',
     });
@@ -2216,12 +2216,12 @@ export function CmsPortal({
       return (
         <div className="space-y-4">
           <CmsImageField
-            label="Yellow Footer Logo Image"
+            label="White Footer Logo Image"
             value={content.global.footerLogoUrl}
             defaultUrl=""
             isLogo
             allowClear
-            previewBg="yellow"
+            previewBg="light"
             onChange={(url) =>
               updateContent((p) => ({
                 ...p,
@@ -2230,8 +2230,8 @@ export function CmsPortal({
             }
           />
           <p className="text-[12px] text-[#6B7280] leading-[1.5]">
-            Upload a dark or contrast-friendly logo specifically for the yellow footer without
-            changing your Header Navbar logo. Leave empty to reuse the Header Navbar logo.
+            Upload a dark or contrast-friendly logo specifically for the minimal white footer without
+            changing your Header Navbar logo. Leave empty to reuse the Header Navbar logo badge.
           </p>
 
           <div className="grid grid-cols-2 gap-3">
@@ -2254,17 +2254,25 @@ export function CmsPortal({
               </div>
             </div>
 
-            <div className="rounded-xl border border-black/[0.08] bg-[#FFFE54] p-3.5 space-y-2">
-              <span className="block text-[10.5px] uppercase tracking-[0.06em] text-[#0A0A0A]/70 font-semibold">
-                Yellow Footer Preview
+            <div className="rounded-xl border border-black/[0.08] bg-white p-3.5 space-y-2">
+              <span className="block text-[10.5px] uppercase tracking-[0.06em] text-[#0A0A0A]/60 font-semibold">
+                White Footer Preview
               </span>
               <div className="h-10 flex items-center">
-                {effectiveFooterLogo ? (
+                {content.global.footerLogoUrl ? (
                   <img
-                    src={effectiveFooterLogo}
+                    src={content.global.footerLogoUrl}
                     alt="Footer logo preview"
                     className="h-9 w-auto max-w-[150px] object-contain"
                   />
+                ) : effectiveFooterLogo ? (
+                  <span className="inline-flex items-center justify-center h-9 px-2.5 rounded-lg bg-[#01182c]">
+                    <img
+                      src={effectiveFooterLogo}
+                      alt="Footer logo badge preview"
+                      className="h-6 w-auto max-w-[130px] object-contain"
+                    />
+                  </span>
                 ) : (
                   <span className="text-[16px] font-semibold text-[#0A0A0A]">
                     {content.global.brandName}®
@@ -2636,12 +2644,12 @@ export function CmsPortal({
           <div className="space-y-3 pt-2 border-t border-black/[0.06]">
             <p className="text-[12px] font-semibold text-[#111111]">Footer & Social Links</p>
             <CmsImageField
-              label="Footer Logo Image (Yellow Footer)"
+              label="Footer Logo Image (White Footer)"
               value={content.global.footerLogoUrl}
               defaultUrl=""
               isLogo
               allowClear
-              previewBg="yellow"
+              previewBg="light"
               onChange={(url) =>
                 updateContent((p) => ({
                   ...p,
@@ -2657,6 +2665,17 @@ export function CmsPortal({
                 updateContent((p) => ({
                   ...p,
                   global: { ...p.global, footerDescription: val },
+                }))
+              }
+            />
+            <CmsTextField
+              label="Footer Contact Email"
+              value={content.global.footerEmail ?? 'gallerysportsshop@gmail.com'}
+              placeholder="gallerysportsshop@gmail.com"
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  global: { ...p.global, footerEmail: val },
                 }))
               }
             />
@@ -3392,7 +3411,9 @@ export function CmsPortal({
                               referrerPolicy="no-referrer"
                               className={`w-11 h-11 rounded-full border border-black/[0.08] shrink-0 ${
                                 card.id === 'footer-logo'
-                                  ? 'bg-[#FFFE54]'
+                                  ? content.global.footerLogoUrl
+                                    ? 'bg-white'
+                                    : 'bg-[#01182c]'
                                   : card.id === 'company-logo'
                                   ? 'bg-[#01182c]'
                                   : 'bg-[#F4F6F8]'
@@ -3454,7 +3475,9 @@ export function CmsPortal({
                               referrerPolicy="no-referrer"
                               className={`w-9 h-9 rounded-full border border-black/[0.08] shrink-0 ${
                                 card.id === 'footer-logo'
-                                  ? 'bg-[#FFFE54]'
+                                  ? content.global.footerLogoUrl
+                                    ? 'bg-white'
+                                    : 'bg-[#01182c]'
                                   : card.id === 'company-logo'
                                   ? 'bg-[#01182c]'
                                   : 'bg-[#F4F6F8]'
@@ -3511,7 +3534,9 @@ export function CmsPortal({
                     referrerPolicy="no-referrer"
                     className={`w-9 h-9 rounded-full border border-black/10 shrink-0 ${
                       activeCardDescriptor.id === 'footer-logo'
-                        ? 'bg-[#FFFE54]'
+                        ? content.global.footerLogoUrl
+                          ? 'bg-white'
+                          : 'bg-[#01182c]'
                         : activeCardDescriptor.id === 'company-logo'
                         ? 'bg-[#01182c]'
                         : 'bg-[#F4F6F8]'
