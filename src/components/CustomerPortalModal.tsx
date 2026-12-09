@@ -331,62 +331,62 @@ export function CustomerPortalModal({
           />
 
           {!customer ? (
-            /* Split Yellow + Light Gray Popup matching store UI & fonts */
+            /* Split Yellow + Light Gray Popup matching design reference & Gallery Sports palette */
             <motion.div
               initial={{ opacity: 0, y: 12, scale: 0.985 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 10, scale: 0.985 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="relative z-10 w-full max-w-[880px] max-h-[90vh] overflow-y-auto rounded-[24px] shadow-[0_28px_72px_rgba(1,23,41,0.38)] grid grid-cols-1 md:grid-cols-2"
+              className="relative z-10 w-full max-w-[920px] max-h-[90vh] overflow-y-auto md:overflow-hidden rounded-[24px] shadow-[0_28px_72px_rgba(1,23,41,0.38)] grid grid-cols-1 md:grid-cols-2"
             >
               <button
                 type="button"
                 aria-label="Close customer portal"
                 onClick={onClose}
-                className="absolute top-3.5 right-3.5 md:top-4 md:right-4 z-20 w-9 h-9 rounded-full bg-black/10 hover:bg-black/18 text-[#0A0A0A] flex items-center justify-center transition-colors cursor-pointer"
+                className="absolute top-4 right-4 z-20 w-9 h-9 rounded-full bg-[#E0E1E4] hover:bg-[#D2D4D8] text-[#0A0A0A] flex items-center justify-center transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
 
-              {/* Left Side: Website Brand Yellow Panel */}
-              <div className="bg-gradient-to-br from-[#FFFF7A] via-[#FFFE54] to-[#E6DC18] text-[#0A0A0A] p-5 sm:p-8 md:p-10 flex flex-col justify-between gap-4 md:gap-7">
+              {/* Left Side: Brand Yellow Panel */}
+              <div className="bg-[radial-gradient(120%_110%_at_18%_12%,#FEFC64_0%,#F6F42E_52%,#E5D915_100%)] text-[#0A0A0A] p-6 sm:p-8 md:px-10 md:py-9 flex flex-col justify-between gap-6">
                 <div>
                   {/* Brand Mark Header */}
-                  <div className="flex items-center gap-3 pr-10 md:pr-0">
+                  <div className="flex items-center gap-3.5 pr-10 md:pr-0">
                     {global.brandLogoUrl ? (
-                      <span className="h-9 px-2.5 rounded-full bg-[#0A0A0A] inline-flex items-center justify-center shrink-0">
+                      <span className="h-9 min-w-[54px] px-3 rounded-full bg-[#070707] inline-flex items-center justify-center shrink-0">
                         <img
                           src={global.brandLogoUrl}
                           alt={global.brandName}
                           referrerPolicy="no-referrer"
-                          className="h-5 w-auto max-w-[86px] object-contain"
+                          className="h-5 w-auto max-w-[78px] object-contain"
                         />
                       </span>
                     ) : (
-                      <span className="w-9 h-9 rounded-full bg-[#0A0A0A] text-[#FFFE54] inline-flex items-center justify-center text-[13px] font-bold shrink-0">
+                      <span className="h-9 min-w-[54px] px-3 rounded-full bg-[#070707] text-[#FFFE54] inline-flex items-center justify-center text-[13px] font-bold shrink-0">
                         {global.brandName.trim().slice(0, 2).toUpperCase()}
                       </span>
                     )}
-                    <span className="font-display text-[17px] font-bold tracking-[-0.02em] text-[#0A0A0A] truncate">
+                    <span className="font-sans text-[17px] font-medium tracking-[-0.005em] text-[#0A0A0A] truncate">
                       {global.brandName}
                     </span>
                   </div>
 
                   {/* Kicker + Main Headline */}
-                  <p className="mt-4 md:mt-7 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#0A0A0A]/75">
+                  <p className="mt-6 md:mt-7 text-[11px] font-medium uppercase tracking-[0.14em] text-[#0A0A0A]/80">
                     Welcome to {global.brandName}
                   </p>
-                  <h2 className="mt-2 md:mt-3 font-display text-[24px] sm:text-[30px] md:text-[34px] font-bold leading-[1.08] tracking-[-0.03em] text-[#0A0A0A] text-balance">
+                  <h2 className="mt-2.5 font-sans text-[28px] sm:text-[31px] md:text-[34px] font-bold leading-[1.1] tracking-[-0.012em] text-[#0A0A0A] max-w-[335px]">
                     Your account for gear, orders, and fast checkout.
                   </h2>
-                  <p className="mt-2.5 md:mt-3.5 text-[13.5px] md:text-[14px] leading-[1.5] text-[#0A0A0A]/80 max-w-[340px]">
+                  <p className="mt-3 md:mt-3.5 text-[14px] leading-[1.52] text-[#0A0A0A]/80 max-w-[360px]">
                     Sign in or create your customer account to track deliveries and save shipping details for faster checkout.
                   </p>
 
                   <div className="hidden sm:block">
-                    <hr className="my-6 border-black/15" />
+                    <hr className="my-5 border-black/15" />
 
-                    <ul className="space-y-2 text-[13.5px] font-medium text-[#0A0A0A]/85 list-disc pl-4">
+                    <ul className="space-y-2.5 text-[14px] font-normal text-[#0A0A0A]/90 list-disc pl-4">
                       <li>Track gear orders and live delivery updates</li>
                       <li>Faster checkout with saved shipping details</li>
                       <li>View past orders and reorder in one click</li>
@@ -394,14 +394,14 @@ export function CustomerPortalModal({
                   </div>
                 </div>
 
-                <div>
+                <div className="pt-2">
                   <button
                     type="button"
                     onClick={() => {
                       onClose();
                       onBrowseShop();
                     }}
-                    className="inline-flex items-center gap-1.5 text-[13.5px] md:text-[14px] font-semibold text-[#0A0A0A] hover:underline underline-offset-4 cursor-pointer"
+                    className="inline-flex items-center gap-2 text-[14px] font-semibold tracking-[-0.005em] text-[#0A0A0A] hover:underline underline-offset-4 cursor-pointer"
                   >
                     <span>Continue shopping</span>
                     <ArrowRight className="w-4 h-4" />
@@ -410,13 +410,12 @@ export function CustomerPortalModal({
               </div>
 
               {/* Right Side: Light Gray Sign-In / Create Account Panel */}
-              <div className="relative bg-[#ECEEEF] text-[#0A0A0A] p-5 sm:p-8 md:p-10 flex flex-col justify-between">
-
-                <div>
-                  <h3 className="font-display text-[26px] sm:text-[28px] font-bold tracking-[-0.03em] text-[#0A0A0A] pr-8">
+              <div className="relative bg-[#F1F1F2] text-[#0A0A0A] p-6 sm:p-9 md:pt-14 md:pb-10 md:px-11 flex flex-col justify-start">
+                <div className="w-full">
+                  <h3 className="font-sans text-[28px] sm:text-[32px] font-bold tracking-[-0.012em] leading-[1.12] text-[#0A0A0A] pr-10">
                     {authTab === 'signin' ? 'Welcome back' : 'Create account'}
                   </h3>
-                  <p className="mt-1 text-[14px] text-[#0A0A0A]/65">
+                  <p className="mt-1.5 text-[14px] leading-[1.45] text-[#0A0A0A]/65">
                     {authTab === 'signin'
                       ? 'Sign in with your email or phone number to continue.'
                       : `Join ${global.brandName} for faster checkout and order tracking.`}
@@ -427,7 +426,7 @@ export function CustomerPortalModal({
                       <div>
                         <label
                           htmlFor="customer-auth-fullname"
-                          className="block text-[13px] font-medium text-[#0A0A0A] mb-1.5"
+                          className="block text-[13.5px] font-medium text-[#0A0A0A] mb-1.5"
                         >
                           Full Name
                         </label>
@@ -440,7 +439,7 @@ export function CustomerPortalModal({
                             setFullName(e.target.value);
                             setAuthErrors((prev) => ({ ...prev, fullName: undefined }));
                           }}
-                          className="w-full h-11 px-4 rounded-xl bg-[#DFE1E4] text-[14px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/45 border border-black/6 focus:outline-none focus:ring-2 focus:ring-[#0A0A0A]"
+                          className="w-full h-12 px-4 rounded-xl bg-[#E1E2E5] text-[14.5px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/45 border border-black/10 focus:outline-none focus:ring-2 focus:ring-[#0A0A0A] focus:bg-[#E7E8EA] transition-colors"
                         />
                         {authErrors.fullName && (
                           <p className="mt-1 text-[12px] text-red-700">{authErrors.fullName}</p>
@@ -451,7 +450,7 @@ export function CustomerPortalModal({
                     <div>
                       <label
                         htmlFor="customer-auth-email"
-                        className="block text-[13px] font-medium text-[#0A0A0A] mb-1.5"
+                        className="block text-[13.5px] font-medium text-[#0A0A0A] mb-1.5"
                       >
                         Email or Phone
                       </label>
@@ -464,7 +463,7 @@ export function CustomerPortalModal({
                           setEmailOrPhone(e.target.value);
                           setAuthErrors((prev) => ({ ...prev, email: undefined }));
                         }}
-                        className="w-full h-11 px-4 rounded-xl bg-[#DFE1E4] text-[14px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/45 border border-black/6 focus:outline-none focus:ring-2 focus:ring-[#0A0A0A]"
+                        className="w-full h-12 px-4 rounded-xl bg-[#E1E2E5] text-[14.5px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/45 border border-black/10 focus:outline-none focus:ring-2 focus:ring-[#0A0A0A] focus:bg-[#E7E8EA] transition-colors"
                       />
                       {authErrors.email && (
                         <p className="mt-1 text-[12px] text-red-700">{authErrors.email}</p>
@@ -474,7 +473,7 @@ export function CustomerPortalModal({
                     <div>
                       <label
                         htmlFor="customer-auth-password"
-                        className="block text-[13px] font-medium text-[#0A0A0A] mb-1.5"
+                        className="block text-[13.5px] font-medium text-[#0A0A0A] mb-1.5"
                       >
                         Password
                       </label>
@@ -488,18 +487,18 @@ export function CustomerPortalModal({
                             setPassword(e.target.value);
                             setAuthErrors((prev) => ({ ...prev, password: undefined }));
                           }}
-                          className="w-full h-11 pl-4 pr-11 rounded-xl bg-[#DFE1E4] text-[14px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/45 border border-black/6 focus:outline-none focus:ring-2 focus:ring-[#0A0A0A]"
+                          className="w-full h-12 pl-4 pr-11 rounded-xl bg-[#E1E2E5] text-[14.5px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/45 border border-black/10 focus:outline-none focus:ring-2 focus:ring-[#0A0A0A] focus:bg-[#E7E8EA] transition-colors"
                         />
                         <button
                           type="button"
                           aria-label={showPassword ? 'Hide password' : 'Show password'}
                           onClick={() => setShowPassword((prev) => !prev)}
-                          className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg text-[#0A0A0A]/60 hover:text-[#0A0A0A] flex items-center justify-center cursor-pointer"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg text-[#0A0A0A]/60 hover:text-[#0A0A0A] flex items-center justify-center cursor-pointer"
                         >
                           {showPassword ? (
-                            <EyeOff className="w-4 h-4" />
+                            <EyeOff className="w-[18px] h-[18px]" />
                           ) : (
-                            <Eye className="w-4 h-4" />
+                            <Eye className="w-[18px] h-[18px]" />
                           )}
                         </button>
                       </div>
@@ -522,7 +521,7 @@ export function CustomerPortalModal({
                       type="submit"
                       disabled={authSubmitting}
                       data-testid="customer-auth-submit"
-                      className="w-full h-11 rounded-xl bg-[#0A0A0A] hover:bg-[#01233E] disabled:opacity-60 text-white text-[14px] font-medium transition-colors cursor-pointer"
+                      className="w-full h-12 rounded-xl bg-[#070707] hover:bg-[#01233E] disabled:opacity-60 text-white text-[15px] font-semibold transition-colors cursor-pointer"
                     >
                       {authSubmitting
                         ? authTab === 'signin'
@@ -534,7 +533,7 @@ export function CustomerPortalModal({
                     </button>
                   </form>
 
-                  <p className="mt-4 text-[13px] text-[#0A0A0A]/75">
+                  <p className="mt-5 text-[13.5px] text-[#0A0A0A]/65">
                     {authTab === 'signin' ? (
                       <>
                         Don&apos;t have an account?{' '}
@@ -574,7 +573,7 @@ export function CustomerPortalModal({
                 {/* Saved Cart Strip */}
                 {totals.itemCount > 0 && (
                   <div className="mt-6 pt-4 border-t border-black/10">
-                    <div className="rounded-xl bg-white/80 border border-black/8 px-3.5 py-2.5 flex items-center justify-between gap-3">
+                    <div className="rounded-xl bg-white/85 border border-black/8 px-3.5 py-2.5 flex items-center justify-between gap-3">
                       <span className="text-[12.5px] text-[#0A0A0A]/75 tabular-nums">
                         {totals.itemCount} item{totals.itemCount > 1 ? 's' : ''} in bag (৳{totals.subtotal})
                       </span>

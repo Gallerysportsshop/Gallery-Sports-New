@@ -998,17 +998,22 @@ test('CMS category CRUD adds unique slugs, renumbers, reassigns orphaned product
 
   const newId = createCategoryId('Padel Shoes', initialCategories);
   assert.equal(newId, 'padel-shoes');
-  const dupId = createCategoryId('Jersey', initialCategories);
-  assert.equal(dupId, 'jersey-2');
+  const dupId = createCategoryId('Clothing', [
+    { id: 'clothing', number: '01', label: 'Clothing', description: 'Apparel' },
+  ]);
+  assert.equal(dupId, 'clothing-2');
 
   const added = upsertCategoryInContent(initialCategories, {
     id: newId,
-    number: '05',
+    number: '99',
     label: 'Padel Shoes',
     description: 'Grip-engineered court shoes.',
   });
   assert.equal(added.length, initialCategories.length + 1);
-  assert.equal(added[added.length - 1].number, '05');
+  assert.equal(
+    added[added.length - 1].number,
+    String(initialCategories.length + 1).padStart(2, '0')
+  );
 
   const withMovedProduct = upsertProductInContent(initialProducts, {
     ...initialProducts[0],
