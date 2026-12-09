@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  MEMBERSHIP_PLANS,
   nextSlideIndex,
   prevSlideIndex,
   toggleFaqItem,
@@ -293,12 +294,12 @@ test('SITE_DATA serves as canonical DEFAULT_SITE_CONTENT and generates valid TS 
   assert.strictEqual(DEFAULT_SITE_CONTENT, SITE_DATA);
 
   const edited = mergeSiteContent({
-    hero: { headline: 'Gallery Sports® — Live Club' },
+    hero: { headline: 'Gallery Sports® — Live Club — ৳29' },
   });
   const tsCode = generateSiteDataFileContent(edited);
   assert.ok(tsCode.startsWith("import type { SiteContent } from './cmsData';"));
   assert.ok(tsCode.includes('export const SITE_DATA: SiteContent ='));
-  assert.ok(tsCode.includes('Gallery Sports® — Live Club'));
+  assert.ok(tsCode.includes('Gallery Sports® — Live Club — ৳29'));
   assert.ok(tsCode.includes('৳29'));
 
   const encoded = encodeUtf8ToBase64('PADELON® ৳59 — “Play”');
@@ -732,7 +733,7 @@ test('top offer announcement marquee defaults, multi-text cycling, and independe
   assert.equal(DEFAULT_SITE_CONTENT.global.showAnnouncementBar, true);
   assert.equal(typeof DEFAULT_SITE_CONTENT.global.footerLogoUrl, 'string');
   assert.equal(DEFAULT_SITE_CONTENT.global.footerEmail, 'gallerysportsshop@gmail.com');
-  assert.ok(DEFAULT_SITE_CONTENT.pricingPlans.every((plan) => plan.price.startsWith('৳')));
+  assert.ok(MEMBERSHIP_PLANS.every((plan) => plan.price.startsWith('৳')));
 
   assert.deepEqual(buildAnnouncementRepeatItems('   '), []);
   assert.deepEqual(buildAnnouncementRepeatItems(['   ', '']), []);

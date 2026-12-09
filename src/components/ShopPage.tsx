@@ -12,7 +12,6 @@ import {
   useVelocity,
 } from 'motion/react';
 import { useCms } from '../context/CmsContext';
-import { BrandMarquee } from './BrandMarquee';
 import {
   PriceRangeFilter,
   ShopCategoryId,
@@ -434,7 +433,7 @@ export function ShopPage({ cartCount, onAddToCart, onOpenCart }: ShopPageProps) 
       : shopCategories.filter((cat) => cat.id === activeCategory);
 
   return (
-    <main className="w-full bg-[#F5F4F0] text-[#0A0A0A] pt-28 md:pt-36 pb-24">
+    <main className="w-full bg-[#F5F4F0] text-[#0A0A0A] pt-24 md:pt-32 pb-24">
       <div className="max-w-[1240px] mx-auto px-5 sm:px-8 lg:px-10">
         {/* Storefront Title Header Row (SRIFUL Showcase Architecture, PADELON Font Preserved) */}
         <motion.div
@@ -466,22 +465,12 @@ export function ShopPage({ cartCount, onAddToCart, onOpenCart }: ShopPageProps) 
           </button>
         </motion.div>
 
-        {/* Official Sports Brand Logos Marquee */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, delay: 0.04, ease: [0.16, 1, 0.3, 1] }}
-          className="mt-6"
-        >
-          <BrandMarquee surface="stone" />
-        </motion.div>
-
         {/* Structured White Filter Box Card */}
         <motion.section
           aria-label="Product filters"
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
+          transition={{ duration: 0.5, delay: 0.04, ease: [0.16, 1, 0.3, 1] }}
           className="mt-5 rounded-2xl bg-white border border-black/8 p-5 sm:p-6 shadow-[0_2px_14px_rgba(0,0,0,0.03)] space-y-5"
         >
           {/* Row 1: Collection Tabs & Search */}
@@ -607,7 +596,7 @@ export function ShopPage({ cartCount, onAddToCart, onOpenCart }: ShopPageProps) 
         </motion.section>
 
         {/* Separated Category Product Showcase Sections */}
-        <section id="shop-catalog" className="mt-10 md:mt-12">
+        <section id="shop-catalog" className="mt-8 md:mt-9">
           {visibleProducts.length === 0 ? (
             <div className="rounded-3xl bg-white border border-black/8 py-20 px-6 text-center">
               <h3 className="text-[24px] font-medium tracking-[-0.02em]">

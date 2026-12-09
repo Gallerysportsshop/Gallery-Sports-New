@@ -33,6 +33,25 @@ export {
   type OrderStatus,
 };
 
+export interface StoredPasswordHash {
+  salt: string;
+  hash: string;
+}
+
+export interface StoredCustomerAccount {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  address: string;
+  city: string;
+  membershipTier: string;
+  memberSince: string;
+  passwordHash: StoredPasswordHash;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface CustomerProfile {
   id: string;
   fullName: string;
