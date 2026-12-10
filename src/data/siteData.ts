@@ -37,8 +37,8 @@ export const SITE_DATA: SiteContent = {
       },
       {
         "id": "twitter",
-        "label": "Twitter",
-        "href": "https://x.com"
+        "label": "Youtube",
+        "href": "https://www.youtube.com/@gallerysports"
       },
       {
         "id": "facebook",
