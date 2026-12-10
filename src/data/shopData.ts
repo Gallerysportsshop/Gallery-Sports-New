@@ -9,6 +9,40 @@ export interface ShopCategoryMeta {
   description: string;
 }
 
+export interface HubLocation {
+  id: string;
+  name: string;
+  city: string;
+  address?: string;
+}
+
+export const DEFAULT_HUBS: HubLocation[] = [
+  {
+    id: 'dhaka-central',
+    name: 'Dhaka Central Hub',
+    city: 'Dhaka',
+    address: 'Banani & Gulshan Dispatch Center',
+  },
+  {
+    id: 'uttara-hub',
+    name: 'Uttara Hub',
+    city: 'Dhaka',
+    address: 'Sector 7 Fulfillment Point',
+  },
+  {
+    id: 'dhanmondi-hub',
+    name: 'Dhanmondi Hub',
+    city: 'Dhaka',
+    address: 'Satmasjid Road Pickup Hub',
+  },
+  {
+    id: 'chattogram-hub',
+    name: 'Chattogram Hub',
+    city: 'Chattogram',
+    address: 'GEC Circle Regional Hub',
+  },
+];
+
 export interface ShopProduct {
   id: string;
   name: string;
@@ -23,6 +57,9 @@ export interface ShopProduct {
   variants: string[];
   description: string;
   specs: string[];
+  stock?: number;
+  featured?: boolean;
+  hubId?: string;
 }
 
 export interface CartItem {
@@ -357,6 +394,140 @@ export function resolveProductPrice(
     }
   }
   return product.price;
+}
+
+export const DEFAULT_WHATSAPP_ORDER_NUMBER = '+880 1753-557125';
+
+export function buildWhatsAppTeamKitsUrl(
+  phoneNumber = DEFAULT_WHATSAPP_ORDER_NUMBER,
+  message = 'Hello Gallery Sports, I would like to inquire about Custom Team Kits.'
+): string {
+  const digits = phoneNumber.replace(/[^0-9]/g, '');
+  const cleanDigits = digits || '8801753557125';
+  const textParam = message.trim() ? `?text=${encodeURIComponent(message.trim())}` : '';
+  return `https://wa.me/${cleanDigits}${textParam}`;
+}
+
+export function resolveProductStock(product: Pick<ShopProduct, 'stock'>): number | null {
+  if (typeof product.stock === 'number' && Number.isFinite(product.stock)) {
+    return Math.max(0, Math.floor(product.stock));
+  }
+  return null;
+}
+
+export function isProductInStock(product: Pick<ShopProduct, 'stock'>): boolean {
+  const stock = resolveProductStock(product);
+  return stock === null ? true : stock > 0;
+}
+
+export function getFeaturedProducts(products: ShopProduct[]): ShopProduct[] {
+  return products.filter((item) => Boolean(item.featured));
+}
+
+export function sanitizeMediaUrl(
+  rawUrl: string | undefined,
+  allowVideoData = true
+): string {
+  const trimmed = (rawUrl ?? '').trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('javascript:') || lower.startsWith('vbscript:')) {
+    return '';
+  }
+  if (
+    lower.startsWith('https://') ||
+    lower.startsWith('http://') ||
+    trimmed.startsWith('/') ||
+    lower.startsWith('data:image/') ||
+    (allowVideoData && lower.startsWith('data:video/'))
+  ) {
+    return trimmed;
+  }
+  return '';
+}
+
+export function resolveProductHub(
+  product: Pick<ShopProduct, 'hubId'>,
+  hubs: HubLocation[] = DEFAULT_HUBS
+): HubLocation | null {
+  const targetId = product.hubId?.trim();
+  if (!targetId) return null;
+  return hubs.find((h) => h.id === targetId) ?? null;
+}
+
+export interface HubInventorySummary {
+  hubId: string;
+  hubName: string;
+  city: string;
+  address?: string;
+  isUnassigned: boolean;
+  products: ShopProduct[];
+  productCount: number;
+  totalUnits: number;
+  outOfStockCount: number;
+  lowStockCount: number;
+}
+
+export function summarizeProductsByHub(
+  products: ShopProduct[],
+  hubs: HubLocation[] = DEFAULT_HUBS
+): HubInventorySummary[] {
+  const knownIds = new Set(hubs.map((h) => h.id));
+  const summaries: HubInventorySummary[] = hubs.map((hub) => {
+    const hubProducts = products.filter((p) => p.hubId === hub.id);
+    const totalUnits = hubProducts.reduce((sum, p) => {
+      const s = resolveProductStock(p);
+      return sum + (s ?? 10);
+    }, 0);
+    const outOfStockCount = hubProducts.filter((p) => !isProductInStock(p)).length;
+    const lowStockCount = hubProducts.filter((p) => {
+      const s = resolveProductStock(p);
+      return s !== null && s > 0 && s <= 3;
+    }).length;
+
+    return {
+      hubId: hub.id,
+      hubName: hub.name,
+      city: hub.city,
+      address: hub.address,
+      isUnassigned: false,
+      products: hubProducts,
+      productCount: hubProducts.length,
+      totalUnits,
+      outOfStockCount,
+      lowStockCount,
+    };
+  });
+
+  const unassignedProducts = products.filter(
+    (p) => !p.hubId || !knownIds.has(p.hubId)
+  );
+  if (unassignedProducts.length > 0) {
+    const totalUnits = unassignedProducts.reduce((sum, p) => {
+      const s = resolveProductStock(p);
+      return sum + (s ?? 10);
+    }, 0);
+    const outOfStockCount = unassignedProducts.filter(
+      (p) => !isProductInStock(p)
+    ).length;
+    const lowStockCount = unassignedProducts.filter((p) => {
+      const s = resolveProductStock(p);
+      return s !== null && s > 0 && s <= 3;
+    }).length;
+    summaries.push({
+      hubId: 'unassigned',
+      hubName: 'Unassigned Hub',
+      city: 'General Inventory',
+      isUnassigned: true,
+      products: unassignedProducts,
+      productCount: unassignedProducts.length,
+      totalUnits,
+      outOfStockCount,
+      lowStockCount,
+    });
+  }
+
+  return summaries;
 }
 
 export function makeCartKey(productId: string, variant: string): string {

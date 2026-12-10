@@ -5,6 +5,7 @@ import {
   Activity,
   AlertCircle,
   ArrowLeft,
+  BarChart3,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -37,6 +38,7 @@ import {
   Trash2,
   Upload,
   Users,
+  Warehouse,
   X,
   Award,
   Zap,
@@ -67,22 +69,35 @@ import {
   saveGitHubSettings,
   validateGitHubSettings,
 } from '../data/githubSync';
-import { ShopCategoryId, ShopProduct, resolveProductPrice } from '../data/shopData';
+import {
+  DEFAULT_HUBS,
+  DEFAULT_WHATSAPP_ORDER_NUMBER,
+  ShopCategoryId,
+  ShopProduct,
+  isProductInStock,
+  resolveProductPrice,
+  resolveProductStock,
+} from '../data/shopData';
+import { CmsAnalyticsPanel } from './CmsAnalyticsPanel';
 import {
   CmsImageField,
   CmsNumberField,
   CmsTextField,
   CmsToggleField,
+  CmsVideoField,
 } from './CmsFieldControls';
 import { CmsGitHubSyncPanel, PublishStatusState } from './CmsGitHubSyncPanel';
+import { CmsHubsPanel } from './CmsHubsPanel';
 import { CmsOrdersPanel } from './CmsOrdersPanel';
 
 type SidebarSection =
   | 'overview'
+  | 'analytics'
   | 'landing'
   | 'brands'
   | 'about'
   | 'shop'
+  | 'hubs'
   | 'orders'
   | 'global'
   | 'media'
@@ -106,7 +121,7 @@ interface CmsCardDescriptor {
   statusKind: 'done' | 'active';
   previewLine: string;
   hasImage: boolean;
-  pageScope: Exclude<SidebarSection, 'overview' | 'orders' | 'media' | 'github'>;
+  pageScope: Exclude<SidebarSection, 'overview' | 'analytics' | 'orders' | 'hubs' | 'media' | 'github'>;
 }
 
 interface CmsPortalProps {
@@ -455,6 +470,25 @@ export function CmsPortal({
       });
     });
 
+    cards.push({
+      id: 'featured-products-header',
+      group: 'Testimonials & Coaches',
+      title: 'Featured Products Slider Header',
+      subtitle: 'Landing Page Auto-Slider Heading',
+      thumbnail:
+        content.shopPage.products.find((p) => p.featured)?.image ??
+        content.shopPage.products[0]?.image ??
+        content.hero.backgroundImage,
+      metricLeft: `${content.shopPage.products.filter((p) => p.featured).length} featured`,
+      metricRight: 'Auto-Slider',
+      progressPercent: 100,
+      barColor: 'amber',
+      statusKind: 'active',
+      previewLine: content.featuredProductsHeader?.title || 'Featured Products',
+      hasImage: false,
+      pageScope: 'landing',
+    });
+
     content.coaches.forEach((coach, idx) => {
       cards.push({
         id: `coach:${idx}`,
@@ -568,18 +602,25 @@ export function CmsPortal({
       const minPrice = optionPrices.length > 0 ? Math.min(...optionPrices) : prod.price;
       const maxPrice = optionPrices.length > 0 ? Math.max(...optionPrices) : prod.price;
       const priceLabel = minPrice === maxPrice ? `৳${minPrice}` : `৳${minPrice}–৳${maxPrice}`;
+      const inStock = isProductInStock(prod);
+      const stockCount = resolveProductStock(prod);
+      const stockSummary = !inStock
+        ? 'Stock Out'
+        : stockCount !== null
+        ? `${stockCount} in stock`
+        : 'In Stock';
 
       cards.push({
         id: `product:${prod.id}`,
         group: `Shop — ${catLabel.toUpperCase()}`,
         title: prod.name,
-        subtitle: `${prod.edition} • ${priceLabel}`,
+        subtitle: `${prod.edition} • ${priceLabel}${prod.featured ? ' • Featured' : ''}`,
         thumbnail: prod.image,
         metricLeft: priceLabel,
-        metricRight: `${prod.variants.length} option${prod.variants.length === 1 ? '' : 's'}`,
-        progressPercent: 95,
-        barColor: maxPrice > 100 ? 'blue' : 'green',
-        statusKind: 'done',
+        metricRight: stockSummary,
+        progressPercent: inStock ? 95 : 100,
+        barColor: !inStock ? 'red' : prod.featured ? 'amber' : maxPrice > 100 ? 'blue' : 'green',
+        statusKind: prod.featured ? 'active' : 'done',
         previewLine: prod.description,
         hasImage: true,
         pageScope: 'shop',
@@ -694,6 +735,8 @@ export function CmsPortal({
       variants: ['Standard', 'Pro'],
       description: 'Newly added product from Gallery Sports® Studio CMS.',
       specs: ['Club Grade', 'Official Stock'],
+      stock: 10,
+      featured: false,
     };
     updateContent((prev) => ({
       ...prev,
@@ -894,7 +937,7 @@ export function CmsPortal({
               }
             />
             <CmsTextField
-              label="Secondary CTA Label"
+              label="Secondary CTA Label (WhatsApp)"
               value={content.hero.secondaryCtaLabel}
               onChange={(val) =>
                 updateContent((p) => ({
@@ -904,8 +947,103 @@ export function CmsPortal({
               }
             />
           </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <CmsTextField
+              label="WhatsApp Business Number"
+              value={content.hero.whatsappNumber ?? DEFAULT_WHATSAPP_ORDER_NUMBER}
+              placeholder={DEFAULT_WHATSAPP_ORDER_NUMBER}
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  hero: { ...p.hero, whatsappNumber: val },
+                }))
+              }
+            />
+            <CmsTextField
+              label="WhatsApp Prefilled Message"
+              value={
+                content.hero.whatsappMessage ??
+                'Hello Gallery Sports, I would like to inquire about Custom Team Kits.'
+              }
+              onChange={(val) =>
+                updateContent((p) => ({
+                  ...p,
+                  hero: { ...p.hero, whatsappMessage: val },
+                }))
+              }
+            />
+          </div>
+          <div className="rounded-xl border border-black/[0.08] bg-[#FAFAFB] p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12px] font-medium text-[#374151]">
+                Hero Banner Media Type
+              </span>
+              <span className="text-[11px] text-[#6B7280]">
+                Switch between photo and looping video
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                data-testid="cms-hero-media-type-image"
+                onClick={() =>
+                  updateContent((p) => ({
+                    ...p,
+                    hero: { ...p.hero, backgroundMediaType: 'image' },
+                  }))
+                }
+                className={`h-9 rounded-lg text-[12.5px] font-medium border transition-colors cursor-pointer ${
+                  (content.hero.backgroundMediaType ?? 'image') === 'image'
+                    ? 'bg-[#111111] text-white border-[#111111]'
+                    : 'bg-white text-[#374151] border-black/[0.1] hover:bg-[#F3F4F6]'
+                }`}
+              >
+                Photo Banner
+              </button>
+              <button
+                type="button"
+                data-testid="cms-hero-media-type-video"
+                onClick={() =>
+                  updateContent((p) => ({
+                    ...p,
+                    hero: { ...p.hero, backgroundMediaType: 'video' },
+                  }))
+                }
+                className={`h-9 rounded-lg text-[12.5px] font-medium border transition-colors cursor-pointer ${
+                  content.hero.backgroundMediaType === 'video'
+                    ? 'bg-[#FFFE54] text-[#0A0A0A] border-black/20 font-semibold'
+                    : 'bg-white text-[#374151] border-black/[0.1] hover:bg-[#F3F4F6]'
+                }`}
+              >
+                Video Banner
+              </button>
+            </div>
+          </div>
+
+          {content.hero.backgroundMediaType === 'video' && (
+            <CmsVideoField
+              label="Hero Background Video Banner"
+              value={content.hero.backgroundVideoUrl ?? ''}
+              posterUrl={content.hero.backgroundImage}
+              onChange={(videoUrl) =>
+                updateContent((p) => ({
+                  ...p,
+                  hero: {
+                    ...p.hero,
+                    backgroundMediaType: 'video',
+                    backgroundVideoUrl: videoUrl,
+                  },
+                }))
+              }
+            />
+          )}
+
           <CmsImageField
-            label="Hero Full-Bleed Background Photo"
+            label={
+              content.hero.backgroundMediaType === 'video'
+                ? 'Hero Fallback / Poster Photo'
+                : 'Hero Full-Bleed Background Photo'
+            }
             value={content.hero.backgroundImage}
             defaultUrl={DEFAULT_SITE_CONTENT.hero.backgroundImage}
             onChange={(url) =>
@@ -1493,6 +1631,45 @@ export function CmsPortal({
               }))
             }
           />
+        </div>
+      );
+    }
+
+    if (editingCardId === 'featured-products-header') {
+      const featuredCount = content.shopPage.products.filter((p) => p.featured).length;
+      return (
+        <div className="space-y-4">
+          <CmsTextField
+            label="Section Badge"
+            value={content.featuredProductsHeader?.badge ?? 'Featured Gear'}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                featuredProductsHeader: {
+                  badge: val,
+                  title: p.featuredProductsHeader?.title ?? 'Featured Products',
+                },
+              }))
+            }
+          />
+          <CmsTextField
+            label="Section Title"
+            value={content.featuredProductsHeader?.title ?? 'Featured Products'}
+            onChange={(val) =>
+              updateContent((p) => ({
+                ...p,
+                featuredProductsHeader: {
+                  badge: p.featuredProductsHeader?.badge ?? 'Featured Gear',
+                  title: val,
+                },
+              }))
+            }
+          />
+          <div className="rounded-xl border border-black/[0.08] bg-[#FFFBEB] px-3.5 py-3 text-[12px] text-[#374151]">
+            Currently displaying <strong>{featuredCount}</strong> ticked featured product
+            {featuredCount === 1 ? '' : 's'} in the landing page slider. Open any product under{' '}
+            <strong>Shop Products</strong> and tick the &ldquo;Featured Product&rdquo; checkbox to include it.
+          </div>
         </div>
       );
     }
@@ -2281,11 +2458,110 @@ export function CmsPortal({
               </select>
             </div>
           </div>
-          <CmsTextField
-            label="Edition Label"
-            value={product.edition}
-            onChange={(val) => patchProduct({ edition: val })}
-          />
+          <div className="grid grid-cols-2 gap-3">
+            <CmsTextField
+              label="Edition Label"
+              value={product.edition}
+              onChange={(val) => patchProduct({ edition: val })}
+            />
+            <div>
+              <label
+                htmlFor={`product-stock-${product.id}`}
+                className="block text-[12px] font-medium text-[#374151] mb-1.5"
+              >
+                Stock Units (0 = Stock Out)
+              </label>
+              <input
+                id={`product-stock-${product.id}`}
+                data-testid="cms-product-stock-input"
+                type="number"
+                min={0}
+                step={1}
+                value={product.stock ?? 10}
+                onChange={(e) => {
+                  const rawVal = Number(e.target.value);
+                  const cleanUnits =
+                    Number.isFinite(rawVal) && rawVal >= 0 ? Math.floor(rawVal) : 0;
+                  patchProduct({ stock: cleanUnits });
+                }}
+                className="w-full h-9 rounded-lg border border-black/[0.1] bg-[#FAFAFB] px-3 text-[13px] text-[#111111] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#111111]/15"
+              />
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-black/[0.08] bg-[#FAFAFB] px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <span className="text-[12px] font-medium text-[#374151]">
+              Storefront Stock Status
+            </span>
+            <span
+              data-testid="cms-product-stock-preview"
+              className="inline-flex items-center gap-2 text-[12.5px] font-semibold"
+            >
+              <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
+                <span
+                  className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                    isProductInStock(product) ? 'bg-emerald-400' : 'bg-red-400'
+                  }`}
+                />
+                <span
+                  className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
+                    isProductInStock(product) ? 'bg-emerald-500' : 'bg-red-500'
+                  }`}
+                />
+              </span>
+              <span className={isProductInStock(product) ? 'text-emerald-700' : 'text-red-600'}>
+                {isProductInStock(product)
+                  ? `In Stock (${resolveProductStock(product) ?? 10} units)`
+                  : 'Stock Out (0 units)'}
+              </span>
+            </span>
+          </div>
+
+          <div className="rounded-xl border border-black/[0.08] bg-[#FAFAFB] p-3">
+            <label
+              htmlFor={`product-hub-${product.id}`}
+              className="block text-[12px] font-medium text-[#374151] mb-1.5"
+            >
+              Storage Hub Location (Admin Monitor)
+            </label>
+            <select
+              id={`product-hub-${product.id}`}
+              data-testid="cms-product-hub-select"
+              value={product.hubId ?? ''}
+              onChange={(e) =>
+                patchProduct({ hubId: e.target.value ? e.target.value : undefined })
+              }
+              className="w-full h-9 rounded-lg border border-black/[0.1] bg-white px-2.5 text-[13px] text-[#111111]"
+            >
+              <option value="">Unassigned Hub</option>
+              {(content.shopPage.hubs && content.shopPage.hubs.length > 0
+                ? content.shopPage.hubs
+                : DEFAULT_HUBS
+              ).map((hub) => (
+                <option key={hub.id} value={hub.id}>
+                  {hub.name} ({hub.city})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <label className="flex items-start gap-3 rounded-xl border border-black/[0.08] bg-[#FAFAFB] px-3.5 py-3 cursor-pointer select-none hover:bg-[#F3F4F6] transition-colors">
+            <input
+              type="checkbox"
+              data-testid="cms-product-featured-checkbox"
+              checked={Boolean(product.featured)}
+              onChange={(e) => patchProduct({ featured: e.target.checked })}
+              className="mt-0.5 h-4 w-4 rounded border-black/25 accent-[#01233E] cursor-pointer shrink-0"
+            />
+            <div>
+              <span className="block text-[12.5px] font-medium text-[#111111]">
+                Featured Product (Landing Page Slider)
+              </span>
+              <span className="block text-[11px] text-[#6B7280]">
+                Tick to showcase this product inside the Landing Page featured slider.
+              </span>
+            </div>
+          </label>
 
           {/* Structured Options / Sizes with Individual Prices */}
           <div className="rounded-xl border border-black/[0.08] bg-[#FAFAFB] p-3 space-y-2.5">
@@ -3258,10 +3534,12 @@ export function CmsPortal({
             {(
               [
                 { id: 'overview', label: 'All Content', icon: CircleDot },
+                { id: 'analytics', label: 'Analytics (৳)', icon: BarChart3 },
                 { id: 'landing', label: 'Landing Page', icon: LayoutGrid },
                 { id: 'brands', label: 'Brand Logos', icon: Award },
                 { id: 'about', label: 'About & Partners', icon: Users },
                 { id: 'shop', label: 'Shop Catalog', icon: ShoppingBag },
+                { id: 'hubs', label: 'Hub Monitor', icon: Warehouse },
                 { id: 'orders', label: 'Customer Orders', icon: Package },
                 { id: 'global', label: 'Logo, Header & Footer', icon: Globe },
               ] as const
@@ -3651,10 +3929,12 @@ export function CmsPortal({
           {(
             [
               { id: 'overview', label: 'Overview', icon: Eye },
+              { id: 'analytics', label: 'Analytics', icon: BarChart3 },
               { id: 'landing', label: 'Landing Page', icon: Layers },
               { id: 'brands', label: 'Brand Logos', icon: Award },
               { id: 'about', label: 'About & Partners', icon: Users },
               { id: 'shop', label: 'Shop Products', icon: Tag },
+              { id: 'hubs', label: 'Hub Monitor', icon: Warehouse },
               { id: 'orders', label: 'Customer Orders', icon: Package },
               { id: 'global', label: 'Logo & Footer', icon: FileText },
               { id: 'media', label: 'All Images', icon: Sparkles },
@@ -3686,7 +3966,10 @@ export function CmsPortal({
         </div>
 
         {/* Filter Chips & View Mode Bar */}
-        {sidebarArea !== 'github' && sidebarArea !== 'orders' && (
+        {sidebarArea !== 'github' &&
+          sidebarArea !== 'orders' &&
+          sidebarArea !== 'analytics' &&
+          sidebarArea !== 'hubs' && (
           <div className="px-5 sm:px-7 py-3.5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               {sidebarArea === 'landing' && (
@@ -3806,8 +4089,44 @@ export function CmsPortal({
               onPublishToGitHub={handlePublishToLiveSite}
               onCopyUpdatedCode={handleCopyUpdatedCode}
             />
+          ) : sidebarArea === 'analytics' ? (
+            <CmsAnalyticsPanel
+              adminToken={adminToken}
+              products={content.shopPage.products}
+              hubs={content.shopPage.hubs}
+            />
+          ) : sidebarArea === 'hubs' ? (
+            <CmsHubsPanel
+              hubs={content.shopPage.hubs}
+              products={content.shopPage.products}
+              onChangeHubsAndProducts={(nextHubs, nextProducts) =>
+                updateContent((prev) => ({
+                  ...prev,
+                  shopPage: {
+                    ...prev.shopPage,
+                    hubs: nextHubs,
+                    products: nextProducts,
+                  },
+                }))
+              }
+              onAssignProductHub={(productId, nextHubId) =>
+                updateContent((prev) => ({
+                  ...prev,
+                  shopPage: {
+                    ...prev.shopPage,
+                    products: prev.shopPage.products.map((p) =>
+                      p.id === productId ? { ...p, hubId: nextHubId } : p
+                    ),
+                  },
+                }))
+              }
+              onEditProduct={(productId) => setEditingCardId(`product:${productId}`)}
+            />
           ) : sidebarArea === 'orders' ? (
-            <CmsOrdersPanel adminToken={adminToken} />
+            <CmsOrdersPanel
+              adminToken={adminToken}
+              brandName={content.global.brandName}
+            />
           ) : groupedCards.length === 0 ? (
             <div className="py-16 text-center rounded-2xl border border-dashed border-black/15">
               <HelpCircle className="w-8 h-8 text-[#9CA3AF] mx-auto mb-2.5" />

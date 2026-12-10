@@ -7,7 +7,8 @@ import type {
   ServiceItem,
   TestimonialItem,
 } from './padelonData';
-import type { ShopCategoryMeta, ShopProduct } from './shopData';
+import type { HubLocation, ShopCategoryMeta, ShopProduct } from './shopData';
+import { DEFAULT_HUBS } from './shopData';
 import { SITE_DATA } from './siteData';
 
 export interface HeroContent {
@@ -17,7 +18,11 @@ export interface HeroContent {
   primaryCtaLabel: string;
   secondaryCtaLabel: string;
   backgroundImage: string;
+  backgroundMediaType?: 'image' | 'video';
+  backgroundVideoUrl?: string;
   avatarImages: string[];
+  whatsappNumber?: string;
+  whatsappMessage?: string;
 }
 
 export interface ImpactMetricItem {
@@ -190,6 +195,10 @@ export interface SiteContent {
     title: string;
   };
   coaches: CoachItem[];
+  featuredProductsHeader?: {
+    badge: string;
+    title: string;
+  };
   pricingHeader: {
     badge: string;
     title: string;
@@ -209,6 +218,7 @@ export interface SiteContent {
     title: string;
     categories: ShopCategoryMeta[];
     products: ShopProduct[];
+    hubs?: HubLocation[];
   };
   contactPage: ContactPageContent;
 }
@@ -333,6 +343,12 @@ export function mergeSiteContent(raw: unknown): SiteContent {
     hero: {
       ...DEFAULT_SITE_CONTENT.hero,
       ...(input.hero ?? {}),
+      backgroundMediaType:
+        input.hero?.backgroundMediaType === 'video' ? 'video' : 'image',
+      backgroundVideoUrl:
+        typeof input.hero?.backgroundVideoUrl === 'string'
+          ? input.hero.backgroundVideoUrl
+          : DEFAULT_SITE_CONTENT.hero.backgroundVideoUrl ?? '',
       avatarImages:
         Array.isArray(input.hero?.avatarImages) && input.hero.avatarImages.length > 0
           ? input.hero.avatarImages
@@ -393,6 +409,14 @@ export function mergeSiteContent(raw: unknown): SiteContent {
       Array.isArray(input.coaches) && input.coaches.length > 0
         ? input.coaches
         : DEFAULT_SITE_CONTENT.coaches,
+    featuredProductsHeader: {
+      badge: input.featuredProductsHeader?.badge?.trim()
+        ? input.featuredProductsHeader.badge
+        : DEFAULT_SITE_CONTENT.featuredProductsHeader?.badge ?? 'Featured Gear',
+      title: input.featuredProductsHeader?.title?.trim()
+        ? input.featuredProductsHeader.title
+        : DEFAULT_SITE_CONTENT.featuredProductsHeader?.title ?? 'Featured Products',
+    },
     pricingHeader: {
       ...DEFAULT_SITE_CONTENT.pricingHeader,
       ...(input.pricingHeader ?? {}),
@@ -438,6 +462,12 @@ export function mergeSiteContent(raw: unknown): SiteContent {
         Array.isArray(input.shopPage?.products) && input.shopPage.products.length > 0
           ? input.shopPage.products
           : DEFAULT_SITE_CONTENT.shopPage.products,
+      hubs:
+        Array.isArray(input.shopPage?.hubs) && input.shopPage.hubs.length > 0
+          ? input.shopPage.hubs
+          : DEFAULT_SITE_CONTENT.shopPage.hubs && DEFAULT_SITE_CONTENT.shopPage.hubs.length > 0
+          ? DEFAULT_SITE_CONTENT.shopPage.hubs
+          : DEFAULT_HUBS,
     },
     contactPage: {
       ...DEFAULT_SITE_CONTENT.contactPage,
@@ -544,3 +574,50 @@ export function deleteBrandFromContent(
 ): PartnerBrandItem[] {
   return brands.filter((b) => b.id !== brandId);
 }
+
+export function createHubId(name: string, existing: HubLocation[]): string {
+  const baseSlug =
+    name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'hub';
+  if (!existing.some((h) => h.id === baseSlug)) {
+    return baseSlug;
+  }
+  let suffix = 2;
+  while (existing.some((h) => h.id === `${baseSlug}-${suffix}`)) {
+    suffix += 1;
+  }
+  return `${baseSlug}-${suffix}`;
+}
+
+export function upsertHubInContent(
+  hubs: HubLocation[],
+  nextHub: HubLocation
+): HubLocation[] {
+  const existingIdx = hubs.findIndex((h) => h.id === nextHub.id);
+  if (existingIdx === -1) {
+    return [...hubs, nextHub];
+  }
+  return hubs.map((h, idx) => (idx === existingIdx ? nextHub : h));
+}
+
+export function deleteHubFromContent(
+  hubs: HubLocation[],
+  products: ShopProduct[],
+  hubId: string
+): { hubs: HubLocation[]; products: ShopProduct[] } {
+  const filtered = hubs.filter((h) => h.id !== hubId);
+  if (filtered.length === hubs.length) {
+    return { hubs, products };
+  }
+  const updatedProducts = products.map((p) =>
+    p.hubId === hubId ? { ...p, hubId: undefined } : p
+  );
+  return {
+    hubs: filtered,
+    products: updatedProducts,
+  };
+}
+

@@ -1,30 +1,58 @@
 import { ArrowRight } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useCms } from '../context/CmsContext';
+import {
+  DEFAULT_WHATSAPP_ORDER_NUMBER,
+  buildWhatsAppTeamKitsUrl,
+  sanitizeMediaUrl,
+} from '../data/shopData';
 
 interface HeroSectionProps {
-  onBookCourt: () => void;
-  onExploreClub: () => void;
+  onShopCollection: () => void;
 }
 
 const AVATAR_POSITIONS = ['52% 18%', '46% 22%', '58% 15%', '50% 15%'] as const;
 
-export function HeroSection({ onBookCourt, onExploreClub }: HeroSectionProps) {
+export function HeroSection({ onShopCollection }: HeroSectionProps) {
   const { content } = useCms();
   const { hero } = content;
+  const whatsappUrl = buildWhatsAppTeamKitsUrl(
+    hero.whatsappNumber || DEFAULT_WHATSAPP_ORDER_NUMBER,
+    hero.whatsappMessage
+  );
+  const safeVideoUrl =
+    hero.backgroundMediaType === 'video'
+      ? sanitizeMediaUrl(hero.backgroundVideoUrl, true)
+      : '';
+  const safeFallbackImage = sanitizeMediaUrl(hero.backgroundImage, false);
 
   return (
     <section
       id="top"
       className="relative w-full min-h-[780px] h-[100svh] max-h-[960px] overflow-hidden bg-[#01233E] text-white flex flex-col justify-end"
     >
-      {/* Full-bleed Hero Photography */}
-      <img
-        src={hero.backgroundImage}
-        alt="Padel player lunging for a forehand shot on a blue court"
-        referrerPolicy="no-referrer"
-        className="absolute inset-0 w-full h-full object-cover object-[62%_center] md:object-center scale-[1.01]"
-      />
+      {/* Full-bleed Hero Photography or Video Banner */}
+      {safeVideoUrl ? (
+        <video
+          key={safeVideoUrl}
+          data-testid="hero-background-video"
+          src={safeVideoUrl}
+          poster={safeFallbackImage || undefined}
+          autoPlay
+          muted
+          loop
+          playsInline
+          aria-label="Gallery Sports hero background video"
+          className="absolute inset-0 w-full h-full object-cover object-center scale-[1.01]"
+        />
+      ) : (
+        <img
+          src={safeFallbackImage || hero.backgroundImage}
+          alt="Padel player lunging for a forehand shot on a blue court"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover object-[62%_center] md:object-center scale-[1.01]"
+        />
+      )}
 
       {/* Measured Blue-Gradient Scrim for crisp contrast on left & bottom */}
       <div
@@ -81,7 +109,8 @@ export function HeroSection({ onBookCourt, onExploreClub }: HeroSectionProps) {
           <div className="mt-7 flex flex-wrap items-center gap-3.5">
             <button
               type="button"
-              onClick={onBookCourt}
+              data-testid="hero-shop-cta"
+              onClick={onShopCollection}
               className="group inline-flex items-center gap-3 pl-5 pr-1.5 py-1.5 rounded-full bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A] text-[14px] font-medium transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0"
             >
               <span>{hero.primaryCtaLabel}</span>
@@ -90,16 +119,18 @@ export function HeroSection({ onBookCourt, onExploreClub }: HeroSectionProps) {
               </span>
             </button>
 
-            <button
-              type="button"
-              onClick={onExploreClub}
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="hero-whatsapp-cta"
               className="group inline-flex items-center gap-3 pl-5 pr-1.5 py-1.5 rounded-full bg-white hover:bg-white/95 text-[#0A0A0A] text-[14px] font-medium transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0"
             >
               <span>{hero.secondaryCtaLabel}</span>
               <span className="w-9 h-9 rounded-full bg-[#FFFE54] text-[#0A0A0A] flex items-center justify-center transition-transform duration-200 group-hover:translate-x-0.5">
                 <ArrowRight className="w-4 h-4" />
               </span>
-            </button>
+            </a>
           </div>
         </motion.div>
       </div>

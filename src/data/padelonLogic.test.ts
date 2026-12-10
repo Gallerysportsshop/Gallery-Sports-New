@@ -10,11 +10,15 @@ import {
 import {
   SHOP_PRODUCTS,
   addCartItem,
+  buildWhatsAppTeamKitsUrl,
   calculateCartTotals,
   filterProducts,
+  getFeaturedProducts,
+  isProductInStock,
   queryProducts,
   removeCartItem,
   resolveProductPrice,
+  resolveProductStock,
   updateCartQuantity,
   validateCheckoutForm,
 } from './shopData';
@@ -1035,5 +1039,197 @@ test('CMS category CRUD adds unique slugs, renumbers, reassigns orphaned product
     initialCategories[0].id
   );
   assert.equal(blockedDelete.categories.length, 1);
+});
+
+test('WhatsApp Team Kits URL, product stock status helpers, and featured product filter work cleanly', () => {
+  const waUrl = buildWhatsAppTeamKitsUrl('+880 1753-557125', 'Need custom team kits');
+  assert.ok(waUrl.startsWith('https://wa.me/8801753557125?text='));
+  assert.ok(waUrl.includes('Need%20custom%20team%20kits'));
+
+  assert.equal(resolveProductStock({}), null);
+  assert.equal(isProductInStock({}), true);
+  assert.equal(resolveProductStock({ stock: 12 }), 12);
+  assert.equal(isProductInStock({ stock: 12 }), true);
+  assert.equal(resolveProductStock({ stock: 0 }), 0);
+  assert.equal(isProductInStock({ stock: 0 }), false);
+  assert.equal(resolveProductStock({ stock: -3 }), 0);
+  assert.equal(isProductInStock({ stock: -3 }), false);
+
+  const sampleProducts = [
+    { ...SHOP_PRODUCTS[0], featured: true, stock: 5 },
+    { ...SHOP_PRODUCTS[1], featured: false, stock: 0 },
+    { ...SHOP_PRODUCTS[2], featured: true, stock: 0 },
+  ];
+  const featured = getFeaturedProducts(sampleProducts);
+  assert.equal(featured.length, 2);
+  assert.equal(featured[0].id, SHOP_PRODUCTS[0].id);
+  assert.equal(featured[1].id, SHOP_PRODUCTS[2].id);
+
+  const merged = mergeSiteContent({
+    featuredProductsHeader: { badge: 'Top Picks', title: 'Featured Drops' },
+    shopPage: {
+      ...DEFAULT_SITE_CONTENT.shopPage,
+      products: sampleProducts,
+    },
+  });
+  assert.equal(merged.featuredProductsHeader?.badge, 'Top Picks');
+  assert.equal(merged.featuredProductsHeader?.title, 'Featured Drops');
+  assert.equal(getFeaturedProducts(merged.shopPage.products).length, 2);
+  assert.equal(isProductInStock(merged.shopPage.products[1]), false);
+});
+
+import { computeSalesAnalytics, formatTaka } from './analyticsData';
+import {
+  DEFAULT_HUBS,
+  sanitizeMediaUrl,
+  summarizeProductsByHub,
+} from './shopData';
+import {
+  createHubId,
+  deleteHubFromContent,
+  upsertHubInContent,
+} from './cmsData';
+import {
+  buildCustomerWhatsAppDirectUrl,
+  buildOrderReceivedWhatsAppMessage,
+  normalizeWhatsAppPhoneDigits,
+} from './orderStatusCore';
+import { createWhatsAppNotifier } from '../server/whatsappNotifier';
+
+test('sales analytics calculates revenue and popular products in Taka cleanly', () => {
+  const sampleOrders = [
+    ...DEMO_SEED_ORDERS,
+    {
+      ...DEMO_SEED_ORDERS[0],
+      orderId: 'PDL-2090',
+      placedAt: 'Dec 08, 2026',
+      total: 450,
+      subtotal: 450,
+      items: [
+        {
+          key: 'padelon-navy-match-jersey__M',
+          productId: 'padelon-navy-match-jersey',
+          name: 'Padelon® Match Pro Jersey',
+          category: 'jersey',
+          variant: 'M',
+          price: 450,
+          image: '/jersey.jpg',
+          quantity: 1,
+        },
+      ],
+    },
+  ];
+
+  const catalog = SHOP_PRODUCTS.map((p, idx) =>
+    idx === 0 ? { ...p, hubId: 'dhaka-central', stock: 14 } : p
+  );
+  const summary = computeSalesAnalytics(sampleOrders, catalog, DEFAULT_HUBS);
+
+  assert.equal(formatTaka(544), '৳544');
+  assert.equal(summary.totalRevenueTaka, 544);
+  assert.equal(summary.totalOrders, 2);
+  assert.equal(summary.totalUnitsSold, 4);
+  assert.equal(summary.averageOrderValueTaka, 272);
+  assert.equal(summary.revenueByDate.length, 2);
+  assert.equal(summary.popularProducts[0].productId, 'padelon-navy-match-jersey');
+  assert.equal(summary.popularProducts[0].revenue, 508);
+  assert.equal(summary.popularProducts[0].hubName, 'Dhaka Central Hub');
+});
+
+test('sanitizeMediaUrl and mergeSiteContent handle hero video banners and shop hubs safely', () => {
+  assert.equal(sanitizeMediaUrl('javascript:alert(1)', true), '');
+  assert.equal(sanitizeMediaUrl('vbscript:msgbox(1)', true), '');
+  assert.equal(sanitizeMediaUrl('https://cdn.example.com/promo.mp4', true), 'https://cdn.example.com/promo.mp4');
+  assert.equal(sanitizeMediaUrl('data:video/mp4;base64,AAAA', true), 'data:video/mp4;base64,AAAA');
+  assert.equal(sanitizeMediaUrl('data:video/mp4;base64,AAAA', false), '');
+
+  const mergedVideo = mergeSiteContent({
+    hero: {
+      backgroundMediaType: 'video',
+      backgroundVideoUrl: 'https://cdn.example.com/hero.mp4',
+    },
+  });
+  assert.equal(mergedVideo.hero.backgroundMediaType, 'video');
+  assert.equal(mergedVideo.hero.backgroundVideoUrl, 'https://cdn.example.com/hero.mp4');
+  assert.ok(Array.isArray(mergedVideo.shopPage.hubs) && mergedVideo.shopPage.hubs.length >= 4);
+});
+
+test('hub monitor summarizes stock units per hub and reassigns orphaned products when a hub is removed', () => {
+  const mirpurId = createHubId('Mirpur Hub', DEFAULT_HUBS);
+  assert.equal(mirpurId, 'mirpur-hub');
+
+  const nextHubs = upsertHubInContent(DEFAULT_HUBS, {
+    id: mirpurId,
+    name: 'Mirpur Hub',
+    city: 'Dhaka',
+  });
+  const products = SHOP_PRODUCTS.map((p, idx) =>
+    idx === 0
+      ? { ...p, hubId: mirpurId, stock: 7 }
+      : idx === 1
+      ? { ...p, hubId: 'dhaka-central', stock: 0 }
+      : p
+  );
+
+  const summaries = summarizeProductsByHub(products, nextHubs);
+  const mirpurSummary = summaries.find((s) => s.hubId === mirpurId);
+  assert.equal(mirpurSummary?.productCount, 1);
+  assert.equal(mirpurSummary?.totalUnits, 7);
+
+  const centralSummary = summaries.find((s) => s.hubId === 'dhaka-central');
+  assert.equal(centralSummary?.outOfStockCount, 1);
+
+  const deleted = deleteHubFromContent(nextHubs, products, mirpurId);
+  assert.equal(deleted.hubs.some((h) => h.id === mirpurId), false);
+  assert.equal(deleted.products[0].hubId, undefined);
+});
+
+test('WhatsApp Order Received automation normalizes local phone numbers, builds messages, and supports Cloud API + link fallback', async () => {
+  assert.equal(normalizeWhatsAppPhoneDigits('01753557125'), '8801753557125');
+  assert.equal(normalizeWhatsAppPhoneDigits('+880 1711-550210'), '8801711550210');
+
+  const order = {
+    ...DEMO_SEED_ORDERS[0],
+    orderId: 'GS-3055',
+    phone: '01753557125',
+    total: 1250,
+  };
+  const msg = buildOrderReceivedWhatsAppMessage(order, 'Gallery Sports');
+  assert.ok(msg.includes('Order Received — Gallery Sports'));
+  assert.ok(msg.includes('#GS-3055'));
+  assert.ok(msg.includes('৳1,250'));
+
+  const directUrl = buildCustomerWhatsAppDirectUrl(order.phone, msg);
+  assert.ok(directUrl.startsWith('https://wa.me/8801753557125?text='));
+
+  // Without server Cloud API credentials, returns manual whatsapp-link fallback
+  const fallbackNotifier = createWhatsAppNotifier({});
+  assert.equal(fallbackNotifier.isCloudApiConfigured(), false);
+  const manualRes = await fallbackNotifier.sendOrderReceivedNotification(order, 'Gallery Sports');
+  assert.equal(manualRes.status, 'manual');
+  assert.equal(manualRes.mode, 'whatsapp-link');
+  assert.equal(manualRes.recipientDigits, '8801753557125');
+
+  // With Cloud API credentials, posts to Graph API
+  let capturedBody = '';
+  const mockGraphFetch: typeof fetch = async (_url, init) => {
+    capturedBody = String(init?.body ?? '');
+    return new Response(JSON.stringify({ messages: [{ id: 'wamid.test.123' }] }), {
+      status: 200,
+    });
+  };
+  const cloudNotifier = createWhatsAppNotifier(
+    {
+      WHATSAPP_CLOUD_ACCESS_TOKEN: 'meta_token_123',
+      WHATSAPP_PHONE_NUMBER_ID: '100200300400',
+    },
+    mockGraphFetch
+  );
+  assert.equal(cloudNotifier.isCloudApiConfigured(), true);
+  const sentRes = await cloudNotifier.sendOrderReceivedNotification(order, 'Gallery Sports');
+  assert.equal(sentRes.status, 'sent');
+  assert.equal(sentRes.mode, 'cloud-api');
+  assert.equal(sentRes.messageId, 'wamid.test.123');
+  assert.ok(capturedBody.includes('8801753557125'));
 });
 

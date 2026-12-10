@@ -7,7 +7,7 @@ import { BrandMarquee } from './components/BrandMarquee';
 import { CartDrawer } from './components/CartDrawer';
 import { CmsAuthGate, CmsAuthSession } from './components/CmsAuthGate';
 import { CmsPortal } from './components/CmsPortal';
-import { CoachesSection } from './components/CoachesSection';
+import { FeaturedProductsSection } from './components/FeaturedProductsSection';
 import { ContactPage } from './components/ContactPage';
 import { FaqSection } from './components/FaqSection';
 import { HeroSection } from './components/HeroSection';
@@ -34,6 +34,7 @@ import {
   OrderConfirmation,
   ShopProduct,
   addCartItem,
+  isProductInStock,
   removeCartItem,
   updateCartQuantity,
 } from './data/shopData';
@@ -58,6 +59,7 @@ function AppShell() {
     resolveRouteFromPath(window.location.pathname)
   );
   const [selectedPlan, setSelectedPlan] = useState<string | undefined>(undefined);
+  const [pendingShopProductId, setPendingShopProductId] = useState<string | null>(null);
   const [cmsSession, setCmsSession] = useState<CmsAuthSession | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [customerPortalOpen, setCustomerPortalOpen] = useState(false);
@@ -165,7 +167,7 @@ function AppShell() {
 
     if (nextRoute === 'shop') {
       window.history.pushState({}, '', '/shop');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: 'auto' });
       return;
     }
 
@@ -179,13 +181,14 @@ function AppShell() {
         }
       });
     } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: 'auto' });
     }
   };
 
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   const handleAddToCart = (product: ShopProduct, variant: string, quantity = 1) => {
+    if (!isProductInStock(product)) return;
     setCart((prev) => addCartItem(prev, product, variant, quantity));
   };
 
@@ -374,10 +377,10 @@ function AppShell() {
 
       <motion.div
         key={route}
-        initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+        initial={prefersReducedMotion || route === 'home' ? false : { opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={
-          prefersReducedMotion
+          prefersReducedMotion || route === 'home'
             ? { duration: 0 }
             : { duration: 0.34, ease: [0.16, 1, 0.3, 1] }
         }
@@ -408,6 +411,8 @@ function AppShell() {
           <>
             <ShopPage
               cartCount={cartCount}
+              initialProductId={pendingShopProductId}
+              onClearInitialProduct={() => setPendingShopProductId(null)}
               onAddToCart={handleAddToCart}
               onOpenCart={() => setCartOpen(true)}
             />
@@ -418,20 +423,23 @@ function AppShell() {
           </>
         ) : (
           <main>
-            <HeroSection
-              onBookCourt={() => navigate('contact')}
-              onExploreClub={() => navigate('home', '#service')}
-            />
+            <HeroSection onShopCollection={() => navigate('shop')} />
             <BrandMarquee surface="white" />
             <AboutImpactSection
-              onNavigateToCoaches={() => navigate('home', '#coaches')}
+              onNavigateToCoaches={() => navigate('home', '#featured-products')}
               onNavigateToTestimonials={() => navigate('home', '#testimonials')}
             />
             <ServicesSection />
             <HowToJoinSection />
             <WhyUsSection />
             <TestimonialsSection />
-            <CoachesSection />
+            <FeaturedProductsSection
+              onSelectProduct={(product) => {
+                setPendingShopProductId(product.id);
+                navigate('shop');
+              }}
+              onBrowseShop={() => navigate('shop')}
+            />
             <FaqSection />
             <BottomCtaAndFooter onNavigate={(r, h) => navigate(r, h)} />
           </main>

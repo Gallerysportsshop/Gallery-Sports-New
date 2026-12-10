@@ -10,6 +10,7 @@ import {
   type CoreShopCategoryId as ShopCategoryId,
   type CustomerOrderRecord,
   type OrderStatus,
+  type WhatsAppNotificationRecord,
 } from '../data/orderStatusCore.ts';
 
 const VALID_SHOP_CATEGORIES: readonly ShopCategoryId[] = [
@@ -199,7 +200,8 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
   const updateOrderStatus = (
     orderId: string,
     nextStatus: OrderStatus,
-    estimatedDelivery?: string
+    estimatedDelivery?: string,
+    whatsappNotification?: WhatsAppNotificationRecord
   ): CustomerOrderRecord | null => {
     const targetId = normalizeOrderId(orderId);
     const index = orders.findIndex((o) => normalizeOrderId(o.orderId) === targetId);
@@ -210,13 +212,17 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
       nextStatus,
       estimatedDelivery
     );
+    const withWhatsapp: CustomerOrderRecord = whatsappNotification
+      ? { ...updated, whatsappNotification }
+      : updated;
+
     orders = [
       ...orders.slice(0, index),
-      updated,
+      withWhatsapp,
       ...orders.slice(index + 1),
     ];
     persist();
-    return updated;
+    return withWhatsapp;
   };
 
   return {

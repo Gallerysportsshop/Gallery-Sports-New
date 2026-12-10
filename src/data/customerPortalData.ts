@@ -17,6 +17,7 @@ import {
   normalizeOrderStatus,
   type CustomerOrderRecord,
   type OrderStatus,
+  type WhatsAppNotificationRecord,
 } from './orderStatusCore';
 
 export {
@@ -31,6 +32,7 @@ export {
   normalizeOrderStatus,
   type CustomerOrderRecord,
   type OrderStatus,
+  type WhatsAppNotificationRecord,
 };
 
 export interface StoredPasswordHash {

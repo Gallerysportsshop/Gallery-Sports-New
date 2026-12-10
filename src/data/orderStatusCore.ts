@@ -36,12 +36,24 @@ export interface CoreOrderConfirmation {
   placedAt: string;
 }
 
+export interface WhatsAppNotificationRecord {
+  status: 'sent' | 'manual' | 'failed';
+  mode: 'cloud-api' | 'whatsapp-link';
+  recipientDigits: string;
+  messageText: string;
+  whatsappUrl: string;
+  sentAt: string;
+  messageId?: string;
+  note?: string;
+}
+
 export interface CustomerOrderRecord extends CoreOrderConfirmation {
   phone?: string;
   status: OrderStatus;
   stageDates?: Partial<Record<OrderStatus, string>>;
   estimatedDelivery?: string;
   updatedAt?: string;
+  whatsappNotification?: WhatsAppNotificationRecord;
 }
 
 export function formatOrderDayLabel(date: Date): string {
@@ -198,3 +210,62 @@ export const DEMO_SEED_ORDERS: CustomerOrderRecord[] = [
     total: 94,
   },
 ];
+
+export function normalizeWhatsAppPhoneDigits(rawPhone: string | undefined): string {
+  const digits = (rawPhone ?? '').replace(/[^0-9]/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('00')) {
+    return digits.slice(2);
+  }
+  // Normalize local Bangladesh 11-digit mobile numbers (01XXXXXXXXX -> 8801XXXXXXXXX)
+  if (digits.length === 11 && digits.startsWith('01')) {
+    return `88${digits}`;
+  }
+  return digits;
+}
+
+export function buildOrderReceivedWhatsAppMessage(
+  order: Pick<
+    CustomerOrderRecord,
+    'orderId' | 'customerName' | 'items' | 'total' | 'estimatedDelivery' | 'address' | 'city'
+  >,
+  brandName = 'Gallery Sports'
+): string {
+  const firstName = order.customerName.trim().split(/\s+/)[0] || 'Customer';
+  const orderCode = normalizeOrderId(order.orderId);
+  const itemLines = order.items
+    .slice(0, 5)
+    .map((item) => `• ${item.quantity}x ${item.name} (${item.variant})`)
+    .join('\n');
+  const moreCount = Math.max(0, order.items.length - 5);
+  const extraLine = moreCount > 0 ? `\n• +${moreCount} more item(s)` : '';
+  const etaNote = order.estimatedDelivery ? `\nEstimated Delivery: ${order.estimatedDelivery}` : '';
+  const shipPlace = [order.address, order.city].filter(Boolean).join(', ');
+
+  return [
+    `Order Received — ${brandName} ✅`,
+    '',
+    `Hi ${firstName}, your order #${orderCode} has been confirmed by our team!`,
+    '',
+    'Order Summary:',
+    `${itemLines}${extraLine}`,
+    `Total Amount: ৳${Math.round(Number(order.total) || 0).toLocaleString('en-US')}`,
+    shipPlace ? `Delivery Address: ${shipPlace}` : '',
+    etaNote ? etaNote.trim() : '',
+    '',
+    `We are preparing your items now. Track live updates anytime in the ${brandName} Customer Portal.`,
+  ]
+    .filter((line, idx, arr) => !(line === '' && (arr[idx - 1] === '' || idx === arr.length - 1)))
+    .join('\n');
+}
+
+export function buildCustomerWhatsAppDirectUrl(
+  rawPhone: string | undefined,
+  messageText: string
+): string {
+  const digits = normalizeWhatsAppPhoneDigits(rawPhone);
+  if (!digits || digits.length < 7) return '';
+  const encodedText = messageText.trim() ? `?text=${encodeURIComponent(messageText.trim())}` : '';
+  return `https://wa.me/${digits}${encodedText}`;
+}
+

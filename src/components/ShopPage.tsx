@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Minus, Plus, Search, ShoppingBag, X } from 'lucide-react';
 import {
   AnimatePresence,
@@ -17,8 +18,10 @@ import {
   ShopCategoryId,
   ShopProduct,
   SortOption,
+  isProductInStock,
   queryProducts,
   resolveProductPrice,
+  resolveProductStock,
 } from '../data/shopData';
 import {
   computeEntranceDangleAngle,
@@ -29,6 +32,8 @@ import {
 
 interface ShopPageProps {
   cartCount: number;
+  initialProductId?: string | null;
+  onClearInitialProduct?: () => void;
   onAddToCart: (product: ShopProduct, variant: string, quantity?: number) => void;
   onOpenCart: () => void;
 }
@@ -195,6 +200,7 @@ function ShopProductCard({
   const restingAngle = computeRestingTagAngle(cardIndex);
   const isSizeDock = product.variants.every((v) => v.length <= 3);
   const displayPrice = resolveProductPrice(product, activeVariant);
+  const inStock = isProductInStock(product);
   const isContainFit = product.imageFit === 'contain';
 
   return (
@@ -326,17 +332,23 @@ function ShopProductCard({
             <button
               type="button"
               data-testid={`quick-add-${product.id}`}
+              disabled={!inStock}
               onClick={(e) => {
                 e.stopPropagation();
+                if (!inStock) return;
                 onQuickAdd(activeVariant);
               }}
-              className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1 ${
-                isJustAdded
-                  ? 'bg-white text-[#0A0A0A]'
-                  : 'bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A]'
+              className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1 ${
+                !inStock
+                  ? 'bg-red-500/90 text-white cursor-not-allowed opacity-90'
+                  : isJustAdded
+                  ? 'bg-white text-[#0A0A0A] cursor-pointer'
+                  : 'bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A] cursor-pointer'
               }`}
             >
-              {isJustAdded ? (
+              {!inStock ? (
+                <span>Stock Out</span>
+              ) : isJustAdded ? (
                 <>
                   <Check className="w-3 h-3" />
                   <span>Added</span>
@@ -366,7 +378,13 @@ function ShopProductCard({
   );
 }
 
-export function ShopPage({ cartCount, onAddToCart, onOpenCart }: ShopPageProps) {
+export function ShopPage({
+  cartCount,
+  initialProductId,
+  onClearInitialProduct,
+  onAddToCart,
+  onOpenCart,
+}: ShopPageProps) {
   const { content } = useCms();
   const { title: shopTitle, categories: shopCategories, products: shopProducts } = content.shopPage;
   const [activeCategory, setActiveCategory] = useState<ShopCategoryId | 'all'>('all');
@@ -388,6 +406,16 @@ export function ShopPage({ cartCount, onAddToCart, onOpenCart }: ShopPageProps) 
     mass: 0.75,
   });
 
+  useEffect(() => {
+    if (!initialProductId) return;
+    const match = shopProducts.find((p) => p.id === initialProductId);
+    if (match) {
+      setQuickViewProduct(match);
+      setQuickViewQuantity(1);
+    }
+    onClearInitialProduct?.();
+  }, [initialProductId, shopProducts, onClearInitialProduct]);
+
   const visibleProducts = queryProducts(shopProducts, {
     category: activeCategory,
     priceRange,
@@ -403,6 +431,7 @@ export function ShopPage({ cartCount, onAddToCart, onOpenCart }: ShopPageProps) 
   };
 
   const handleQuickAdd = (product: ShopProduct, quantity = 1, explicitVariant?: string) => {
+    if (!isProductInStock(product)) return;
     const variant = explicitVariant ?? getActiveVariant(product);
     onAddToCart(product, variant, quantity);
     setRecentlyAddedId(product.id);
@@ -701,68 +730,79 @@ export function ShopPage({ cartCount, onAddToCart, onOpenCart }: ShopPageProps) 
       </div>
 
       {/* Floating Bag Button when items > 0 */}
-      <AnimatePresence>
-        {cartCount > 0 && (
-          <motion.button
-            type="button"
-            initial={{ opacity: 0, y: 20, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.95 }}
-            transition={{ duration: 0.22 }}
-            onClick={onOpenCart}
-            data-testid="floating-cart-button"
-            className="fixed bottom-6 right-6 z-40 h-12 pl-5 pr-2 rounded-full bg-[#0A0A0A] text-white shadow-xl flex items-center gap-3 text-[14px] font-medium hover:bg-[#01233E] transition-colors cursor-pointer tabular-nums"
-          >
-            <span>View Bag</span>
-            <span className="h-8 min-w-8 px-2.5 rounded-full bg-[#FFFE54] text-[#0A0A0A] flex items-center justify-center text-[13px] font-semibold">
-              {cartCount}
-            </span>
-          </motion.button>
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {cartCount > 0 && (
+              <motion.button
+                type="button"
+                initial={{ opacity: 0, y: 20, scale: 0.95 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 20, scale: 0.95 }}
+                transition={{ duration: 0.22 }}
+                onClick={onOpenCart}
+                data-testid="floating-cart-button"
+                className="fixed bottom-6 right-6 z-40 h-12 pl-5 pr-2 rounded-full bg-[#0A0A0A] text-white shadow-xl flex items-center gap-3 text-[14px] font-medium hover:bg-[#01233E] transition-colors cursor-pointer tabular-nums"
+              >
+                <span>View Bag</span>
+                <span className="h-8 min-w-8 px-2.5 rounded-full bg-[#FFFE54] text-[#0A0A0A] flex items-center justify-center text-[13px] font-semibold">
+                  {cartCount}
+                </span>
+              </motion.button>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
 
       {/* Product Detail / Quick-View Modal */}
-      <AnimatePresence>
-        {quickViewProduct && (() => {
-          const activeProduct =
-            shopProducts.find((p) => p.id === quickViewProduct.id) ?? quickViewProduct;
-          const activeQuickVariant = getActiveVariant(activeProduct);
-          const activeQuickPrice = resolveProductPrice(activeProduct, activeQuickVariant);
-          const isQuickContain = activeProduct.imageFit === 'contain';
-          const visibleSpecs = activeProduct.specs.filter((s) => s.trim().length > 0);
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {quickViewProduct && (() => {
+              const activeProduct =
+                shopProducts.find((p) => p.id === quickViewProduct.id) ?? quickViewProduct;
+              const activeQuickVariant = getActiveVariant(activeProduct);
+              const activeQuickPrice = resolveProductPrice(activeProduct, activeQuickVariant);
+              const stockCount = resolveProductStock(activeProduct);
+              const inStock = isProductInStock(activeProduct);
+              const maxSelectableQty =
+                typeof stockCount === 'number' && stockCount > 0 ? stockCount : 99;
+              const effectiveQty = inStock ? Math.min(quickViewQuantity, maxSelectableQty) : 1;
+              const isQuickContain = activeProduct.imageFit === 'contain';
+              const visibleSpecs = activeProduct.specs.filter((s) => s.trim().length > 0);
 
-          return (
-            <div
-              className="fixed inset-0 z-[65] flex items-center justify-center p-4 sm:p-6"
-              role="dialog"
-              aria-modal="true"
-              aria-label={activeProduct.name}
-            >
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                onClick={() => setQuickViewProduct(null)}
-                className="fixed inset-0 bg-black/50 backdrop-blur-xs"
-              />
-
-              <motion.div
-                initial={{ opacity: 0, scale: 0.96, y: 12 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.96, y: 12 }}
-                transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-                className="relative z-10 w-full max-w-[840px] rounded-3xl bg-white text-[#0A0A0A] shadow-2xl overflow-hidden grid grid-cols-1 md:grid-cols-12"
-              >
-                <button
-                  type="button"
-                  aria-label="Close product details"
-                  onClick={() => setQuickViewProduct(null)}
-                  className="absolute top-4 right-4 z-20 w-9 h-9 rounded-full bg-white/90 hover:bg-[#FFFE54] text-[#0A0A0A] flex items-center justify-center shadow-xs transition-colors cursor-pointer"
+              return (
+                <div
+                  className="fixed inset-0 z-[65] flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={activeProduct.name}
                 >
-                  <X className="w-4 h-4" />
-                </button>
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    onClick={() => setQuickViewProduct(null)}
+                    className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+                  />
 
-                <div className="md:col-span-6 bg-[#ECEAE2] min-h-[280px] overflow-hidden relative">
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.96, y: 12 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.96, y: 12 }}
+                    transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+                    className="relative z-10 my-auto w-full max-w-[840px] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-3xl bg-white text-[#0A0A0A] shadow-2xl grid grid-cols-1 md:grid-cols-12"
+                  >
+                    <button
+                      type="button"
+                      aria-label="Close product details"
+                      onClick={() => setQuickViewProduct(null)}
+                      className="absolute top-3.5 right-3.5 z-20 w-9 h-9 rounded-full bg-white/95 hover:bg-[#FFFE54] text-[#0A0A0A] flex items-center justify-center shadow-sm border border-black/8 transition-colors cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+
+                    <div className="md:col-span-6 bg-[#ECEAE2] h-[250px] sm:h-[300px] md:h-auto md:min-h-[380px] overflow-hidden relative shrink-0">
                   <img
                     src={activeProduct.image}
                     alt={activeProduct.name}
@@ -845,26 +885,65 @@ export function ShopPage({ cartCount, onAddToCart, onOpenCart }: ShopPageProps) 
                         })}
                       </div>
                     </div>
+
+                    {/* Stock Availability Indicator */}
+                    <div
+                      data-testid="quick-view-stock-status"
+                      className="mt-4 flex items-center gap-2.5 text-[13.5px] font-medium"
+                    >
+                      <span
+                        data-testid="quick-view-stock-dot"
+                        className="relative flex h-2.5 w-2.5 shrink-0"
+                        aria-hidden="true"
+                      >
+                        <span
+                          className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                            inStock ? 'bg-emerald-400' : 'bg-red-400'
+                          }`}
+                        />
+                        <span
+                          className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
+                            inStock ? 'bg-emerald-500' : 'bg-red-500'
+                          }`}
+                        />
+                      </span>
+                      {inStock ? (
+                        <span className="text-emerald-700">
+                          In Stock
+                          {typeof stockCount === 'number' ? ` (${stockCount} units available)` : ''}
+                        </span>
+                      ) : (
+                        <span className="text-red-600">Stock Out</span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-3 pt-2">
-                    <div className="inline-flex items-center rounded-full border border-black/15 h-12 px-1">
+                    <div
+                      className={`inline-flex items-center rounded-full border border-black/15 h-12 px-1 ${
+                        !inStock ? 'opacity-45 pointer-events-none' : ''
+                      }`}
+                    >
                       <button
                         type="button"
                         aria-label="Decrease quantity"
+                        disabled={!inStock || effectiveQty <= 1}
                         onClick={() => setQuickViewQuantity((q) => Math.max(1, q - 1))}
-                        className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-black/5 cursor-pointer"
+                        className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-black/5 cursor-pointer disabled:cursor-not-allowed"
                       >
                         <Minus className="w-3.5 h-3.5" />
                       </button>
                       <span className="w-8 text-center text-[14px] font-medium tabular-nums">
-                        {quickViewQuantity}
+                        {effectiveQty}
                       </span>
                       <button
                         type="button"
                         aria-label="Increase quantity"
-                        onClick={() => setQuickViewQuantity((q) => q + 1)}
-                        className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-black/5 cursor-pointer"
+                        disabled={!inStock || effectiveQty >= maxSelectableQty}
+                        onClick={() =>
+                          setQuickViewQuantity((q) => Math.min(maxSelectableQty, q + 1))
+                        }
+                        className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-black/5 cursor-pointer disabled:cursor-not-allowed"
                       >
                         <Plus className="w-3.5 h-3.5" />
                       </button>
@@ -873,14 +952,22 @@ export function ShopPage({ cartCount, onAddToCart, onOpenCart }: ShopPageProps) 
                     <button
                       type="button"
                       data-testid="quick-view-add-to-bag"
+                      disabled={!inStock}
                       onClick={() => {
-                        handleQuickAdd(activeProduct, quickViewQuantity, activeQuickVariant);
+                        if (!inStock) return;
+                        handleQuickAdd(activeProduct, effectiveQty, activeQuickVariant);
                         setQuickViewProduct(null);
                         onOpenCart();
                       }}
-                      className="flex-1 h-12 px-5 rounded-full bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A] text-[14px] font-medium transition-colors cursor-pointer tabular-nums"
+                      className={`flex-1 h-12 px-5 rounded-full text-[14px] font-medium transition-colors tabular-nums ${
+                        inStock
+                          ? 'bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A] cursor-pointer'
+                          : 'bg-[#E5E7EB] text-[#6B7280] cursor-not-allowed'
+                      }`}
                     >
-                      Add to Bag · ৳{activeQuickPrice * quickViewQuantity}
+                      {inStock
+                        ? `Add to Bag · ৳${activeQuickPrice * effectiveQty}`
+                        : 'Stock Out'}
                     </button>
                   </div>
                 </div>
@@ -888,7 +975,9 @@ export function ShopPage({ cartCount, onAddToCart, onOpenCart }: ShopPageProps) 
             </div>
           );
         })()}
-      </AnimatePresence>
+      </AnimatePresence>,
+      document.body
+    )}
     </main>
   );
 }

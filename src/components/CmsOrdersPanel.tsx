@@ -3,22 +3,27 @@ import {
   AlertCircle,
   Check,
   CheckCircle2,
+  ExternalLink,
   Loader2,
+  MessageCircle,
   Package,
   RefreshCw,
   Search,
+  Send,
   Truck,
 } from 'lucide-react';
 import {
   CustomerOrderRecord,
   ORDER_STATUS_STEPS,
   OrderStatus,
+  WhatsAppNotificationRecord,
   getOrderStatusIndex,
   normalizeOrderId,
 } from '../data/customerPortalData';
 
 interface CmsOrdersPanelProps {
   adminToken?: string;
+  brandName?: string;
 }
 
 interface OrderDraftState {
@@ -26,10 +31,15 @@ interface OrderDraftState {
   estimatedDelivery: string;
 }
 
-export function CmsOrdersPanel({ adminToken }: CmsOrdersPanelProps) {
+export function CmsOrdersPanel({
+  adminToken,
+  brandName = 'Gallery Sports',
+}: CmsOrdersPanelProps) {
   const [orders, setOrders] = useState<CustomerOrderRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [cloudApiConfigured, setCloudApiConfigured] = useState(false);
+  const [autoSendWhatsApp, setAutoSendWhatsApp] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<OrderStatus | 'all'>('all');
   const [drafts, setDrafts] = useState<Record<string, OrderDraftState>>({});
@@ -56,6 +66,7 @@ export function CmsOrdersPanel({ adminToken }: CmsOrdersPanelProps) {
       });
       const data = (await response.json()) as {
         orders?: CustomerOrderRecord[];
+        cloudApiConfigured?: boolean;
         error?: string;
       };
       if (!response.ok || !Array.isArray(data.orders)) {
@@ -63,6 +74,7 @@ export function CmsOrdersPanel({ adminToken }: CmsOrdersPanelProps) {
         return;
       }
 
+      setCloudApiConfigured(Boolean(data.cloudApiConfigured));
       setOrders(data.orders);
       setDrafts((prev) => {
         const next: Record<string, OrderDraftState> = { ...prev };
@@ -105,11 +117,22 @@ export function CmsOrdersPanel({ adminToken }: CmsOrdersPanelProps) {
     });
   }, [orders, searchQuery, statusFilter]);
 
-  const handleUpdateOrderStatus = async (orderId: string) => {
+  const handleUpdateOrderStatus = async (
+    orderId: string,
+    options?: { overrideStatus?: OrderStatus; forceSendWhatsApp?: boolean }
+  ) => {
     if (!adminToken) return;
     const normalizedId = normalizeOrderId(orderId);
     const draft = drafts[normalizedId];
-    if (!draft) return;
+    const targetOrder = orders.find((o) => normalizeOrderId(o.orderId) === normalizedId);
+    if (!draft && !options?.overrideStatus) return;
+
+    const nextStatus = options?.overrideStatus ?? draft.status;
+    const estDelivery = (draft?.estimatedDelivery ?? targetOrder?.estimatedDelivery ?? '').trim();
+    const shouldSendWhatsApp =
+      options?.forceSendWhatsApp !== undefined
+        ? options.forceSendWhatsApp
+        : autoSendWhatsApp;
 
     setSavingId(normalizedId);
     setSaveFeedback((prev) => {
@@ -128,14 +151,18 @@ export function CmsOrdersPanel({ adminToken }: CmsOrdersPanelProps) {
             Authorization: `Bearer ${adminToken}`,
           },
           body: JSON.stringify({
-            status: draft.status,
-            estimatedDelivery: draft.estimatedDelivery.trim(),
+            status: nextStatus,
+            estimatedDelivery: estDelivery,
+            sendWhatsApp: shouldSendWhatsApp,
+            brandName,
           }),
         }
       );
 
       const data = (await response.json()) as {
         order?: CustomerOrderRecord;
+        whatsappNotification?: WhatsAppNotificationRecord;
+        cloudApiConfigured?: boolean;
         error?: string;
       };
 
@@ -150,6 +177,10 @@ export function CmsOrdersPanel({ adminToken }: CmsOrdersPanelProps) {
         return;
       }
 
+      if (typeof data.cloudApiConfigured === 'boolean') {
+        setCloudApiConfigured(data.cloudApiConfigured);
+      }
+
       setOrders((prev) =>
         prev.map((item) =>
           normalizeOrderId(item.orderId) === normalizedId ? data.order! : item
@@ -162,11 +193,19 @@ export function CmsOrdersPanel({ adminToken }: CmsOrdersPanelProps) {
           estimatedDelivery: data.order!.estimatedDelivery ?? '',
         },
       }));
+
+      const waNote =
+        data.whatsappNotification?.status === 'sent'
+          ? ` & sent WhatsApp "Order Received" to +${data.whatsappNotification.recipientDigits}`
+          : data.whatsappNotification?.status === 'manual'
+          ? ` & prepared WhatsApp "Order Received" message for +${data.whatsappNotification.recipientDigits}`
+          : '';
+
       setSaveFeedback((prev) => ({
         ...prev,
         [normalizedId]: {
           kind: 'success',
-          message: `Synced to "${data.order!.status}" for customer portal`,
+          message: `Synced to "${data.order!.status}"${waNote}`,
         },
       }));
     } catch {
@@ -198,8 +237,32 @@ export function CmsOrdersPanel({ adminToken }: CmsOrdersPanelProps) {
             Customer Orders &amp; Delivery Status
           </h2>
           <p className="mt-1 text-[13px] text-[#4B5563]">
-            Locate any customer order by Order ID and update its 5-stage delivery status. Changes sync directly to that customer&apos;s Order Status tracker in the Customer Portal.
+            Confirm customer orders to sync the 5-stage portal tracker and automatically dispatch an &ldquo;Order Received&rdquo; message to the customer&apos;s WhatsApp checkout number.
           </p>
+          <div className="mt-2.5 flex flex-wrap items-center gap-3">
+            <label className="inline-flex items-center gap-2 text-[12px] font-medium text-[#111111] cursor-pointer">
+              <input
+                type="checkbox"
+                data-testid="cms-orders-whatsapp-toggle"
+                checked={autoSendWhatsApp}
+                onChange={(e) => setAutoSendWhatsApp(e.target.checked)}
+                className="w-3.5 h-3.5 accent-[#16A34A] cursor-pointer"
+              />
+              <span>Auto-send WhatsApp &ldquo;Order Received&rdquo; on confirm</span>
+            </label>
+            <span
+              data-testid="cms-whatsapp-api-badge"
+              className={`px-2 py-0.5 rounded-md text-[11px] font-medium ${
+                cloudApiConfigured
+                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                  : 'bg-amber-50 text-amber-800 border border-amber-200'
+              }`}
+            >
+              {cloudApiConfigured
+                ? 'WhatsApp Business Cloud API Connected'
+                : 'WhatsApp Business Dispatch Link Active'}
+            </span>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -440,26 +503,107 @@ export function CmsOrdersPanel({ adminToken }: CmsOrdersPanelProps) {
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    data-testid={`cms-order-save-${orderId}`}
-                    disabled={isSaving}
-                    onClick={() => void handleUpdateOrderStatus(orderId)}
-                    className="h-9 px-4 rounded-lg bg-[#FFFE54] hover:bg-[#FFFF7A] border border-black/15 text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 shrink-0"
-                  >
-                    {isSaving ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Updating...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Check className="w-3.5 h-3.5" />
-                        <span>Update Status</span>
-                      </>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {order.status === 'Order Placed' && (
+                      <button
+                        type="button"
+                        data-testid={`cms-order-confirm-${orderId}`}
+                        disabled={isSaving}
+                        onClick={() =>
+                          void handleUpdateOrderStatus(orderId, {
+                            overrideStatus: 'Order Processing',
+                            forceSendWhatsApp: true,
+                          })
+                        }
+                        className="h-9 px-4 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>Confirm &amp; Send WhatsApp</span>
+                      </button>
                     )}
-                  </button>
+
+                    <button
+                      type="button"
+                      data-testid={`cms-order-save-${orderId}`}
+                      disabled={isSaving}
+                      onClick={() => void handleUpdateOrderStatus(orderId)}
+                      className="h-9 px-4 rounded-lg bg-[#FFFE54] hover:bg-[#FFFF7A] border border-black/15 text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      {isSaving ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Updating...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Update Status</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
+
+                {order.whatsappNotification && (
+                  <div
+                    data-testid={`cms-order-whatsapp-status-${orderId}`}
+                    className={`rounded-xl border p-3.5 space-y-2 ${
+                      order.whatsappNotification.status === 'failed'
+                        ? 'bg-red-50/70 border-red-200'
+                        : 'bg-emerald-50/70 border-emerald-200'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[#111111]">
+                        <MessageCircle className="w-4 h-4 text-[#16A34A] shrink-0" />
+                        <span>
+                          WhatsApp &ldquo;Order Received&rdquo; ·{' '}
+                          {order.whatsappNotification.recipientDigits
+                            ? `+${order.whatsappNotification.recipientDigits}`
+                            : 'No phone'}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                            order.whatsappNotification.status === 'sent'
+                              ? 'bg-emerald-600 text-white'
+                              : order.whatsappNotification.status === 'manual'
+                              ? 'bg-[#FFFE54] text-[#0A0A0A] border border-black/15'
+                              : 'bg-red-600 text-white'
+                          }`}
+                        >
+                          {order.whatsappNotification.status === 'sent'
+                            ? 'Auto-Sent via Cloud API'
+                            : order.whatsappNotification.status === 'manual'
+                            ? 'Dispatch Link Ready'
+                            : 'Needs Attention'}
+                        </span>
+                      </div>
+
+                      {order.whatsappNotification.whatsappUrl && (
+                        <a
+                          href={order.whatsappNotification.whatsappUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-testid={`cms-order-whatsapp-link-${orderId}`}
+                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-[12px] font-medium transition-colors"
+                        >
+                          <span>Open WhatsApp Business</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                    </div>
+
+                    {order.whatsappNotification.note && (
+                      <p className="text-[11.5px] text-[#374151]">
+                        {order.whatsappNotification.note}
+                      </p>
+                    )}
+
+                    <pre className="whitespace-pre-wrap rounded-lg bg-white/90 border border-black/[0.06] px-3 py-2 text-[11.5px] leading-[1.45] text-[#1F2937] font-sans">
+                      {order.whatsappNotification.messageText}
+                    </pre>
+                  </div>
+                )}
 
                 {feedback && (
                   <div

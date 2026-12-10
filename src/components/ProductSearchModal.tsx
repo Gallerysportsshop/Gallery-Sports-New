@@ -7,7 +7,9 @@ import {
   ShopProduct,
   calculateCartTotals,
   filterProducts,
+  isProductInStock,
   resolveProductPrice,
+  resolveProductStock,
 } from '../data/shopData';
 import type { CartItem } from '../data/shopData';
 
@@ -63,6 +65,7 @@ export function ProductSearchModal({
     selectedVariants[product.id] ?? product.variants[0] ?? 'Standard';
 
   const handleAdd = (product: ShopProduct) => {
+    if (!isProductInStock(product)) return;
     const variant = getActiveVariant(product);
     onAddToCart(product, variant, 1);
     setJustAddedId(product.id);
@@ -214,6 +217,8 @@ export function ProductSearchModal({
                   {results.map((product) => {
                     const activeVariant = getActiveVariant(product);
                     const activePrice = resolveProductPrice(product, activeVariant);
+                    const inStock = isProductInStock(product);
+                    const stockCount = resolveProductStock(product);
                     const isAdded = justAddedId === product.id;
                     const categoryLabel =
                       categories.find((c) => c.id === product.category)?.label ??
@@ -310,18 +315,23 @@ export function ProductSearchModal({
                             })}
                           </div>
 
-                          <div className="pt-1 flex items-center gap-2">
+                          <div className="pt-1 flex items-center justify-between gap-2">
                             <button
                               type="button"
                               data-testid={`search-add-${product.id}`}
+                              disabled={!inStock}
                               onClick={() => handleAdd(product)}
-                              className={`h-8 px-3.5 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                                isAdded
-                                  ? 'bg-[#01233E] text-white'
-                                  : 'bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A]'
+                              className={`h-8 px-3.5 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                                !inStock
+                                  ? 'bg-[#E5E7EB] text-[#6B7280] cursor-not-allowed'
+                                  : isAdded
+                                  ? 'bg-[#01233E] text-white cursor-pointer'
+                                  : 'bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A] cursor-pointer'
                               }`}
                             >
-                              {isAdded ? (
+                              {!inStock ? (
+                                <span>Stock Out</span>
+                              ) : isAdded ? (
                                 <>
                                   <Check className="w-3.5 h-3.5" />
                                   <span>Added</span>
@@ -333,6 +343,28 @@ export function ProductSearchModal({
                                 </>
                               )}
                             </button>
+
+                            <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium shrink-0">
+                              <span className="relative flex h-2 w-2" aria-hidden="true">
+                                <span
+                                  className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                                    inStock ? 'bg-emerald-400' : 'bg-red-400'
+                                  }`}
+                                />
+                                <span
+                                  className={`relative inline-flex rounded-full h-2 w-2 ${
+                                    inStock ? 'bg-emerald-500' : 'bg-red-500'
+                                  }`}
+                                />
+                              </span>
+                              <span className={inStock ? 'text-emerald-700' : 'text-red-600'}>
+                                {inStock
+                                  ? typeof stockCount === 'number'
+                                    ? `In Stock (${stockCount})`
+                                    : 'In Stock'
+                                  : 'Stock Out'}
+                              </span>
+                            </span>
                           </div>
                         </div>
                       </article>

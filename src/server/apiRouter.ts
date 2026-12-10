@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createCmsAuthService } from './cmsAuth.ts';
 import { createCustomerStore } from './customerStore.ts';
 import { createOrderStore, isValidOrderStatusInput } from './orderStore.ts';
+import { createWhatsAppNotifier } from './whatsappNotifier.ts';
 
 export interface ApiAppOptions {
   dataDir: string;
@@ -26,6 +27,7 @@ export function registerApiRoutes(
   const customerStore = createCustomerStore(process.env, {
     storageFilePath: customersFilePath,
   });
+  const whatsappNotifier = createWhatsAppNotifier(process.env);
 
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '100kb' }));
@@ -290,10 +292,13 @@ export function registerApiRoutes(
       return;
     }
     const q = typeof req.query.q === 'string' ? req.query.q : '';
-    res.json({ orders: orderStore.listAllOrders(q) });
+    res.json({
+      orders: orderStore.listAllOrders(q),
+      cloudApiConfigured: whatsappNotifier.isCloudApiConfigured(),
+    });
   });
 
-  app.patch('/api/admin/orders/:orderId/status', (req, res) => {
+  app.patch('/api/admin/orders/:orderId/status', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const verified = authService.verifyBearerToken(req.headers.authorization);
     if (!verified.valid) {
@@ -303,21 +308,63 @@ export function registerApiRoutes(
     const body = (req.body ?? {}) as {
       status?: unknown;
       estimatedDelivery?: unknown;
+      sendWhatsApp?: unknown;
+      brandName?: unknown;
     };
     if (!isValidOrderStatusInput(body.status)) {
       res.status(400).json({ error: 'Invalid order delivery status.' });
       return;
     }
-    const updated = orderStore.updateOrderStatus(
+
+    const existing = orderStore.findByOrderId(req.params.orderId);
+    if (!existing) {
+      res.status(404).json({ error: 'Order ID not found.' });
+      return;
+    }
+
+    const shouldNotify =
+      body.sendWhatsApp === true ||
+      (body.sendWhatsApp !== false &&
+        existing.status === 'Order Placed' &&
+        body.status === 'Order Processing');
+
+    const estDelivery =
+      typeof body.estimatedDelivery === 'string' ? body.estimatedDelivery : undefined;
+
+    let updated = orderStore.updateOrderStatus(
       req.params.orderId,
       body.status,
-      typeof body.estimatedDelivery === 'string' ? body.estimatedDelivery : undefined
+      estDelivery
     );
     if (!updated) {
       res.status(404).json({ error: 'Order ID not found.' });
       return;
     }
-    res.json({ order: updated });
+
+    let whatsappNotification = updated.whatsappNotification;
+    if (shouldNotify) {
+      const safeBrand =
+        typeof body.brandName === 'string' && body.brandName.trim()
+          ? body.brandName.trim().slice(0, 60)
+          : 'Gallery Sports';
+      whatsappNotification = await whatsappNotifier.sendOrderReceivedNotification(
+        updated,
+        safeBrand
+      );
+      updated =
+        orderStore.updateOrderStatus(
+          req.params.orderId,
+          body.status,
+          estDelivery,
+          whatsappNotification
+        ) ?? { ...updated, whatsappNotification };
+    }
+
+    res.json({
+      order: updated,
+      whatsappNotification,
+      cloudApiConfigured: whatsappNotifier.isCloudApiConfigured(),
+    });
   });
 
   app.all('/api/*', (_req, res) => {
