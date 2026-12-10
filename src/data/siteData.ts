@@ -105,11 +105,11 @@ export const SITE_DATA: SiteContent = {
     ]
   },
   "hero": {
-    "topBlurb": "Join 20,000+ players and coaches enjoying modern courts and thrilling games.",
-    "headline": "Play Padel. Elevate Your Game.",
-    "subtitle": "Welcome to your space for energy, connection, and unforgettable rallies. Come play with us.",
-    "primaryCtaLabel": "Book a court",
-    "secondaryCtaLabel": "Explore the club",
+    "topBlurb": "Join 5,000+ athletes, clubs, and teams shopping authentic sports gear nationwide.",
+    "headline": "Play Bold. Gear Up With Gallery Sports.",
+    "subtitle": "Your destination for original jerseys, performance sportswear, indoor & outdoor equipment, and custom team kits across Bangladesh.",
+    "primaryCtaLabel": "Shop Collection",
+    "secondaryCtaLabel": "Custom Team Kits",
     "backgroundImage": "/src/assets/images/hero_padel_player_1796308796653.jpg",
     "avatarImages": [
       "/src/assets/images/hero_padel_player_1796308796653.jpg",
