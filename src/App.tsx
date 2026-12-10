@@ -4,6 +4,7 @@ import { AboutImpactSection } from './components/AboutImpactSection';
 import { AboutPage } from './components/AboutPage';
 import { BottomCtaAndFooter } from './components/BottomCtaAndFooter';
 import { BrandMarquee } from './components/BrandMarquee';
+import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { CartDrawer } from './components/CartDrawer';
 import { CmsAuthGate, CmsAuthSession } from './components/CmsAuthGate';
 import { CmsPortal } from './components/CmsPortal';
@@ -348,12 +349,17 @@ function AppShell() {
         onBackToSite={() => navigate('home')}
       >
         {(activeSession) => (
-          <CmsPortal
-            adminEmail={activeSession.email}
-            adminToken={activeSession.token}
-            onLockPortal={handleLockCmsPortal}
-            onBackToSite={() => navigate('home')}
-          />
+          <AppErrorBoundary
+            scopeLabel="CMS Studio"
+            onNavigateHome={() => navigate('home')}
+          >
+            <CmsPortal
+              adminEmail={activeSession.email}
+              adminToken={activeSession.token}
+              onLockPortal={handleLockCmsPortal}
+              onBackToSite={() => navigate('home')}
+            />
+          </AppErrorBoundary>
         )}
       </CmsAuthGate>
     );

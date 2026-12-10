@@ -52,41 +52,70 @@ export function generateCustomersDbFileContent(accounts: StoredCustomerAccount[]
   ].join('\n');
 }
 
+function asString(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback;
+}
+
+export function extractSafeErrorMessage(
+  rawError: unknown,
+  fallback = 'An unexpected error occurred.'
+): string {
+  if (typeof rawError === 'string' && rawError.trim()) {
+    return rawError.trim();
+  }
+  if (rawError && typeof rawError === 'object') {
+    const candidate = (rawError as { message?: unknown; error?: unknown }).message;
+    if (typeof candidate === 'string' && candidate.trim()) {
+      return candidate.trim();
+    }
+    const nested = (rawError as { error?: unknown }).error;
+    if (typeof nested === 'string' && nested.trim()) {
+      return nested.trim();
+    }
+  }
+  return fallback;
+}
+
 export function encodeUtf8ToBase64(input: string): string {
   const bytes = new TextEncoder().encode(input);
-  let binary = '';
-  const chunkSize = 0x8000;
+  const chunks: string[] = [];
+  const chunkSize = 0x1000;
   for (let i = 0; i < bytes.length; i += chunkSize) {
-    const slice = bytes.subarray(i, i + chunkSize);
-    binary += String.fromCharCode(...slice);
+    const end = Math.min(i + chunkSize, bytes.length);
+    let chunkStr = '';
+    for (let j = i; j < end; j++) {
+      chunkStr += String.fromCharCode(bytes[j]);
+    }
+    chunks.push(chunkStr);
   }
-  return btoa(binary);
+  return btoa(chunks.join(''));
 }
 
 export function sanitizeGitHubSettings(raw: Partial<GitHubSyncSettings>): GitHubSyncSettings {
-  const cleanedPath = (raw.filePath ?? DEFAULT_GITHUB_SETTINGS.filePath)
+  const safeRaw: Partial<GitHubSyncSettings> =
+    raw && typeof raw === 'object' ? raw : {};
+  const cleanedPath = asString(safeRaw.filePath, DEFAULT_GITHUB_SETTINGS.filePath)
     .trim()
     .replace(/^\/+/, '');
-  const cleanedCustomersPath = (
-    raw.customersFilePath ??
-    DEFAULT_GITHUB_SETTINGS.customersFilePath ??
-    DEFAULT_CUSTOMERS_FILE_PATH
+  const cleanedCustomersPath = asString(
+    safeRaw.customersFilePath,
+    DEFAULT_GITHUB_SETTINGS.customersFilePath ?? DEFAULT_CUSTOMERS_FILE_PATH
   )
     .trim()
     .replace(/^\/+/, '');
   return {
-    token: (raw.token ?? '').trim(),
-    repo: (raw.repo ?? '')
+    token: asString(safeRaw.token).trim(),
+    repo: asString(safeRaw.repo)
       .trim()
       .replace(/^https?:\/\/github\.com\//i, '')
       .replace(/^\/+|\/+$/g, '')
       .replace(/\.git$/i, '')
       .replace(/^\/+|\/+$/g, ''),
-    branch: (raw.branch ?? DEFAULT_GITHUB_SETTINGS.branch).trim() || 'main',
+    branch: asString(safeRaw.branch, DEFAULT_GITHUB_SETTINGS.branch).trim() || 'main',
     filePath: cleanedPath || 'src/data/siteData.ts',
     customersFilePath: cleanedCustomersPath || DEFAULT_CUSTOMERS_FILE_PATH,
     commitMessage:
-      (raw.commitMessage ?? DEFAULT_GITHUB_SETTINGS.commitMessage).trim() ||
+      asString(safeRaw.commitMessage, DEFAULT_GITHUB_SETTINGS.commitMessage).trim() ||
       DEFAULT_GITHUB_SETTINGS.commitMessage,
   };
 }
@@ -138,10 +167,30 @@ export function loadGitHubSettings(): GitHubSyncSettings {
   try {
     const raw = window.localStorage.getItem(GITHUB_SETTINGS_STORAGE_KEY);
     if (!raw) return DEFAULT_GITHUB_SETTINGS;
-    const parsed = JSON.parse(raw) as Partial<GitHubSyncSettings>;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return DEFAULT_GITHUB_SETTINGS;
+    }
+    const obj = parsed as Record<string, unknown>;
     return {
-      ...DEFAULT_GITHUB_SETTINGS,
-      ...parsed,
+      token: typeof obj.token === 'string' ? obj.token : DEFAULT_GITHUB_SETTINGS.token,
+      repo: typeof obj.repo === 'string' ? obj.repo : DEFAULT_GITHUB_SETTINGS.repo,
+      branch:
+        typeof obj.branch === 'string' && obj.branch.trim()
+          ? obj.branch
+          : DEFAULT_GITHUB_SETTINGS.branch,
+      filePath:
+        typeof obj.filePath === 'string' && obj.filePath.trim()
+          ? obj.filePath
+          : DEFAULT_GITHUB_SETTINGS.filePath,
+      customersFilePath:
+        typeof obj.customersFilePath === 'string' && obj.customersFilePath.trim()
+          ? obj.customersFilePath
+          : DEFAULT_GITHUB_SETTINGS.customersFilePath,
+      commitMessage:
+        typeof obj.commitMessage === 'string' && obj.commitMessage.trim()
+          ? obj.commitMessage
+          : DEFAULT_GITHUB_SETTINGS.commitMessage,
     };
   } catch {
     return DEFAULT_GITHUB_SETTINGS;
@@ -199,12 +248,13 @@ export async function publishTextFileToGitHub(
 
   if (getRes.ok) {
     const data = (await getRes.json()) as { sha?: string };
-    existingSha = data.sha;
+    existingSha = typeof data?.sha === 'string' ? data.sha : undefined;
   } else if (getRes.status !== 404) {
-    const errPayload = (await getRes.json().catch(() => ({}))) as { message?: string };
+    const errPayload = (await getRes.json().catch(() => ({}))) as { message?: unknown };
+    const msg = extractSafeErrorMessage(errPayload?.message, '');
     throw new Error(
-      errPayload.message
-        ? `GitHub read failed (${getRes.status}): ${errPayload.message}`
+      msg
+        ? `GitHub read failed (${getRes.status}): ${msg}`
         : `GitHub read failed with status ${getRes.status}.`
     );
   }
@@ -234,27 +284,30 @@ export async function publishTextFileToGitHub(
   });
 
   if (!putRes.ok) {
-    const errPayload = (await putRes.json().catch(() => ({}))) as { message?: string };
+    const errPayload = (await putRes.json().catch(() => ({}))) as { message?: unknown };
+    const msg = extractSafeErrorMessage(errPayload?.message, '');
     throw new Error(
-      errPayload.message
-        ? `GitHub commit failed (${putRes.status}): ${errPayload.message}`
+      msg
+        ? `GitHub commit failed (${putRes.status}): ${msg}`
         : `GitHub commit failed with status ${putRes.status}.`
     );
   }
 
   const putData = (await putRes.json()) as {
-    commit?: { sha?: string; html_url?: string };
-    content?: { html_url?: string };
+    commit?: { sha?: unknown; html_url?: unknown };
+    content?: { html_url?: unknown };
   };
 
   return {
-    commitSha: putData.commit?.sha ?? '',
+    commitSha: typeof putData.commit?.sha === 'string' ? putData.commit.sha : '',
     commitUrl:
-      putData.commit?.html_url ??
-      `https://github.com/${repo}/commits/${encodeURIComponent(branch)}`,
+      typeof putData.commit?.html_url === 'string'
+        ? putData.commit.html_url
+        : `https://github.com/${repo}/commits/${encodeURIComponent(branch)}`,
     fileUrl:
-      putData.content?.html_url ??
-      `https://github.com/${repo}/blob/${encodeURIComponent(branch)}/${filePath}`,
+      typeof putData.content?.html_url === 'string'
+        ? putData.content.html_url
+        : `https://github.com/${repo}/blob/${encodeURIComponent(branch)}/${filePath}`,
     action: existingSha ? 'updated' : 'created',
   };
 }

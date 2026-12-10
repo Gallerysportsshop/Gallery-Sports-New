@@ -276,10 +276,19 @@ export function registerApiRoutes(
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
     }
+    const rawServerRepo = (process.env.GITHUB_REPO ?? '')
+      .trim()
+      .replace(/^https?:\/\/github\.com\//i, '')
+      .replace(/^\/+|\/+$/g, '')
+      .replace(/\.git$/i, '')
+      .replace(/^\/+|\/+$/g, '');
+    const rawServerBranch = (process.env.GITHUB_BRANCH ?? 'main').trim() || 'main';
     res.json({
       customers: customerStore.listPublicAdminCustomers(),
       accountsForGitHub: customerStore.listStoredAccounts(),
       serverGitHubConfigured: customerStore.isServerGitHubConfigured(),
+      serverGitHubRepo: /^[^/\s]+\/[^/\s]+$/.test(rawServerRepo) ? rawServerRepo : '',
+      serverGitHubBranch: rawServerBranch,
     });
   });
 

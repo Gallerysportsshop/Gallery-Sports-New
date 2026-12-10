@@ -62,6 +62,7 @@ import type { StoredCustomerAccount } from '../data/customersDb';
 import {
   GitHubSyncSettings,
   clearGitHubTokenInStorage,
+  extractSafeErrorMessage,
   generateSiteDataFileContent,
   loadGitHubSettings,
   publishCustomersDbToGitHub,
@@ -202,6 +203,11 @@ export function CmsPortal({
   const allCards = useMemo<CmsCardDescriptor[]>(() => {
     const cards: CmsCardDescriptor[] = [];
 
+    const safeBrandName =
+      typeof content.global?.brandName === 'string' && content.global.brandName.trim()
+        ? content.global.brandName.trim()
+        : 'Gallery Sports';
+
     // Company Logo, Browser Tab Icon & Navbar
     cards.push({
       id: 'company-logo',
@@ -210,7 +216,7 @@ export function CmsPortal({
       subtitle: 'Navbar Logo, Browser Tab Icon/Title & Menu Links',
       thumbnail: content.global.brandLogoUrl,
       isLogoThumb: true,
-      monogram: content.global.brandName.charAt(0).toUpperCase() || 'G',
+      monogram: safeBrandName.charAt(0).toUpperCase() || 'G',
       metricLeft: '8 fields',
       metricRight: content.global.faviconUrl
         ? 'Custom tab icon'
@@ -233,7 +239,7 @@ export function CmsPortal({
       subtitle: 'Replace Minimal White Footer Logo Independently',
       thumbnail: content.global.footerLogoUrl || content.global.brandLogoUrl,
       isLogoThumb: true,
-      monogram: content.global.brandName.charAt(0).toUpperCase() || 'G',
+      monogram: safeBrandName.charAt(0).toUpperCase() || 'G',
       metricLeft: 'White Footer',
       metricRight: content.global.footerLogoUrl ? 'Custom footer' : 'Follows Header',
       progressPercent: 100,
@@ -597,8 +603,10 @@ export function CmsPortal({
     content.shopPage.products.forEach((prod) => {
       const catLabel =
         content.shopPage.categories.find((c) => c.id === prod.category)?.label ??
-        prod.category;
-      const optionPrices = prod.variants.map((v) => resolveProductPrice(prod, v));
+        prod.category ??
+        'Gear';
+      const safeVariants = Array.isArray(prod.variants) ? prod.variants : [];
+      const optionPrices = safeVariants.map((v) => resolveProductPrice(prod, v));
       const minPrice = optionPrices.length > 0 ? Math.min(...optionPrices) : prod.price;
       const maxPrice = optionPrices.length > 0 ? Math.max(...optionPrices) : prod.price;
       const priceLabel = minPrice === maxPrice ? `৳${minPrice}` : `৳${minPrice}–৳${maxPrice}`;
@@ -790,7 +798,21 @@ export function CmsPortal({
   };
 
   const handleCopyUpdatedCode = async () => {
-    const code = generateSiteDataFileContent(content);
+    let code = '';
+    try {
+      code = generateSiteDataFileContent(content);
+    } catch (error) {
+      setPublishStatus({
+        kind: 'error',
+        message: extractSafeErrorMessage(
+          error,
+          'Unable to generate code snapshot. Try using Publish to Live Site directly.'
+        ),
+      });
+      setSidebarArea('github');
+      return;
+    }
+
     let copied = false;
 
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -836,24 +858,27 @@ export function CmsPortal({
   };
 
   const handlePublishToLiveSite = async () => {
-    const validation = validateGitHubSettings(githubSettings);
-    if (!validation.isValid) {
-      setPublishStatus({
-        kind: 'error',
-        message:
-          validation.error ||
-          'Please configure your GitHub Personal Access Token, repository, branch, and file path before publishing.',
-      });
-      setSidebarArea('github');
-      return;
-    }
-
-    setPublishStatus({
-      kind: 'loading',
-      message: `Fetching latest SHA and committing ${validation.settings.filePath} to ${validation.settings.repo} (${validation.settings.branch})...`,
-    });
-
     try {
+      const validation = validateGitHubSettings(githubSettings);
+      if (!validation.isValid) {
+        setPublishStatus({
+          kind: 'error',
+          message:
+            validation.error ||
+            'Please configure your GitHub Personal Access Token, repository, branch, and file path before publishing.',
+        });
+        setSidebarArea('github');
+        if (typeof window !== 'undefined') {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        return;
+      }
+
+      setPublishStatus({
+        kind: 'loading',
+        message: `Fetching latest SHA and committing ${validation.settings.filePath} to ${validation.settings.repo} (${validation.settings.branch})...`,
+      });
+
       const result = await publishSiteDataToGitHub(validation.settings, content);
       markAsPublished();
 
@@ -888,10 +913,10 @@ export function CmsPortal({
     } catch (error) {
       setPublishStatus({
         kind: 'error',
-        message:
-          error instanceof Error
-            ? error.message
-            : 'Unable to publish to GitHub. Check your token permissions and repository settings.',
+        message: extractSafeErrorMessage(
+          error,
+          'Unable to publish to GitHub. Check your token permissions and repository settings.'
+        ),
       });
     }
   };
@@ -3722,10 +3747,15 @@ export function CmsPortal({
               <ArrowLeft className="w-4 h-4" />
             </button>
             <div className="w-8 h-8 rounded-lg bg-[#0A0A0A] text-[#FFFE54] flex items-center justify-center font-bold text-[14px] shrink-0">
-              {content.global.brandName.trim().charAt(0).toUpperCase() || 'G'}
+              {(typeof content.global?.brandName === 'string'
+                ? content.global.brandName.trim().charAt(0).toUpperCase()
+                : '') || 'G'}
             </div>
             <h1 className="text-[18px] sm:text-[20px] font-medium tracking-[-0.02em] text-[#111111] truncate">
-              {content.global.brandName}® Studio
+              {(typeof content.global?.brandName === 'string' && content.global.brandName.trim()
+                ? content.global.brandName.trim()
+                : 'Gallery Sports')}
+              ® Studio
             </h1>
             {adminEmail && (
               <span

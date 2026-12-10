@@ -30,10 +30,22 @@ export function CmsProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const hasUnsavedChanges = useMemo(
-    () => JSON.stringify(content) !== JSON.stringify(publishedSnapshot),
-    [content, publishedSnapshot]
-  );
+  const publishedSnapshotJson = useMemo(() => {
+    try {
+      return JSON.stringify(publishedSnapshot);
+    } catch {
+      return '';
+    }
+  }, [publishedSnapshot]);
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (content === publishedSnapshot) return false;
+    try {
+      return JSON.stringify(content) !== publishedSnapshotJson;
+    } catch {
+      return true;
+    }
+  }, [content, publishedSnapshot, publishedSnapshotJson]);
 
   const updateContent = (updater: (prev: SiteContent) => SiteContent) => {
     setContent((prev) => updater(prev));

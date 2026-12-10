@@ -133,8 +133,8 @@ export function createCmsAuthService(
   env: Record<string, string | undefined> = process.env,
   options: CmsAuthServiceOptions = {}
 ) {
-  const sessionSecret =
-    env.CMS_SESSION_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
+  const getEnvPassword = (): string => (env.CMS_ADMIN_PASSWORD ?? '').trim();
+
   const storagePath = options.storageFilePath
     ? path.resolve(options.storageFilePath)
     : undefined;
@@ -151,6 +151,25 @@ export function createCmsAuthService(
     }
   }
 
+  const deriveFallbackSecret = (): string => {
+    const envPwd = getEnvPassword();
+    if (envPwd.length > 0) {
+      return crypto
+        .createHmac('sha256', 'gallery-sports-cms-session-v1')
+        .update(envPwd)
+        .digest('hex');
+    }
+    if (claimedRecord?.hash) {
+      return crypto
+        .createHmac('sha256', 'gallery-sports-cms-claimed-v1')
+        .update(claimedRecord.hash)
+        .digest('hex');
+    }
+    return crypto.randomBytes(32).toString('hex');
+  };
+
+  const sessionSecret = env.CMS_SESSION_SECRET?.trim() || deriveFallbackSecret();
+
   const persistClaimedRecord = (record: PasswordRecord) => {
     if (!storagePath) return;
     try {
@@ -163,8 +182,6 @@ export function createCmsAuthService(
 
   const revokedJtis = new Set<string>();
   const attemptsByIp = new Map<string, AttemptEntry>();
-
-  const getEnvPassword = (): string => (env.CMS_ADMIN_PASSWORD ?? '').trim();
 
   const getStatus = (): CmsAuthStatus => {
     if (getEnvPassword().length > 0) {

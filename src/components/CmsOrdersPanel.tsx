@@ -20,6 +20,7 @@ import {
   getOrderStatusIndex,
   normalizeOrderId,
 } from '../data/customerPortalData';
+import { extractSafeErrorMessage } from '../data/githubSync';
 
 interface CmsOrdersPanelProps {
   adminToken?: string;
@@ -64,13 +65,13 @@ export function CmsOrdersPanel({
         },
         cache: 'no-store',
       });
-      const data = (await response.json()) as {
+      const data = (await response.json().catch(() => ({}))) as {
         orders?: CustomerOrderRecord[];
         cloudApiConfigured?: boolean;
-        error?: string;
+        error?: unknown;
       };
       if (!response.ok || !Array.isArray(data.orders)) {
-        setLoadError(data.error || 'Unable to load customer orders.');
+        setLoadError(extractSafeErrorMessage(data?.error, 'Unable to load customer orders.'));
         return;
       }
 
@@ -159,11 +160,11 @@ export function CmsOrdersPanel({
         }
       );
 
-      const data = (await response.json()) as {
+      const data = (await response.json().catch(() => ({}))) as {
         order?: CustomerOrderRecord;
         whatsappNotification?: WhatsAppNotificationRecord;
         cloudApiConfigured?: boolean;
-        error?: string;
+        error?: unknown;
       };
 
       if (!response.ok || !data.order) {
@@ -171,7 +172,7 @@ export function CmsOrdersPanel({
           ...prev,
           [normalizedId]: {
             kind: 'error',
-            message: data.error || 'Failed to update status.',
+            message: extractSafeErrorMessage(data?.error, 'Failed to update status.'),
           },
         }));
         return;

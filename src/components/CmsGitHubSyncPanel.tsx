@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -22,6 +22,7 @@ import {
   DEFAULT_CUSTOMERS_FILE_PATH,
   GitHubPublishResult,
   GitHubSyncSettings,
+  extractSafeErrorMessage,
   generateCustomersDbFileContent,
   generateSiteDataFileContent,
   publishCustomersDbToGitHub,
@@ -84,8 +85,23 @@ export function CmsGitHubSyncPanel({
   const [copiedCustomersCode, setCopiedCustomersCode] = useState(false);
   const [showCustomersCodePreview, setShowCustomersCodePreview] = useState(false);
 
-  const generatedCode = generateSiteDataFileContent(content);
-  const generatedCustomersCode = generateCustomersDbFileContent(accountsForGitHub);
+  const generatedCode = useMemo(() => {
+    if (!showCodePreview) return '';
+    try {
+      return generateSiteDataFileContent(content);
+    } catch {
+      return '// Unable to render code preview in memory. Use Publish to Live Site directly.';
+    }
+  }, [showCodePreview, content]);
+
+  const generatedCustomersCode = useMemo(() => {
+    if (!showCustomersCodePreview) return '';
+    try {
+      return generateCustomersDbFileContent(accountsForGitHub);
+    } catch {
+      return '// Unable to render customer DB preview.';
+    }
+  }, [showCustomersCodePreview, accountsForGitHub]);
 
   const updateField = <K extends keyof GitHubSyncSettings>(
     key: K,
@@ -111,10 +127,14 @@ export function CmsGitHubSyncPanel({
         customers?: AdminCustomerRow[];
         accountsForGitHub?: StoredCustomerAccount[];
         serverGitHubConfigured?: boolean;
-        error?: string;
+        serverGitHubRepo?: string;
+        serverGitHubBranch?: string;
+        error?: unknown;
       };
       if (!res.ok) {
-        setCustomerLoadError(data.error || 'Unable to load customer database.');
+        setCustomerLoadError(
+          extractSafeErrorMessage(data?.error, 'Unable to load customer database.')
+        );
         return null;
       }
       const nextCustomers = Array.isArray(data.customers) ? data.customers : [];
@@ -122,6 +142,19 @@ export function CmsGitHubSyncPanel({
       setCustomers(nextCustomers);
       setAccountsForGitHub(nextAccounts);
       setServerGitHubConfigured(Boolean(data.serverGitHubConfigured));
+
+      const serverRepo =
+        typeof data.serverGitHubRepo === 'string' ? data.serverGitHubRepo.trim() : '';
+      const serverBranch =
+        typeof data.serverGitHubBranch === 'string' ? data.serverGitHubBranch.trim() : '';
+      if (serverRepo && !settings.repo.trim()) {
+        onChangeSettings({
+          ...settings,
+          repo: serverRepo,
+          branch: settings.branch.trim() || serverBranch || 'main',
+        });
+      }
+
       return nextAccounts;
     } catch {
       setCustomerLoadError('Network error while loading registered customers.');
@@ -164,19 +197,20 @@ export function CmsGitHubSyncPanel({
     } catch (error) {
       setCustomerSyncStatus({
         kind: 'error',
-        message:
-          error instanceof Error
-            ? error.message
-            : 'Unable to sync customer database to GitHub.',
+        message: extractSafeErrorMessage(
+          error,
+          'Unable to sync customer database to GitHub.'
+        ),
       });
     }
   };
 
   const handleCopyCustomersCode = async () => {
+    const codeText = generateCustomersDbFileContent(accountsForGitHub);
     let copied = false;
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(generatedCustomersCode);
+        await navigator.clipboard.writeText(codeText);
         copied = true;
       } catch {
         copied = false;
@@ -185,7 +219,7 @@ export function CmsGitHubSyncPanel({
     if (!copied && typeof document !== 'undefined') {
       try {
         const textarea = document.createElement('textarea');
-        textarea.value = generatedCustomersCode;
+        textarea.value = codeText;
         textarea.setAttribute('readonly', 'true');
         textarea.style.position = 'fixed';
         textarea.style.opacity = '0';
@@ -288,7 +322,11 @@ export function CmsGitHubSyncPanel({
                 placeholder="ghp_... or github_pat_..."
                 autoComplete="off"
                 spellCheck={false}
-                className="w-full h-10 pl-3.5 pr-10 rounded-lg border border-black/[0.12] bg-white text-[13.5px] text-[#111111] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#111111]/15"
+                className={`w-full h-10 pl-3.5 pr-10 rounded-lg border bg-white text-[13.5px] text-[#111111] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#111111]/15 ${
+                  publishStatus.kind === 'error' && !settings.token.trim()
+                    ? 'border-red-400 ring-2 ring-red-100'
+                    : 'border-black/[0.12]'
+                }`}
               />
               <button
                 type="button"
@@ -321,7 +359,11 @@ export function CmsGitHubSyncPanel({
               onChange={(e) => updateField('repo', e.target.value)}
               placeholder="shoikotzaman-gss/gallery-sports"
               spellCheck={false}
-              className="w-full h-10 px-3.5 rounded-lg border border-black/[0.12] bg-white text-[13.5px] text-[#111111] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#111111]/15"
+              className={`w-full h-10 px-3.5 rounded-lg border bg-white text-[13.5px] text-[#111111] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#111111]/15 ${
+                publishStatus.kind === 'error' && !settings.repo.trim()
+                  ? 'border-red-400 ring-2 ring-red-100'
+                  : 'border-black/[0.12]'
+              }`}
             />
           </div>
 
@@ -424,14 +466,17 @@ export function CmsGitHubSyncPanel({
             )}
 
             <div className="min-w-0 flex-1 space-y-1">
-              <p className="font-medium leading-[1.4]">{publishStatus.message}</p>
+              <p className="font-medium leading-[1.4]">
+                {extractSafeErrorMessage(publishStatus.message, 'Update status available.')}
+              </p>
               {publishStatus.kind === 'success' && publishStatus.result && (
                 <div className="flex flex-wrap items-center gap-3 text-[12px] text-green-800/90 pt-0.5">
-                  {publishStatus.result.commitSha && (
-                    <span className="font-mono bg-green-100 px-2 py-0.5 rounded">
-                      SHA: {publishStatus.result.commitSha.slice(0, 7)}
-                    </span>
-                  )}
+                  {typeof publishStatus.result.commitSha === 'string' &&
+                    publishStatus.result.commitSha.length > 0 && (
+                      <span className="font-mono bg-green-100 px-2 py-0.5 rounded">
+                        SHA: {publishStatus.result.commitSha.slice(0, 7)}
+                      </span>
+                    )}
                   <a
                     href={publishStatus.result.commitUrl}
                     target="_blank"
@@ -559,23 +604,35 @@ export function CmsGitHubSyncPanel({
 
         {customers.length > 0 ? (
           <div className="rounded-xl border border-black/[0.08] overflow-hidden divide-y divide-black/[0.06]">
-            {customers.map((cust) => (
-              <div
-                key={cust.id}
-                className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px]"
-              >
-                <div className="min-w-0">
-                  <span className="font-medium text-[#111111]">{cust.fullName}</span>
-                  <span className="text-[#6B7280] ml-2">
-                    {[cust.email, cust.phone].filter(Boolean).join(' · ') || 'No contact set'}
-                  </span>
+            {customers.map((cust, idx) => {
+              const safeName =
+                typeof cust?.fullName === 'string' && cust.fullName.trim()
+                  ? cust.fullName
+                  : 'Registered Customer';
+              const contactLine = [cust?.email, cust?.phone]
+                .filter((val): val is string => typeof val === 'string' && val.trim().length > 0)
+                .join(' · ');
+              const safeCity = typeof cust?.city === 'string' ? cust.city.trim() : '';
+              const safeDate =
+                typeof cust?.createdAt === 'string' ? cust.createdAt.slice(0, 10) : '';
+              return (
+                <div
+                  key={cust?.id || `cust-row-${idx}`}
+                  className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px]"
+                >
+                  <div className="min-w-0">
+                    <span className="font-medium text-[#111111]">{safeName}</span>
+                    <span className="text-[#6B7280] ml-2">
+                      {contactLine || 'No contact set'}
+                    </span>
+                  </div>
+                  <div className="text-[#6B7280] text-[12px] shrink-0">
+                    {safeCity ? `${safeCity} · ` : ''}
+                    {safeDate}
+                  </div>
                 </div>
-                <div className="text-[#6B7280] text-[12px] shrink-0">
-                  {cust.city ? `${cust.city} · ` : ''}
-                  {cust.createdAt.slice(0, 10)}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         ) : (
           <p className="text-[12.5px] text-[#6B7280] py-1">

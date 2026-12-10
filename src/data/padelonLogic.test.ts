@@ -46,6 +46,7 @@ import {
 } from './cmsData';
 import {
   encodeUtf8ToBase64,
+  extractSafeErrorMessage,
   generateCustomersDbFileContent,
   generateSiteDataFileContent,
   publishCustomersDbToGitHub,
@@ -1231,5 +1232,52 @@ test('WhatsApp Order Received automation normalizes local phone numbers, builds 
   assert.equal(sentRes.mode, 'cloud-api');
   assert.equal(sentRes.messageId, 'wamid.test.123');
   assert.ok(capturedBody.includes('8801753557125'));
+});
+
+test('encodeUtf8ToBase64 handles multi-MB UTF-8 + Taka payloads without stack overflow, and malformed settings/errors coerce safely', () => {
+  const bigUnicode = 'Gallery Sports ৳450 — '.repeat(120_000); // ~2.8 MB UTF-8
+  const b64 = encodeUtf8ToBase64(bigUnicode);
+  assert.equal(Buffer.from(b64, 'base64').toString('utf8'), bigUnicode);
+
+  const sanitizedNull = sanitizeGitHubSettings({
+    token: null as unknown as string,
+    repo: 123 as unknown as string,
+    branch: null as unknown as string,
+    filePath: undefined,
+    commitMessage: {} as unknown as string,
+  });
+  assert.equal(sanitizedNull.token, '');
+  assert.equal(sanitizedNull.repo, '');
+  assert.equal(sanitizedNull.branch, 'main');
+  assert.equal(sanitizedNull.filePath, 'src/data/siteData.ts');
+
+  assert.equal(
+    extractSafeErrorMessage({ message: 'Payload error' }, 'fallback'),
+    'Payload error'
+  );
+  assert.equal(
+    extractSafeErrorMessage({ error: 'Nested error' }, 'fallback'),
+    'Nested error'
+  );
+  assert.equal(extractSafeErrorMessage({ unexpected: 42 }, 'fallback'), 'fallback');
+});
+
+test('CMS auth tokens issued for iftekharalamifti2213@gmail.com verify across cold-start instances sharing CMS_ADMIN_PASSWORD', () => {
+  const env = { CMS_ADMIN_PASSWORD: 'shared-admin-secret-2026' };
+  const instanceA = createCmsAuthService(env);
+  const instanceB = createCmsAuthService(env);
+
+  const loginRes = instanceA.login({
+    email: 'iftekharalamifti2213@gmail.com',
+    password: 'shared-admin-secret-2026',
+  });
+  assert.equal(loginRes.ok, true);
+  assert.ok(loginRes.token);
+
+  const verifiedOnB = instanceB.verifyBearerToken(`Bearer ${loginRes.token}`);
+  assert.equal(verifiedOnB.valid, true);
+  if (verifiedOnB.valid) {
+    assert.equal(verifiedOnB.payload.sub, 'iftekharalamifti2213@gmail.com');
+  }
 });
 

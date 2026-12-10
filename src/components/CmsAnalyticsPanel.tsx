@@ -21,6 +21,7 @@ import {
 } from 'recharts';
 import { computeSalesAnalytics, formatTaka } from '../data/analyticsData';
 import type { CustomerOrderRecord } from '../data/customerPortalData';
+import { extractSafeErrorMessage } from '../data/githubSync';
 import { DEFAULT_HUBS, type HubLocation, type ShopProduct } from '../data/shopData';
 
 interface CmsAnalyticsPanelProps {
@@ -59,12 +60,12 @@ export function CmsAnalyticsPanel({
         },
         cache: 'no-store',
       });
-      const data = (await response.json()) as {
+      const data = (await response.json().catch(() => ({}))) as {
         orders?: CustomerOrderRecord[];
-        error?: string;
+        error?: unknown;
       };
       if (!response.ok || !Array.isArray(data.orders)) {
-        setLoadError(data.error || 'Unable to load sales analytics.');
+        setLoadError(extractSafeErrorMessage(data?.error, 'Unable to load sales analytics.'));
         return;
       }
       setOrders(data.orders);
