@@ -5,6 +5,22 @@ export type { StoredCustomerAccount };
 // Synced automatically from the server (when GITHUB_TOKEN is set) or via Admin Portal GitHub Sync.
 export const CUSTOMERS_DB: StoredCustomerAccount[] = [
   {
+    "id": "cust-2876fb3b",
+    "fullName": "Md Iftekhar Alam",
+    "email": "iftekharalamifti2213@gmail.com",
+    "phone": "",
+    "address": "",
+    "city": "",
+    "membershipTier": "Customer",
+    "memberSince": "Dec 2026",
+    "passwordHash": {
+      "salt": "9527b4cd14d5f544f2b72129ae3229b0",
+      "hash": "dbb4ded321314d85a926a4e6c675121c019d4168056db20c7dd6f37518467b894b578c4a5ce80be8e81b389ff83e25ebaaea44f5f567b8b0481d5659b01fc205"
+    },
+    "createdAt": "2026-12-10T16:02:49.550Z",
+    "updatedAt": "2026-12-10T16:02:49.550Z"
+  },
+  {
     "id": "cust-c1fba812",
     "fullName": "Whaheduzzaman Shoikot",
     "email": "shoikotzaman@gmail.com",
