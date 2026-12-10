@@ -549,7 +549,7 @@ export const SITE_DATA: SiteContent = {
       {
         "id": "custom-product-1796921253755",
         "name": "Speedo Compression Skin Shorts (Black)",
-        "category": "outdoor",
+        "category": "clothing",
         "edition": "Pro Stretch • Compression Fit",
         "price": 350,
         "variantPrices": {
