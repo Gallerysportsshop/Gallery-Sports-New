@@ -48,7 +48,7 @@ export const SITE_DATA: SiteContent = {
       {
         "id": "linkedin",
         "label": "LinkedIn",
-        "href": "https://linkedin.com"
+        "href": "https://www.linkedin.com/company/gallery-sports/"
       }
     ],
     "announcementTexts": [
