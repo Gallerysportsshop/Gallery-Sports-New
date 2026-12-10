@@ -566,7 +566,8 @@ export const SITE_DATA: SiteContent = {
           "Dual-Sided Rubber",
           "Multi-Ply Wood Blade",
           "Ergonomic Flared Grip"
-        ]
+        ],
+        "hubId": "jatrabari-hub"
       },
       {
         "id": "custom-product-1796911233147",
@@ -588,7 +589,9 @@ export const SITE_DATA: SiteContent = {
           "3-Star Match Grade",
           "Consistent True Bounce",
           "High-Visibility Orange"
-        ]
+        ],
+        "hubId": "jatrabari-hub",
+        "featured": true
       },
       {
         "id": "custom-product-1796910941065",
@@ -610,7 +613,8 @@ export const SITE_DATA: SiteContent = {
           "108 Classic Cards",
           "Family Party Fun",
           "2–10 Players (Ages 7+)"
-        ]
+        ],
+        "hubId": "jatrabari-hub"
       },
       {
         "id": "custom-product-1796910685728",
@@ -632,7 +636,8 @@ export const SITE_DATA: SiteContent = {
           "168 Action Cards",
           "Brutal +10 Penaltie",
           "2–6 Players (Ages 7+)"
-        ]
+        ],
+        "hubId": "jatrabari-hub"
       },
       {
         "id": "custom-product-1796910142624",
@@ -654,7 +659,9 @@ export const SITE_DATA: SiteContent = {
           "Custom Naruto Shippuden & Akatsuki character artwork",
           "Exclusive special rule",
           "2–10 players (Ages 7+)"
-        ]
+        ],
+        "hubId": "jatrabari-hub",
+        "featured": true
       },
       {
         "id": "custom-product-1796666217094",
@@ -677,7 +684,8 @@ export const SITE_DATA: SiteContent = {
           "High Spin",
           "Easy Control",
           "40mm Safety Ball"
-        ]
+        ],
+        "hubId": "jatrabari-hub"
       },
       {
         "id": "custom-product-1796665007215",
@@ -699,7 +707,9 @@ export const SITE_DATA: SiteContent = {
           "Played on almost all types of courts and international.",
           "Made of high quality chemical fiber and rubber.",
           "Tennis, cricket also can be played with it."
-        ]
+        ],
+        "hubId": "jatrabari-hub",
+        "featured": true
       },
       {
         "id": "padelon-orbit-pickleball-duo",
@@ -724,7 +734,23 @@ export const SITE_DATA: SiteContent = {
           "Small": 650,
           "Medium": 850,
           "Large": 1150
-        }
+        },
+        "hubId": "jatrabari-hub",
+        "featured": true
+      }
+    ],
+    "hubs": [
+      {
+        "id": "jatrabari-hub",
+        "name": "Jatrabari Hub",
+        "city": "Dhaka",
+        "address": "Jatrabi"
+      },
+      {
+        "id": "merul-badda-hub",
+        "name": "Merul Badda Hub",
+        "city": "Dhaka",
+        "address": "Badda"
       }
     ]
   },
