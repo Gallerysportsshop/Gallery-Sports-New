@@ -36,8 +36,8 @@ export const SITE_DATA: SiteContent = {
         "href": "https://www.instagram.com/gallerysportsshop/"
       },
       {
-        "id": "twitter",
-        "label": "Youtube",
+        "id": "youtube",
+        "label": "YouTube",
         "href": "https://www.youtube.com/@gallerysports"
       },
       {

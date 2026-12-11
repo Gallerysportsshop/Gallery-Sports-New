@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, CheckCircle2 } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Loader2, Mail } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useCms } from '../context/CmsContext';
 import {
@@ -15,36 +15,85 @@ interface ContactPageProps {
 
 export function ContactPage({ selectedPlan, onBackHome }: ContactPageProps) {
   const { content } = useCms();
-  const { contactPage } = content;
+  const { contactPage, global } = content;
+  const brandName = global.brandName?.trim() || 'Gallery Sports';
   const [values, setValues] = useState<ContactFormValues>({
     fullName: '',
     email: '',
     phone: '',
     message: selectedPlan
-      ? `Hi Padelon team, I would like to inquire about the ${selectedPlan} membership and book an introductory session.`
+      ? `Hi ${brandName} team, I would like to inquire about the ${selectedPlan} plan.`
       : '',
     plan: selectedPlan,
   });
 
   const [errors, setErrors] = useState<ContactFormErrors>({});
-  const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submittedState, setSubmittedState] = useState<{
+    submitted: boolean;
+    emailSent: boolean;
+    mailtoFallbackUrl?: string;
+  }>({ submitted: false, emailSent: false });
 
   const handleChange = (field: keyof ContactFormValues, nextValue: string) => {
     setValues((prev) => ({ ...prev, [field]: nextValue }));
     if (errors[field as keyof ContactFormErrors]) {
       setErrors((prev) => ({ ...prev, [field]: undefined }));
     }
+    if (submitError) {
+      setSubmitError(null);
+    }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const validation = validateContactForm(values);
     if (!validation.isValid) {
       setErrors(validation.errors);
       return;
     }
+
     setErrors({});
-    setSubmitted(true);
+    setSubmitError(null);
+    setSubmitting(true);
+
+    try {
+      const response = await fetch('/api/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: values.fullName.trim(),
+          email: values.email.trim(),
+          phone: values.phone.trim(),
+          message: values.message.trim(),
+          plan: values.plan,
+        }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        emailSent?: boolean;
+        mailtoFallbackUrl?: string;
+        error?: string;
+      };
+
+      if (!response.ok || !data.ok) {
+        setSubmitError(
+          data.error || 'Unable to send your message right now. Please try again.'
+        );
+        return;
+      }
+
+      setSubmittedState({
+        submitted: true,
+        emailSent: Boolean(data.emailSent),
+        mailtoFallbackUrl: data.mailtoFallbackUrl,
+      });
+    } catch {
+      setSubmitError('Network error while sending your message. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -64,7 +113,7 @@ export function ContactPage({ selectedPlan, onBackHome }: ContactPageProps) {
           <div className="mt-8 w-full max-w-[460px] h-[380px] sm:h-[460px] rounded-2xl overflow-hidden bg-[#01233E]">
             <img
               src={contactPage.image}
-              alt="Focused padel player preparing to serve"
+              alt="Focused sports athlete preparing to serve"
               referrerPolicy="no-referrer"
               style={{ objectPosition: 'center 15%' }}
               className="w-full h-full object-cover"
@@ -79,24 +128,36 @@ export function ContactPage({ selectedPlan, onBackHome }: ContactPageProps) {
           transition={{ duration: 0.5, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
           className="lg:col-span-6 bg-[#F4F6F8] rounded-3xl p-7 sm:p-9"
         >
-          {submitted ? (
-            <div className="py-12 text-center">
+          {submittedState.submitted ? (
+            <div data-testid="contact-confirmation" className="py-12 text-center">
               <div className="w-14 h-14 rounded-full bg-[#FFFE54] text-[#0A0A0A] flex items-center justify-center mx-auto">
                 <CheckCircle2 className="w-7 h-7" />
               </div>
               <h2 className="mt-5 text-[28px] font-medium tracking-[-0.02em] text-[#0A0A0A]">
                 Message Received
               </h2>
-              <p className="mt-2.5 text-[15px] leading-[1.55] text-[#0A0A0A]/70 max-w-[380px] mx-auto">
-                Thank you, {values.fullName}. Our club concierge will reach out to{' '}
-                <span className="font-medium text-[#0A0A0A]">{values.email}</span> shortly to confirm your court or membership details.
+              <p className="mt-2.5 text-[15px] leading-[1.55] text-[#0A0A0A]/70 max-w-[390px] mx-auto">
+                Thank you, {values.fullName}.{' '}
+                {submittedState.emailSent
+                  ? 'Your inquiry has been delivered to our team, and we will reply directly to '
+                  : 'Your inquiry has been saved for our team, and we will reply directly to '}
+                <span className="font-medium text-[#0A0A0A]">{values.email}</span> shortly.
               </p>
 
               <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+                {!submittedState.emailSent && submittedState.mailtoFallbackUrl && (
+                  <a
+                    href={submittedState.mailtoFallbackUrl}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#01233E] text-white text-[14px] font-medium hover:bg-[#042644] transition-colors"
+                  >
+                    <Mail className="w-4 h-4" />
+                    <span>Open Email App</span>
+                  </a>
+                )}
                 <button
                   type="button"
                   onClick={() => {
-                    setSubmitted(false);
+                    setSubmittedState({ submitted: false, emailSent: false });
                     setValues({ fullName: '', email: '', phone: '', message: '' });
                   }}
                   className="px-5 py-2.5 rounded-full bg-white text-[#0A0A0A] text-[14px] font-medium border border-black/10 hover:bg-black/5 transition-colors cursor-pointer"
@@ -106,7 +167,7 @@ export function ContactPage({ selectedPlan, onBackHome }: ContactPageProps) {
                 <button
                   type="button"
                   onClick={onBackHome}
-                  className="px-5 py-2.5 rounded-full bg-[#FFFE54] hover:bg-[#FFFE54] text-[#0A0A0A] text-[14px] font-medium transition-colors cursor-pointer"
+                  className="px-5 py-2.5 rounded-full bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A] text-[14px] font-medium transition-colors cursor-pointer"
                 >
                   Back to Home
                 </button>
@@ -198,13 +259,27 @@ export function ContactPage({ selectedPlan, onBackHome }: ContactPageProps) {
                 )}
               </div>
 
+              {submitError && (
+                <div
+                  role="alert"
+                  className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-[13px] text-red-700"
+                >
+                  {submitError}
+                </div>
+              )}
+
               <button
                 type="submit"
-                className="group relative w-full h-[52px] rounded-full bg-[#FFFE54] hover:bg-[#FFFE54] text-[#0A0A0A] text-[14px] font-medium flex items-center justify-center transition-colors cursor-pointer"
+                disabled={submitting}
+                className="group relative w-full h-[52px] rounded-full bg-[#FFFE54] hover:bg-[#FFFF7A] disabled:opacity-70 disabled:cursor-not-allowed text-[#0A0A0A] text-[14px] font-medium flex items-center justify-center transition-colors cursor-pointer"
               >
-                <span>Send Message</span>
+                <span>{submitting ? 'Sending Message...' : 'Send Message'}</span>
                 <span className="absolute right-1.5 w-10 h-10 rounded-full bg-[#0A0A0A] text-white flex items-center justify-center transition-transform duration-200 group-hover:translate-x-0.5">
-                  <ArrowRight className="w-4 h-4" />
+                  {submitting ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <ArrowRight className="w-4 h-4" />
+                  )}
                 </span>
               </button>
             </form>

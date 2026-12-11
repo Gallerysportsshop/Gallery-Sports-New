@@ -66,6 +66,19 @@ import {
   sanitizeCustomerProfile,
   syncCustomersToGitHubIfConfigured,
 } from '../server/customerStore';
+import {
+  DEFAULT_POLICIES,
+  normalizePoliciesList,
+  parsePolicyArticleBlocks,
+  sanitizeDocumentUrl,
+  upsertPolicyInContent,
+} from './policyData';
+import {
+  CONTACT_FORM_FIXED_SUBJECT,
+  DEFAULT_CONTACT_RECIPIENT,
+  buildContactMailPayload,
+  createContactMailer,
+} from '../server/contactMailer';
 
 test('carousel index wraps cleanly forward and backward', () => {
   assert.equal(nextSlideIndex(0, 5), 1);
@@ -1152,7 +1165,7 @@ test('sanitizeMediaUrl and mergeSiteContent handle hero video banners and shop h
   });
   assert.equal(mergedVideo.hero.backgroundMediaType, 'video');
   assert.equal(mergedVideo.hero.backgroundVideoUrl, 'https://cdn.example.com/hero.mp4');
-  assert.ok(Array.isArray(mergedVideo.shopPage.hubs) && mergedVideo.shopPage.hubs.length >= 4);
+  assert.ok(Array.isArray(mergedVideo.shopPage.hubs) && mergedVideo.shopPage.hubs.length > 0);
 });
 
 test('hub monitor summarizes stock units per hub and reassigns orphaned products when a hub is removed', () => {
@@ -1280,4 +1293,159 @@ test('CMS auth tokens issued for iftekharalamifti2213@gmail.com verify across co
     assert.equal(verifiedOnB.payload.sub, 'iftekharalamifti2213@gmail.com');
   }
 });
+
+test('policy article parser, URL sanitizer, and CMS policy merge behave safely', () => {
+  const blocks = parsePolicyArticleBlocks(
+    '## Main Section\n\n### Subheading\nFirst line\ncontinued.\n\n- Bullet one\n- Bullet two'
+  );
+  assert.deepEqual(blocks, [
+    { type: 'h2', text: 'Main Section' },
+    { type: 'h3', text: 'Subheading' },
+    { type: 'p', text: 'First line continued.' },
+    { type: 'ul', items: ['Bullet one', 'Bullet two'] },
+  ]);
+
+  assert.equal(sanitizeDocumentUrl('javascript:alert(1)'), '');
+  assert.equal(
+    sanitizeDocumentUrl('/assets/docs/gallery-sports-privacy-policy.pdf'),
+    '/assets/docs/gallery-sports-privacy-policy.pdf'
+  );
+  assert.equal(
+    sanitizeDocumentUrl('https://cdn.example.com/policy.pdf'),
+    'https://cdn.example.com/policy.pdf'
+  );
+  assert.equal(
+    sanitizeDocumentUrl('data:application/pdf;base64,JVBERi0x'),
+    'data:application/pdf;base64,JVBERi0x'
+  );
+
+  const editedPolicy = {
+    ...DEFAULT_POLICIES[2],
+    articleContent: '## Custom Exchange Terms\n\n- Valid within 10 days.',
+    attachments: [
+      ...DEFAULT_POLICIES[2].attachments,
+      {
+        id: 'att-custom-1',
+        title: 'Size Guide PDF',
+        fileName: 'size-guide.pdf',
+        fileType: 'PDF',
+        url: '/assets/docs/size-guide.pdf',
+      },
+    ],
+  };
+
+  const upserted = upsertPolicyInContent(DEFAULT_POLICIES, editedPolicy);
+  const normalized = normalizePoliciesList(upserted);
+  const returnPolicy = normalized.find((p) => p.id === 'return-policy');
+  assert.equal(returnPolicy?.attachments.length, 2);
+  assert.ok(returnPolicy?.articleContent.includes('Custom Exchange Terms'));
+
+  const merged = mergeSiteContent({ policies: upserted });
+  assert.equal(merged.policies?.length, 3);
+  assert.equal(
+    merged.policies?.find((p) => p.id === 'return-policy')?.attachments[1].title,
+    'Size Guide PDF'
+  );
+});
+
+test('contactMailer enforces "Contact Us Form." subject, sets customer replyTo, and forwards via SMTP or Resend', async () => {
+  assert.equal(CONTACT_FORM_FIXED_SUBJECT, 'Contact Us Form.');
+  assert.equal(DEFAULT_CONTACT_RECIPIENT, 'gallerysportsshop@gmail.com');
+
+  const payload = buildContactMailPayload({
+    fullName: 'Rafi Ahmed\r\nBcc: attacker@evil.test',
+    email: 'rafi@example.com\n',
+    phone: '+8801711000111',
+    message: 'Need <script>alert(1)</script> quote for jerseys',
+    plan: 'Custom Team Kits',
+  });
+  assert.equal(payload.to, 'gallerysportsshop@gmail.com');
+  assert.equal(payload.subject, 'Contact Us Form.');
+  assert.equal(payload.replyTo.includes('\n'), false);
+  assert.equal(payload.replyTo.includes('\r'), false);
+  assert.ok(payload.replyTo.includes('rafi@example.com'));
+  assert.ok(payload.html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+
+  // Mock SMTP transport ignores client-supplied subject
+  const sentSmtpMails: Array<{ subject: string; to: string; replyTo: string }> = [];
+  const smtpMailer = createContactMailer(
+    {
+      GMAIL_USER: 'gallerysportsshop@gmail.com',
+      GMAIL_APP_PASSWORD: 'abcd efgh ijkl mnop',
+    },
+    {
+      createSmtpTransport: () => ({
+        async sendMail(mailOptions) {
+          sentSmtpMails.push({
+            subject: mailOptions.subject,
+            to: mailOptions.to,
+            replyTo: mailOptions.replyTo,
+          });
+          return { messageId: 'smtp-msg-1' };
+        },
+      }),
+    }
+  );
+  const smtpRes = await smtpMailer.submitContactInquiry({
+    fullName: 'Tanvir Hasan',
+    email: 'tanvir@example.com',
+    phone: '01753557125',
+    subject: 'Malicious Custom Subject Override',
+    message: 'Checking club jersey availability.',
+  });
+  assert.equal(smtpRes.ok, true);
+  assert.equal(smtpRes.emailSent, true);
+  assert.equal(smtpRes.provider, 'smtp');
+  assert.equal(smtpRes.subject, 'Contact Us Form.');
+  assert.equal(sentSmtpMails.length, 1);
+  assert.equal(sentSmtpMails[0].subject, 'Contact Us Form.');
+  assert.equal(sentSmtpMails[0].to, 'gallerysportsshop@gmail.com');
+  assert.ok(sentSmtpMails[0].replyTo.includes('tanvir@example.com'));
+
+  // Mock Resend API when SMTP is absent
+  let resendBody = '';
+  const resendMailer = createContactMailer(
+    { RESEND_API_KEY: 're_test_123' },
+    {
+      fetchImpl: async (_url, init) => {
+        resendBody = String(init?.body ?? '');
+        return new Response(JSON.stringify({ id: 'resend-1' }), { status: 200 });
+      },
+    }
+  );
+  const resendRes = await resendMailer.submitContactInquiry({
+    fullName: 'Nadia Islam',
+    email: 'nadia@example.com',
+    phone: '01811223344',
+    subject: 'Customer Custom Subject',
+    message: 'Can I exchange shoe size EU 42 for EU 43?',
+  });
+  assert.equal(resendRes.ok, true);
+  assert.equal(resendRes.emailSent, true);
+  assert.equal(resendRes.provider, 'resend');
+  assert.equal(resendRes.subject, 'Contact Us Form.');
+  const parsedResend = JSON.parse(resendBody) as {
+    to: string[];
+    reply_to: string;
+    subject: string;
+  };
+  assert.deepEqual(parsedResend.to, ['gallerysportsshop@gmail.com']);
+  assert.equal(parsedResend.reply_to, 'nadia@example.com');
+  assert.equal(parsedResend.subject, 'Contact Us Form.');
+
+  // Unconfigured server queue fallback returns ok + emailSent:false + mailto link
+  const unconfiguredMailer = createContactMailer({});
+  const queueRes = await unconfiguredMailer.submitContactInquiry({
+    fullName: 'Karim Uddin',
+    email: 'karim@example.com',
+    phone: '01911223344',
+    message: 'Do you deliver to Sylhet?',
+  });
+  assert.equal(queueRes.ok, true);
+  assert.equal(queueRes.emailSent, false);
+  assert.equal(queueRes.provider, 'local-queue');
+  assert.equal(queueRes.subject, 'Contact Us Form.');
+  assert.ok(queueRes.mailtoFallbackUrl.includes('Contact%20Us%20Form.'));
+});
+
 

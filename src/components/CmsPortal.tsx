@@ -71,6 +71,11 @@ import {
   validateGitHubSettings,
 } from '../data/githubSync';
 import {
+  DEFAULT_POLICIES,
+  normalizePoliciesList,
+  upsertPolicyInContent,
+} from '../data/policyData';
+import {
   DEFAULT_HUBS,
   DEFAULT_WHATSAPP_ORDER_NUMBER,
   ShopCategoryId,
@@ -90,6 +95,7 @@ import {
 import { CmsGitHubSyncPanel, PublishStatusState } from './CmsGitHubSyncPanel';
 import { CmsHubsPanel } from './CmsHubsPanel';
 import { CmsOrdersPanel } from './CmsOrdersPanel';
+import { CmsPolicyEditorDrawer } from './CmsPolicyEditorDrawer';
 
 type SidebarSection =
   | 'overview'
@@ -100,6 +106,7 @@ type SidebarSection =
   | 'shop'
   | 'hubs'
   | 'orders'
+  | 'policies'
   | 'global'
   | 'media'
   | 'github';
@@ -668,6 +675,27 @@ export function CmsPortal({
       pageScope: 'global',
     });
 
+    // Store Policies (Privacy, Delivery, Return & Exchange)
+    const policiesList = normalizePoliciesList(content.policies, DEFAULT_POLICIES);
+    policiesList.forEach((policy) => {
+      cards.push({
+        id: `policy:${policy.id}`,
+        group: 'Store Policies & Articles',
+        title: policy.title,
+        subtitle: `${policy.navLabel} • Blog & Attachments`,
+        thumbnail: '',
+        monogram: policy.title.charAt(0).toUpperCase() || 'P',
+        metricLeft: `${policy.attachments.length} attachment${policy.attachments.length === 1 ? '' : 's'}`,
+        metricRight: policy.lastUpdated,
+        progressPercent: 100,
+        barColor: 'blue',
+        statusKind: 'done',
+        previewLine: policy.summary || policy.articleContent,
+        hasImage: false,
+        pageScope: 'policies',
+      });
+    });
+
     return cards;
   }, [content]);
 
@@ -678,6 +706,7 @@ export function CmsPortal({
       if (sidebarArea === 'brands' && card.pageScope !== 'brands') return false;
       if (sidebarArea === 'about' && card.pageScope !== 'about') return false;
       if (sidebarArea === 'shop' && card.pageScope !== 'shop') return false;
+      if (sidebarArea === 'policies' && card.pageScope !== 'policies') return false;
       if (sidebarArea === 'global' && card.pageScope !== 'global') return false;
       if (sidebarArea === 'media' && !card.hasImage) return false;
 
@@ -3494,6 +3523,27 @@ export function CmsPortal({
       );
     }
 
+    if (editingCardId.startsWith('policy:')) {
+      const policyId = editingCardId.slice('policy:'.length);
+      const policiesList = normalizePoliciesList(content.policies, DEFAULT_POLICIES);
+      const activePolicy = policiesList.find((item) => item.id === policyId);
+      if (!activePolicy) return null;
+      return (
+        <CmsPolicyEditorDrawer
+          policy={activePolicy}
+          onChange={(nextPolicy) =>
+            updateContent((prev) => ({
+              ...prev,
+              policies: upsertPolicyInContent(
+                normalizePoliciesList(prev.policies, DEFAULT_POLICIES),
+                nextPolicy
+              ),
+            }))
+          }
+        />
+      );
+    }
+
     return null;
   };
 
@@ -3566,6 +3616,7 @@ export function CmsPortal({
                 { id: 'shop', label: 'Shop Catalog', icon: ShoppingBag },
                 { id: 'hubs', label: 'Hub Monitor', icon: Warehouse },
                 { id: 'orders', label: 'Customer Orders', icon: Package },
+                { id: 'policies', label: 'Policies & Articles', icon: FileText },
                 { id: 'global', label: 'Logo, Header & Footer', icon: Globe },
               ] as const
             ).map((item) => {
@@ -3966,7 +4017,8 @@ export function CmsPortal({
               { id: 'shop', label: 'Shop Products', icon: Tag },
               { id: 'hubs', label: 'Hub Monitor', icon: Warehouse },
               { id: 'orders', label: 'Customer Orders', icon: Package },
-              { id: 'global', label: 'Logo & Footer', icon: FileText },
+              { id: 'policies', label: 'Policies', icon: FileText },
+              { id: 'global', label: 'Logo & Footer', icon: Globe },
               { id: 'media', label: 'All Images', icon: Sparkles },
               { id: 'github', label: 'GitHub Sync', icon: GitBranch },
             ] as const

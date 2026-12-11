@@ -9,6 +9,8 @@ import type {
 } from './padelonData';
 import type { HubLocation, ShopCategoryMeta, ShopProduct } from './shopData';
 import { DEFAULT_HUBS } from './shopData';
+import type { PolicyPageItem } from './policyData';
+import { DEFAULT_POLICIES, normalizePoliciesList } from './policyData';
 import { SITE_DATA } from './siteData';
 
 export interface HeroContent {
@@ -221,6 +223,7 @@ export interface SiteContent {
     hubs?: HubLocation[];
   };
   contactPage: ContactPageContent;
+  policies?: PolicyPageItem[];
 }
 
 export const DEFAULT_SITE_CONTENT: SiteContent = SITE_DATA;
@@ -473,6 +476,12 @@ export function mergeSiteContent(raw: unknown): SiteContent {
       ...DEFAULT_SITE_CONTENT.contactPage,
       ...(input.contactPage ?? {}),
     },
+    policies: normalizePoliciesList(
+      input.policies,
+      DEFAULT_SITE_CONTENT.policies && DEFAULT_SITE_CONTENT.policies.length > 0
+        ? DEFAULT_SITE_CONTENT.policies
+        : DEFAULT_POLICIES
+    ),
   };
 }
 

@@ -1,16 +1,25 @@
 import { ArrowRight, Globe, Mail } from 'lucide-react';
 import { useCms } from '../context/CmsContext';
+import { DEFAULT_POLICIES, normalizePoliciesList } from '../data/policyData';
 
-type FooterRoute = 'home' | 'about' | 'shop' | 'contact' | 'cms';
+type FooterRoute =
+  | 'home'
+  | 'about'
+  | 'shop'
+  | 'contact'
+  | 'cms'
+  | 'privacy-policy'
+  | 'delivery-policy'
+  | 'return-policy';
 
 interface BottomCtaAndFooterProps {
   onNavigate: (route: FooterRoute, hash?: string) => void;
   showCtaBanner?: boolean;
 }
 
-function renderSocialIcon(idOrLabel: string) {
-  const key = idOrLabel.trim().toLowerCase();
-  if (key.includes('insta')) {
+function renderSocialIcon(id: string, label = '') {
+  const combined = `${label} ${id}`.trim().toLowerCase();
+  if (combined.includes('insta')) {
     return (
       <svg viewBox="0 0 24 24" className="w-[20px] h-[20px]" aria-hidden="true">
         <defs>
@@ -38,7 +47,23 @@ function renderSocialIcon(idOrLabel: string) {
       </svg>
     );
   }
-  if (key.includes('twitter') || key === 'x') {
+  if (combined.includes('youtube') || /\byt\b/.test(combined)) {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        className="w-[21px] h-[21px]"
+        data-testid="footer-social-youtube-icon"
+        aria-hidden="true"
+      >
+        <path
+          fill="#FF0000"
+          d="M21.58 7.19a2.75 2.75 0 0 0-1.94-1.95C17.93 4.78 12 4.78 12 4.78s-5.93 0-7.64.46a2.75 2.75 0 0 0-1.94 1.95A28.7 28.7 0 0 0 1.96 12a28.7 28.7 0 0 0 .46 4.81 2.75 2.75 0 0 0 1.94 1.95c1.71.46 7.64.46 7.64.46s5.93 0 7.64-.46a2.75 2.75 0 0 0 1.94-1.95A28.7 28.7 0 0 0 22.04 12a28.7 28.7 0 0 0-.46-4.81z"
+        />
+        <path fill="#FFFFFF" d="M10 15.1V8.9L15.4 12 10 15.1z" />
+      </svg>
+    );
+  }
+  if (combined.includes('twitter') || id.trim().toLowerCase() === 'x') {
     return (
       <svg viewBox="0 0 24 24" className="w-[20px] h-[20px]" aria-hidden="true">
         <path
@@ -48,7 +73,7 @@ function renderSocialIcon(idOrLabel: string) {
       </svg>
     );
   }
-  if (key.includes('facebook') || key === 'fb') {
+  if (combined.includes('facebook') || /\bfb\b/.test(combined)) {
     return (
       <svg viewBox="0 0 24 24" className="w-[20px] h-[20px]" aria-hidden="true">
         <circle cx="12" cy="12" r="10" fill="#1877F2" />
@@ -59,7 +84,7 @@ function renderSocialIcon(idOrLabel: string) {
       </svg>
     );
   }
-  if (key.includes('linkedin')) {
+  if (combined.includes('linkedin')) {
     return (
       <svg viewBox="0 0 24 24" className="w-[20px] h-[20px]" aria-hidden="true">
         <rect x="2" y="2" width="20" height="20" rx="4.5" fill="#0A66C2" />
@@ -83,6 +108,7 @@ export function BottomCtaAndFooter({
   const footerEmail = global.footerEmail?.trim() || 'gallerysportsshop@gmail.com';
   const hasDedicatedFooterLogo = Boolean(global.footerLogoUrl && global.footerLogoUrl.trim());
   const hasHeaderLogo = Boolean(global.brandLogoUrl && global.brandLogoUrl.trim());
+  const policies = normalizePoliciesList(content.policies, DEFAULT_POLICIES);
 
   const footerNav = [
     { label: global.navHomeLabel, hash: '#top' },
@@ -179,9 +205,9 @@ export function BottomCtaAndFooter({
         className="w-full overflow-hidden bg-white text-[#0A0A0A] border-t border-black/[0.08]"
       >
         <div className="max-w-[1140px] mx-auto px-6 md:px-10 xl:px-0 pt-14 md:pt-16 pb-12 md:pb-14">
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-10 md:gap-8 items-start">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-10 md:gap-8 items-start">
             {/* Left Column: Compact Logo Mark + Description + Email */}
-            <div className="md:col-span-5 flex flex-col items-start">
+            <div className="sm:col-span-2 md:col-span-4 flex flex-col items-start">
               <a
                 href="#top"
                 aria-label={`${global.brandName} home`}
@@ -232,8 +258,8 @@ export function BottomCtaAndFooter({
               </a>
             </div>
 
-            {/* Middle Column: Tracked Navigation List */}
-            <div className="md:col-span-3 md:col-start-7 flex flex-col items-start">
+            {/* Second Column: Tracked Navigation List */}
+            <div className="md:col-span-2 flex flex-col items-start">
               <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-[#0A0A0A]/45 mb-4">
                 Navigation
               </p>
@@ -261,8 +287,35 @@ export function BottomCtaAndFooter({
               </nav>
             </div>
 
+            {/* Third Column: Store Policies matching reference section */}
+            <div className="md:col-span-3 flex flex-col items-start">
+              <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-[#0A0A0A]/45 mb-4">
+                Policies
+              </p>
+              <nav
+                aria-label="Policies"
+                data-testid="footer-policies-nav"
+                className="flex flex-col items-start gap-2.5"
+              >
+                {policies.map((policy) => (
+                  <a
+                    key={policy.id}
+                    href={`/${policy.id}`}
+                    data-testid={`footer-policy-link-${policy.id}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onNavigate(policy.id);
+                    }}
+                    className="nav-link-line text-[14.5px] font-normal text-[#0A0A0A]/85 hover:text-[#0A0A0A] py-0.5 transition-colors"
+                  >
+                    {policy.navLabel}
+                  </a>
+                ))}
+              </nav>
+            </div>
+
             {/* Right Column: Tracked Connect Social Icon Buttons */}
-            <div className="md:col-span-3 md:col-start-10 flex flex-col items-start">
+            <div className="sm:col-span-2 md:col-span-3 flex flex-col items-start">
               <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-[#0A0A0A]/45 mb-4">
                 Connect
               </p>
@@ -275,9 +328,10 @@ export function BottomCtaAndFooter({
                     rel="noopener noreferrer"
                     aria-label={social.label}
                     title={social.label}
+                    data-testid={`footer-social-${social.id}`}
                     className="w-10 h-10 rounded-lg border border-black/[0.08] bg-[#F7F7F5] hover:bg-white hover:border-black/20 hover:shadow-xs transition-all flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A]"
                   >
-                    {renderSocialIcon(social.id || social.label)}
+                    {renderSocialIcon(social.id, social.label)}
                   </a>
                 ))}
               </div>

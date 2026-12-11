@@ -4,7 +4,15 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useCms } from '../context/CmsContext';
 import { buildAnnouncementRepeatItems, recordLogoClick } from '../data/cmsData';
 
-type NavRoute = 'home' | 'about' | 'shop' | 'contact' | 'cms';
+type NavRoute =
+  | 'home'
+  | 'about'
+  | 'shop'
+  | 'contact'
+  | 'cms'
+  | 'privacy-policy'
+  | 'delivery-policy'
+  | 'return-policy';
 
 interface NavbarProps {
   currentRoute: NavRoute;

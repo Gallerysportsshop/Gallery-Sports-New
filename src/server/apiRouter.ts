@@ -1,6 +1,7 @@
 import express from 'express';
 import path from 'node:path';
 import { createCmsAuthService } from './cmsAuth.ts';
+import { createContactMailer } from './contactMailer.ts';
 import { createCustomerStore } from './customerStore.ts';
 import { createOrderStore, isValidOrderStatusInput } from './orderStore.ts';
 import { createWhatsAppNotifier } from './whatsappNotifier.ts';
@@ -17,6 +18,7 @@ export function registerApiRoutes(
   const authFilePath = path.resolve(safeDataDir, 'cms-auth.json');
   const ordersFilePath = path.resolve(safeDataDir, 'orders.json');
   const customersFilePath = path.resolve(safeDataDir, 'customers.json');
+  const contactFilePath = path.resolve(safeDataDir, 'contact-inquiries.json');
 
   const authService = createCmsAuthService(process.env, {
     storageFilePath: authFilePath,
@@ -28,6 +30,9 @@ export function registerApiRoutes(
     storageFilePath: customersFilePath,
   });
   const whatsappNotifier = createWhatsAppNotifier(process.env);
+  const contactMailer = createContactMailer(process.env, {
+    storageFilePath: contactFilePath,
+  });
 
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '100kb' }));
@@ -373,6 +378,27 @@ export function registerApiRoutes(
       order: updated,
       whatsappNotification,
       cloudApiConfigured: whatsappNotifier.isCloudApiConfigured(),
+    });
+  });
+
+  // Public Contact Us Form -> Auto-forwards to Gallery Sports email with Reply-To customer & fixed subject
+  app.post('/api/contact', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const result = await contactMailer.submitContactInquiry(req.body);
+    if (!result.ok) {
+      res.status(result.status).json({
+        error: result.error || 'Unable to send your message right now.',
+        mailtoFallbackUrl: result.mailtoFallbackUrl,
+      });
+      return;
+    }
+    res.status(result.status).json({
+      ok: true,
+      emailSent: result.emailSent,
+      provider: result.provider,
+      subject: result.subject,
+      recipient: result.recipient,
+      mailtoFallbackUrl: result.mailtoFallbackUrl,
     });
   });
 

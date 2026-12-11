@@ -14,6 +14,7 @@ import { FaqSection } from './components/FaqSection';
 import { HeroSection } from './components/HeroSection';
 import { HowToJoinSection } from './components/HowToJoinSection';
 import { Navbar } from './components/Navbar';
+import { PolicyPage } from './components/PolicyPage';
 import { ProductSearchModal } from './components/ProductSearchModal';
 import { CustomerPortalModal } from './components/CustomerPortalModal';
 import { ServicesSection } from './components/ServicesSection';
@@ -40,7 +41,15 @@ import {
   updateCartQuantity,
 } from './data/shopData';
 
-type AppRoute = 'home' | 'about' | 'shop' | 'contact' | 'cms';
+type AppRoute =
+  | 'home'
+  | 'about'
+  | 'shop'
+  | 'contact'
+  | 'cms'
+  | 'privacy-policy'
+  | 'delivery-policy'
+  | 'return-policy';
 
 const CART_STORAGE_KEY = 'padelon_cart_v1';
 const ORDERS_STORAGE_KEY = 'padelon_orders_v1';
@@ -50,6 +59,9 @@ function resolveRouteFromPath(pathname: string): AppRoute {
   if (pathname.endsWith('/contact')) return 'contact';
   if (pathname.endsWith('/about')) return 'about';
   if (pathname.endsWith('/shop')) return 'shop';
+  if (pathname.endsWith('/privacy-policy')) return 'privacy-policy';
+  if (pathname.endsWith('/delivery-policy')) return 'delivery-policy';
+  if (pathname.endsWith('/return-policy')) return 'return-policy';
   return 'home';
 }
 
@@ -169,6 +181,16 @@ function AppShell() {
     if (nextRoute === 'shop') {
       window.history.pushState({}, '', '/shop');
       window.scrollTo({ top: 0, behavior: 'auto' });
+      return;
+    }
+
+    if (
+      nextRoute === 'privacy-policy' ||
+      nextRoute === 'delivery-policy' ||
+      nextRoute === 'return-policy'
+    ) {
+      window.history.pushState({}, '', `/${nextRoute}`);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
 
@@ -421,6 +443,19 @@ function AppShell() {
               onClearInitialProduct={() => setPendingShopProductId(null)}
               onAddToCart={handleAddToCart}
               onOpenCart={() => setCartOpen(true)}
+            />
+            <BottomCtaAndFooter
+              showCtaBanner={false}
+              onNavigate={(r, h) => navigate(r, h)}
+            />
+          </>
+        ) : route === 'privacy-policy' ||
+          route === 'delivery-policy' ||
+          route === 'return-policy' ? (
+          <>
+            <PolicyPage
+              slug={route}
+              onNavigate={(r, h) => navigate(r, h)}
             />
             <BottomCtaAndFooter
               showCtaBanner={false}
