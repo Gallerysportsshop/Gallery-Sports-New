@@ -47,6 +47,27 @@ export interface WhatsAppNotificationRecord {
   note?: string;
 }
 
+export interface PathaoTrackingEvent {
+  status: string;
+  event?: string;
+  timestamp: string;
+  note?: string;
+}
+
+export interface PathaoTrackingInfo {
+  consignmentId: string;
+  merchantOrderId: string;
+  courierStatus: string;
+  courierStatusLabel: string;
+  storeId?: number;
+  deliveryFee?: number;
+  recipientCity?: string;
+  recipientZone?: string;
+  dispatchedAt: string;
+  updatedAt: string;
+  events: PathaoTrackingEvent[];
+}
+
 export interface CustomerOrderRecord extends CoreOrderConfirmation {
   phone?: string;
   status: OrderStatus;
@@ -54,6 +75,7 @@ export interface CustomerOrderRecord extends CoreOrderConfirmation {
   estimatedDelivery?: string;
   updatedAt?: string;
   whatsappNotification?: WhatsAppNotificationRecord;
+  pathao?: PathaoTrackingInfo;
 }
 
 export function formatOrderDayLabel(date: Date): string {
@@ -76,7 +98,12 @@ export function normalizeOrderStatus(rawStatus: string | undefined): OrderStatus
   }
   if (rawStatus === 'Confirmed') return 'Order Placed';
   if (rawStatus === 'Preparing') return 'Order Processing';
+  if (rawStatus === 'Dispatched / In Transit') return 'In Transit';
   return 'Order Placed';
+}
+
+export function formatOrderStageLabel(status: OrderStatus): string {
+  return status === 'In Transit' ? 'Dispatched / In Transit' : status;
 }
 
 export function getOrderStatusIndex(status: string | undefined): number {
@@ -267,5 +294,160 @@ export function buildCustomerWhatsAppDirectUrl(
   if (!digits || digits.length < 7) return '';
   const encodedText = messageText.trim() ? `?text=${encodeURIComponent(messageText.trim())}` : '';
   return `https://wa.me/${digits}${encodedText}`;
+}
+
+export function formatBangladeshPhoneForPathao(rawPhone: string | undefined): string {
+  const digits = (rawPhone ?? '').replace(/[^0-9]/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('00880') && digits.length >= 15) {
+    return `0${digits.slice(5)}`;
+  }
+  if (digits.startsWith('880') && digits.length === 13) {
+    return `0${digits.slice(3)}`;
+  }
+  if (digits.length === 10 && digits.startsWith('1')) {
+    return `0${digits}`;
+  }
+  return digits;
+}
+
+const PATHAO_CANONICAL_EVENT_MAP: Record<string, string> = {
+  'order.created': 'Order_Created',
+  'order.updated': 'Order_Updated',
+  'order.pickup-requested': 'Pickup_Requested',
+  'order.assigned-for-pickup': 'Assigned_for_Pickup',
+  'order.picked': 'Picked',
+  'order.pickup-failed': 'Pickup_Failed',
+  'order.pickup-cancelled': 'Pickup_Cancelled',
+  'order.at-the-sorting-hub': 'At_the_Sorting_Hub',
+  'order.in-transit': 'In_Transit',
+  'order.received-at-last-mile-hub': 'Received_at_Last_Mile_Hub',
+  'order.assigned-for-delivery': 'Assigned_for_Delivery',
+  'order.out-for-delivery': 'Out_For_Delivery',
+  'order.delivered': 'Delivered',
+  'order.partial-delivery': 'Partial_Delivery',
+  'order.returned': 'Return',
+  'order.return-id-created': 'Return',
+  'order.return-in-transit': 'Return',
+  'order.returned-to-merchant': 'Return',
+  'order.delivery-failed': 'Delivery_Failed',
+  'order.on-hold': 'On_Hold',
+  'order.paid': 'Payment_Invoice',
+  'order.paid-return': 'Return',
+  pickuprequested: 'Pickup_Requested',
+  assignedforpickup: 'Assigned_for_Pickup',
+  picked: 'Picked',
+  pickupfailed: 'Pickup_Failed',
+  pickupcancelled: 'Pickup_Cancelled',
+  atthesortinghub: 'At_the_Sorting_Hub',
+  intransit: 'In_Transit',
+  receivedatlastmilehub: 'Received_at_Last_Mile_Hub',
+  assignedfordelivery: 'Assigned_for_Delivery',
+  outfordelivery: 'Out_For_Delivery',
+  delivered: 'Delivered',
+  partialdelivery: 'Partial_Delivery',
+  return: 'Return',
+  returned: 'Return',
+  deliveryfailed: 'Delivery_Failed',
+  onhold: 'On_Hold',
+  paymentinvoice: 'Payment_Invoice',
+};
+
+export function normalizePathaoCourierStatus(rawStatus: string | undefined): string {
+  const cleaned = (rawStatus ?? '').trim();
+  if (!cleaned) return 'Pickup_Requested';
+  const lower = cleaned.toLowerCase();
+  if (PATHAO_CANONICAL_EVENT_MAP[lower]) {
+    return PATHAO_CANONICAL_EVENT_MAP[lower];
+  }
+  const compact = lower.replace(/[\s_-]+/g, '');
+  if (PATHAO_CANONICAL_EVENT_MAP[compact]) {
+    return PATHAO_CANONICAL_EVENT_MAP[compact];
+  }
+  return cleaned.replace(/\s+/g, '_').slice(0, 80);
+}
+
+export function formatPathaoStatusLabel(courierStatus: string): string {
+  const canonical = normalizePathaoCourierStatus(courierStatus);
+  switch (canonical) {
+    case 'Pickup_Requested':
+      return 'Pickup Requested';
+    case 'Assigned_for_Pickup':
+      return 'Assigned for Pickup';
+    case 'Picked':
+      return 'Picked Up';
+    case 'Pickup_Failed':
+      return 'Pickup Failed';
+    case 'Pickup_Cancelled':
+      return 'Pickup Cancelled';
+    case 'At_the_Sorting_Hub':
+      return 'At Sorting Hub';
+    case 'In_Transit':
+      return 'Dispatched / In Transit';
+    case 'Received_at_Last_Mile_Hub':
+      return 'At Last-Mile Hub';
+    case 'Assigned_for_Delivery':
+    case 'Out_For_Delivery':
+      return 'Out for Delivery';
+    case 'Delivered':
+      return 'Delivered';
+    case 'Partial_Delivery':
+      return 'Partial Delivery';
+    case 'Return':
+      return 'Return Initiated';
+    case 'Delivery_Failed':
+      return 'Delivery Failed';
+    case 'On_Hold':
+      return 'On Hold';
+    case 'Payment_Invoice':
+      return 'COD Settled / Delivered';
+    default:
+      return canonical.replace(/[_-]+/g, ' ');
+  }
+}
+
+export function isPathaoExceptionStatus(courierStatus: string): boolean {
+  const canonical = normalizePathaoCourierStatus(courierStatus);
+  return [
+    'Delivery_Failed',
+    'Partial_Delivery',
+    'Return',
+    'Pickup_Failed',
+    'Pickup_Cancelled',
+    'On_Hold',
+  ].includes(canonical);
+}
+
+export function mapPathaoStatusToOrderStatus(
+  courierStatus: string,
+  currentStatus?: OrderStatus
+): OrderStatus {
+  const canonical = normalizePathaoCourierStatus(courierStatus);
+  if (canonical === 'Delivered' || canonical === 'Payment_Invoice') {
+    return 'Delivered';
+  }
+  if (canonical === 'Assigned_for_Delivery' || canonical === 'Out_For_Delivery') {
+    return currentStatus === 'Delivered' ? 'Delivered' : 'Out For Delivery';
+  }
+  if (
+    canonical === 'Pickup_Requested' ||
+    canonical === 'Assigned_for_Pickup' ||
+    canonical === 'Picked' ||
+    canonical === 'At_the_Sorting_Hub' ||
+    canonical === 'In_Transit' ||
+    canonical === 'Received_at_Last_Mile_Hub' ||
+    canonical === 'On_Hold' ||
+    canonical === 'Partial_Delivery' ||
+    canonical === 'Return' ||
+    canonical === 'Delivery_Failed' ||
+    canonical === 'Pickup_Failed' ||
+    canonical === 'Pickup_Cancelled'
+  ) {
+    if (currentStatus === 'Delivered' || currentStatus === 'Out For Delivery') {
+      return currentStatus;
+    }
+    return 'In Transit';
+  }
+  return currentStatus ? normalizeOrderStatus(currentStatus) : 'In Transit';
 }
 

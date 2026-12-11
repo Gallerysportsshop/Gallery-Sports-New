@@ -1561,5 +1561,422 @@ test('skip or empty WhatsApp and Resend env vars are skipped gracefully and Gmai
   assert.equal(mailFetchCalls, 0);
 });
 
+import crypto from 'node:crypto';
+import {
+  formatBangladeshPhoneForPathao,
+  formatOrderStageLabel,
+  formatPathaoStatusLabel,
+  isPathaoExceptionStatus,
+  mapPathaoStatusToOrderStatus,
+  normalizePathaoCourierStatus,
+} from './orderStatusCore';
+import {
+  generateOrdersDbModuleSource,
+  syncOrdersToGitHubIfConfigured,
+} from '../server/orderStore';
+import {
+  createPathaoCourierClient,
+  validatePathaoBaseUrl,
+} from '../server/pathaoCourier';
+
+test('Pathao phone formatting, status normalization, stage labels, and base URL SSRF validation work cleanly', () => {
+  assert.equal(formatBangladeshPhoneForPathao('+880 1753-557125'), '01753557125');
+  assert.equal(formatBangladeshPhoneForPathao('01711-223344'), '01711223344');
+  assert.equal(formatBangladeshPhoneForPathao('1711223344'), '01711223344');
+
+  assert.equal(formatOrderStageLabel('In Transit'), 'Dispatched / In Transit');
+  assert.equal(formatOrderStageLabel('Delivered'), 'Delivered');
+
+  assert.equal(normalizePathaoCourierStatus('order.pickup-requested'), 'Pickup_Requested');
+  assert.equal(normalizePathaoCourierStatus('order.picked'), 'Picked');
+  assert.equal(normalizePathaoCourierStatus('In_Transit'), 'In_Transit');
+  assert.equal(normalizePathaoCourierStatus('order.delivered'), 'Delivered');
+  assert.equal(normalizePathaoCourierStatus('order.delivery-failed'), 'Delivery_Failed');
+  assert.equal(normalizePathaoCourierStatus('order.returned'), 'Return');
+  assert.equal(normalizePathaoCourierStatus('order.partial-delivery'), 'Partial_Delivery');
+
+  assert.equal(formatPathaoStatusLabel('Pickup_Requested'), 'Pickup Requested');
+  assert.equal(formatPathaoStatusLabel('Delivery_Failed'), 'Delivery Failed');
+  assert.equal(isPathaoExceptionStatus('Delivery_Failed'), true);
+  assert.equal(isPathaoExceptionStatus('Return'), true);
+  assert.equal(isPathaoExceptionStatus('Partial_Delivery'), true);
+  assert.equal(isPathaoExceptionStatus('Delivered'), false);
+
+  assert.equal(mapPathaoStatusToOrderStatus('Pickup_Requested', 'Order Processing'), 'In Transit');
+  assert.equal(mapPathaoStatusToOrderStatus('Picked', 'In Transit'), 'In Transit');
+  assert.equal(mapPathaoStatusToOrderStatus('Assigned_for_Delivery', 'In Transit'), 'Out For Delivery');
+  assert.equal(mapPathaoStatusToOrderStatus('Delivered', 'Out For Delivery'), 'Delivered');
+
+  assert.equal(validatePathaoBaseUrl('').baseUrl, 'https://api-hermes.pathao.com');
+  assert.equal(validatePathaoBaseUrl('skip').baseUrl, 'https://api-hermes.pathao.com');
+  assert.equal(validatePathaoBaseUrl('http://api-hermes.pathao.com').valid, false);
+  assert.equal(validatePathaoBaseUrl('https://127.0.0.1').valid, false);
+  assert.equal(validatePathaoBaseUrl('https://localhost:3000').valid, false);
+  assert.equal(validatePathaoBaseUrl('https://192.168.1.5').valid, false);
+  assert.equal(
+    validatePathaoBaseUrl('https://courier-api-sandbox.pathao.com/').baseUrl,
+    'https://courier-api-sandbox.pathao.com'
+  );
+});
+
+test('Pathao client issues cached OAuth token, creates parcel with COD/store_id, verifies webhooks, and syncs GitHub orders DB', async () => {
+  // Unconfigured or "skip" env returns safe unconfigured result without calling fetch
+  let unconfiguredCalls = 0;
+  const skippedClient = createPathaoCourierClient(
+    {
+      PATHAO_CLIENT_ID: 'skip',
+      PATHAO_CLIENT_SECRET: 'secret',
+      PATHAO_USERNAME: 'merchant@gallerysports.club',
+      PATHAO_PASSWORD: 'pass',
+      PATHAO_STORE_ID: '12345',
+      PATHAO_WEBHOOK_SECRET: 'skip',
+    },
+    async () => {
+      unconfiguredCalls += 1;
+      throw new Error('Should not fetch when Pathao is skipped');
+    }
+  );
+  assert.equal(skippedClient.isDispatchConfigured(), false);
+  assert.equal(skippedClient.isWebhookConfigured(), false);
+  const skippedDispatch = await skippedClient.createOrderShipment(DEMO_SEED_ORDERS[0]);
+  assert.equal(skippedDispatch.ok, false);
+  assert.equal(skippedDispatch.status, 503);
+  assert.equal(unconfiguredCalls, 0);
+
+  const pathaoApiCalls: Array<{ url: string; method: string; body?: Record<string, unknown> }> = [];
+  const mockPathaoFetch: typeof fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    const method = init?.method ?? 'GET';
+    const parsedBody =
+      typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : undefined;
+    pathaoApiCalls.push({ url, method, body: parsedBody });
+
+    if (url.endsWith('/aladdin/api/v1/issue-token')) {
+      return new Response(
+        JSON.stringify({
+          token_type: 'Bearer',
+          expires_in: 3600,
+          access_token: 'pathao-access-token-1',
+        }),
+        { status: 200 }
+      );
+    }
+    if (url.endsWith('/aladdin/api/v1/city-list')) {
+      return new Response(
+        JSON.stringify({ data: { data: [{ city_id: 1, city_name: 'Dhaka' }] } }),
+        { status: 200 }
+      );
+    }
+    if (url.endsWith('/aladdin/api/v1/cities/1/zone-list')) {
+      return new Response(
+        JSON.stringify({
+          data: {
+            data: [
+              { zone_id: 21, zone_name: 'Banani' },
+              { zone_id: 22, zone_name: 'Gulshan' },
+            ],
+          },
+        }),
+        { status: 200 }
+      );
+    }
+    if (url.endsWith('/aladdin/api/v1/orders')) {
+      return new Response(
+        JSON.stringify({
+          message: 'Order Created Successfully',
+          type: 'success',
+          code: 200,
+          data: {
+            consignment_id: 'DA260825TEST99',
+            merchant_order_id: parsedBody?.merchant_order_id,
+            order_status: 'Pickup_Requested',
+            delivery_fee: 80,
+          },
+        }),
+        { status: 200 }
+      );
+    }
+    return new Response('{}', { status: 404 });
+  };
+
+  const client = createPathaoCourierClient(
+    {
+      PATHAO_BASE_URL: 'https://api-hermes.pathao.com',
+      PATHAO_CLIENT_ID: 'pathao_client_1',
+      PATHAO_CLIENT_SECRET: 'pathao_secret_1',
+      PATHAO_USERNAME: 'gallerysportsshop@gmail.com',
+      PATHAO_PASSWORD: 'merchant_password',
+      PATHAO_STORE_ID: '14820',
+      PATHAO_WEBHOOK_SECRET: 'wh_secret_gallery_sports_2026',
+    },
+    mockPathaoFetch
+  );
+
+  assert.equal(client.isDispatchConfigured(), true);
+  assert.equal(client.isWebhookConfigured(), true);
+
+  const githubCommits: Array<{ url: string; body?: Record<string, unknown> }> = [];
+  const mockGitHubFetch: typeof fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    const method = init?.method ?? 'GET';
+    if (method === 'GET') {
+      return new Response(JSON.stringify({ sha: 'orders-sha-001' }), { status: 200 });
+    }
+    githubCommits.push({
+      url,
+      body: typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : undefined,
+    });
+    return new Response(JSON.stringify({ commit: { sha: 'orders-commit-002' } }), { status: 200 });
+  };
+
+  const store = createOrderStore({
+    initialOrders: [],
+    env: {
+      GITHUB_TOKEN: 'ghp_orders_test',
+      GITHUB_REPO: 'shoikotzaman-gss/gallery-sports',
+      GITHUB_BRANCH: 'main',
+      GITHUB_ORDERS_PATH: 'src/data/ordersDb.ts',
+    },
+    fetchImpl: mockGitHubFetch,
+  });
+
+  const order = store.createOrder({
+    orderId: 'GS-9101',
+    customerName: 'Nadia Karim',
+    email: 'nadia@gallerysports.club',
+    phone: '+880 1753-557125',
+    address: 'House 12, Road 4, Banani',
+    city: 'Dhaka',
+    paymentMethod: 'cod',
+    items: DEMO_SEED_ORDERS[0].items,
+    subtotal: 1200,
+    shipping: 80,
+    total: 1280,
+    placedAt: 'Dec 11, 2026',
+  });
+  assert.ok(order);
+  store.updateOrderStatus('GS-9101', 'Order Processing');
+
+  const dispatchRes = await client.createOrderShipment(store.findByOrderId('GS-9101')!);
+  assert.equal(dispatchRes.ok, true);
+  if (dispatchRes.ok) {
+    assert.equal(dispatchRes.consignmentId, 'DA260825TEST99');
+    assert.equal(dispatchRes.storeId, 14820);
+    assert.equal(dispatchRes.recipientCity, 'Dhaka');
+    assert.equal(dispatchRes.recipientZone, 'Banani');
+  }
+
+  const orderCall = pathaoApiCalls.find((c) => c.url.endsWith('/aladdin/api/v1/orders'));
+  assert.equal(orderCall?.body?.store_id, 14820);
+  assert.equal(orderCall?.body?.recipient_phone, '01753557125');
+  assert.equal(orderCall?.body?.amount_to_collect, 1280);
+  assert.equal(orderCall?.body?.recipient_city, 1);
+  assert.equal(orderCall?.body?.recipient_zone, 21);
+
+  // Second dispatch reuses cached token & city/zone without extra issue-token call
+  await client.createOrderShipment(store.findByOrderId('GS-9101')!);
+  const tokenCalls = pathaoApiCalls.filter((c) => c.url.endsWith('/aladdin/api/v1/issue-token'));
+  assert.equal(tokenCalls.length, 1);
+
+  if (dispatchRes.ok) {
+    const attached = await store.attachPathaoDispatch('GS-9101', dispatchRes);
+    assert.ok(attached);
+    assert.equal(attached.order.status, 'In Transit');
+    assert.equal(attached.order.pathao?.consignmentId, 'DA260825TEST99');
+    assert.equal(attached.githubSynced, true);
+    assert.ok(githubCommits.some((c) => c.url.includes('src/data/ordersDb.ts')));
+  }
+
+  // Webhook verification rejects missing or tampered signatures
+  const badSig = client.verifyAndParseWebhook({
+    signatureHeader: 'wrong-secret',
+    rawBody: '{}',
+    body: { event: 'webhook_integration' },
+  });
+  assert.equal(badSig.ok, false);
+  assert.equal(badSig.status, 401);
+
+  // Webhook verification accepts Pathao integration handshake
+  const handshake = client.verifyAndParseWebhook({
+    signatureHeader: 'wh_secret_gallery_sports_2026',
+    rawBody: JSON.stringify({ event: 'webhook_integration' }),
+    body: { event: 'webhook_integration' },
+  });
+  assert.equal(handshake.ok, true);
+  if (handshake.ok) {
+    assert.equal(handshake.isHandshake, true);
+    assert.equal(handshake.secret, 'wh_secret_gallery_sports_2026');
+  }
+
+  // Webhook status updates (including HMAC-SHA256 verification) update order & GitHub DB
+  const deliveredPayload = JSON.stringify({
+    consignment_id: 'DA260825TEST99',
+    merchant_order_id: 'GS-9101',
+    order_status: 'Delivered',
+    event: 'order.delivered',
+    updated_at: '2026-12-11T15:30:00Z',
+    reason: 'Handed over to recipient',
+  });
+  const hmacSig = crypto
+    .createHmac('sha256', 'wh_secret_gallery_sports_2026')
+    .update(deliveredPayload)
+    .digest('hex');
+
+  const parsedDelivered = client.verifyAndParseWebhook({
+    signatureHeader: hmacSig,
+    rawBody: deliveredPayload,
+    body: JSON.parse(deliveredPayload),
+  });
+  assert.equal(parsedDelivered.ok, true);
+  if (parsedDelivered.ok && !parsedDelivered.isHandshake) {
+    const webhookApplied = await store.applyPathaoWebhookUpdate(
+      {
+        consignmentId: parsedDelivered.consignmentId,
+        merchantOrderId: parsedDelivered.merchantOrderId,
+      },
+      {
+        courierStatus: parsedDelivered.courierStatus,
+        event: parsedDelivered.event,
+        timestamp: parsedDelivered.timestamp,
+        note: parsedDelivered.note,
+      }
+    );
+    assert.ok(webhookApplied);
+    assert.equal(webhookApplied.order.status, 'Delivered');
+    assert.equal(webhookApplied.order.pathao?.courierStatus, 'Delivered');
+    assert.equal(webhookApplied.githubSynced, true);
+  }
+
+  const dbModule = generateOrdersDbModuleSource(store.listAllOrders());
+  assert.ok(dbModule.includes('export const ORDERS_DB: CustomerOrderRecord[] ='));
+  assert.ok(dbModule.includes('DA260825TEST99'));
+
+  const skipGithub = await syncOrdersToGitHubIfConfigured(store.listAllOrders(), {
+    GITHUB_TOKEN: 'skip',
+    GITHUB_REPO: 'shoikotzaman-gss/gallery-sports',
+  });
+  assert.equal(skipGithub.synced, false);
+});
+
+import express from 'express';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { AddressInfo } from 'node:net';
+import { registerApiRoutes } from '../server/apiRouter';
+
+test('Express routes verify Pathao webhook handshake (202 + secret header), reject bad signatures, and sync /api/orders/track live', async () => {
+  const prevSecret = process.env.PATHAO_WEBHOOK_SECRET;
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gs-pathao-test-'));
+  process.env.PATHAO_WEBHOOK_SECRET = 'test_pathao_wh_secret_999';
+
+  const app = express();
+  registerApiRoutes(app, { dataDir: tempDir });
+  const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+
+  try {
+    const port = (server.address() as AddressInfo).port;
+    const base = `http://127.0.0.1:${port}`;
+
+    // 1. Place a fresh order via POST /api/orders
+    const createRes = await fetch(`${base}/api/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        orderId: 'GS-HTTP-501',
+        customerName: 'Samira Rahman',
+        email: 'samira@gallerysports.club',
+        phone: '01753557125',
+        address: 'House 20, Road 7, Dhanmondi',
+        city: 'Dhaka',
+        paymentMethod: 'cod',
+        items: DEMO_SEED_ORDERS[0].items,
+        subtotal: 950,
+        shipping: 60,
+        total: 1010,
+      }),
+    });
+    assert.equal(createRes.status, 201);
+
+    // 2. Reject tampered webhook signature (401)
+    const badRes = await fetch(`${base}/api/webhooks/pathao`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-PATHAO-Signature': 'tampered-secret',
+      },
+      body: JSON.stringify({ event: 'webhook_integration' }),
+    });
+    assert.equal(badRes.status, 401);
+
+    // 3. Handshake returns HTTP 202 + X-Pathao-Merchant-Webhook-Integration-Secret header
+    const handshakeRes = await fetch(`${base}/api/webhooks/pathao`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-PATHAO-Signature': 'test_pathao_wh_secret_999',
+      },
+      body: JSON.stringify({ event: 'webhook_integration' }),
+    });
+    assert.equal(handshakeRes.status, 202);
+    assert.equal(
+      handshakeRes.headers.get('x-pathao-merchant-webhook-integration-secret'),
+      'test_pathao_wh_secret_999'
+    );
+
+    // 4. Real Pathao webhook status update syncs consignment_id + courierStatus + main order status
+    const updateRes = await fetch(`${base}/api/webhooks/pathao`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-PATHAO-Signature': 'test_pathao_wh_secret_999',
+      },
+      body: JSON.stringify({
+        consignment_id: 'DA260825HTTP501',
+        merchant_order_id: 'GS-HTTP-501',
+        order_status: 'Picked',
+        event: 'order.picked',
+        updated_at: '2026-12-11T16:00:00Z',
+        reason: 'Picked up from Gallery Sports warehouse',
+      }),
+    });
+    assert.equal(updateRes.status, 202);
+    const updateJson = (await updateRes.json()) as {
+      matched: boolean;
+      status: string;
+      courierStatus: string;
+    };
+    assert.equal(updateJson.matched, true);
+    assert.equal(updateJson.status, 'In Transit');
+    assert.equal(updateJson.courierStatus, 'Picked');
+
+    // 5. Public order tracking endpoint exposes live Pathao tracking without admin secrets
+    const trackRes = await fetch(`${base}/api/orders/track?orderId=GS-HTTP-501`);
+    assert.equal(trackRes.status, 200);
+    const trackJson = (await trackRes.json()) as {
+      order: {
+        status: string;
+        pathao?: { consignmentId: string; courierStatus: string; courierStatusLabel: string };
+      };
+    };
+    assert.equal(trackJson.order.status, 'In Transit');
+    assert.equal(trackJson.order.pathao?.consignmentId, 'DA260825HTTP501');
+    assert.equal(trackJson.order.pathao?.courierStatus, 'Picked');
+    assert.equal(trackJson.order.pathao?.courierStatusLabel, 'Picked Up');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    fs.rmSync(tempDir, { recursive: true, force: true });
+    if (prevSecret === undefined) {
+      delete process.env.PATHAO_WEBHOOK_SECRET;
+    } else {
+      process.env.PATHAO_WEBHOOK_SECRET = prevSecret;
+    }
+  }
+});
+
+
+
 
 

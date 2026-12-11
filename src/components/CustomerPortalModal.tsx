@@ -20,6 +20,7 @@ import {
   CustomerOrderRecord,
   CustomerProfile,
   CustomerProfileFormErrors,
+  formatOrderStageLabel,
   normalizeOrderId,
   validateCustomerProfileUpdate,
   validateCustomerSignIn,
@@ -935,7 +936,7 @@ export function CustomerPortalModal({
                                     : 'bg-[#ECEEEF] text-[#0A0A0A]/75 hover:text-[#0A0A0A]'
                                 }`}
                               >
-                                #{ordId} · {ord.status}
+                                #{ordId} · {formatOrderStageLabel(ord.status)}
                               </button>
                             );
                           })}

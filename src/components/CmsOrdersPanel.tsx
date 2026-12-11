@@ -17,7 +17,9 @@ import {
   ORDER_STATUS_STEPS,
   OrderStatus,
   WhatsAppNotificationRecord,
+  formatOrderStageLabel,
   getOrderStatusIndex,
+  isPathaoExceptionStatus,
   normalizeOrderId,
 } from '../data/customerPortalData';
 import { extractSafeErrorMessage } from '../data/githubSync';
@@ -40,11 +42,13 @@ export function CmsOrdersPanel({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [cloudApiConfigured, setCloudApiConfigured] = useState(false);
+  const [pathaoConfigured, setPathaoConfigured] = useState(false);
   const [autoSendWhatsApp, setAutoSendWhatsApp] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<OrderStatus | 'all'>('all');
   const [drafts, setDrafts] = useState<Record<string, OrderDraftState>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [dispatchingId, setDispatchingId] = useState<string | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<
     Record<string, { kind: 'success' | 'error'; message: string }>
   >({});
@@ -68,6 +72,7 @@ export function CmsOrdersPanel({
       const data = (await response.json().catch(() => ({}))) as {
         orders?: CustomerOrderRecord[];
         cloudApiConfigured?: boolean;
+        pathaoConfigured?: boolean;
         error?: unknown;
       };
       if (!response.ok || !Array.isArray(data.orders)) {
@@ -76,6 +81,7 @@ export function CmsOrdersPanel({
       }
 
       setCloudApiConfigured(Boolean(data.cloudApiConfigured));
+      setPathaoConfigured(Boolean(data.pathaoConfigured));
       setOrders(data.orders);
       setDrafts((prev) => {
         const next: Record<string, OrderDraftState> = { ...prev };
@@ -113,6 +119,8 @@ export function CmsOrdersPanel({
         order.customerName.toLowerCase().includes(q) ||
         order.email.toLowerCase().includes(q) ||
         (order.phone && order.phone.toLowerCase().includes(q)) ||
+        (order.pathao?.consignmentId &&
+          order.pathao.consignmentId.toLowerCase().includes(q)) ||
         order.items.some((item) => item.name.toLowerCase().includes(q))
       );
     });
@@ -206,7 +214,7 @@ export function CmsOrdersPanel({
         ...prev,
         [normalizedId]: {
           kind: 'success',
-          message: `Synced to "${data.order!.status}"${waNote}`,
+          message: `Synced to "${formatOrderStageLabel(data.order!.status)}"${waNote}`,
         },
       }));
     } catch {
@@ -219,6 +227,91 @@ export function CmsOrdersPanel({
       }));
     } finally {
       setSavingId(null);
+    }
+  };
+
+  const handleSendToPathao = async (orderId: string) => {
+    if (!adminToken) return;
+    const normalizedId = normalizeOrderId(orderId);
+    setDispatchingId(normalizedId);
+    setSaveFeedback((prev) => {
+      const next = { ...prev };
+      delete next[normalizedId];
+      return next;
+    });
+
+    try {
+      const response = await fetch(
+        `/api/admin/orders/${encodeURIComponent(normalizedId)}/pathao`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({}),
+        }
+      );
+
+      const data = (await response.json().catch(() => ({}))) as {
+        order?: CustomerOrderRecord;
+        consignmentId?: string;
+        statusDisplay?: string;
+        githubSynced?: boolean;
+        pathaoConfigured?: boolean;
+        error?: unknown;
+      };
+
+      if (!response.ok || !data.order) {
+        setSaveFeedback((prev) => ({
+          ...prev,
+          [normalizedId]: {
+            kind: 'error',
+            message: extractSafeErrorMessage(
+              data?.error,
+              'Failed to dispatch order to Pathao Courier.'
+            ),
+          },
+        }));
+        return;
+      }
+
+      if (typeof data.pathaoConfigured === 'boolean') {
+        setPathaoConfigured(data.pathaoConfigured);
+      }
+
+      setOrders((prev) =>
+        prev.map((item) =>
+          normalizeOrderId(item.orderId) === normalizedId ? data.order! : item
+        )
+      );
+      setDrafts((prev) => ({
+        ...prev,
+        [normalizedId]: {
+          status: data.order!.status,
+          estimatedDelivery: data.order!.estimatedDelivery ?? '',
+        },
+      }));
+
+      const cid = data.consignmentId || data.order.pathao?.consignmentId || '';
+      const ghNote = data.githubSynced ? ' & synced to GitHub' : '';
+      setSaveFeedback((prev) => ({
+        ...prev,
+        [normalizedId]: {
+          kind: 'success',
+          message: `Dispatched to Pathao (${cid}) · ${data.statusDisplay || 'Dispatched / In Transit'}${ghNote}`,
+        },
+      }));
+    } catch {
+      setSaveFeedback((prev) => ({
+        ...prev,
+        [normalizedId]: {
+          kind: 'error',
+          message: 'Network error while dispatching order to Pathao Courier.',
+        },
+      }));
+    } finally {
+      setDispatchingId(null);
     }
   };
 
@@ -263,7 +356,22 @@ export function CmsOrdersPanel({
                 ? 'WhatsApp Business Cloud API Connected'
                 : 'WhatsApp Business Dispatch Link Active'}
             </span>
+            <span
+              data-testid="cms-pathao-api-badge"
+              className={`px-2 py-0.5 rounded-md text-[11px] font-medium ${
+                pathaoConfigured
+                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                  : 'bg-[#F3F4F6] text-[#4B5563] border border-black/[0.08]'
+              }`}
+            >
+              {pathaoConfigured
+                ? 'Pathao Courier API Connected'
+                : 'Pathao Env Keys Pending'}
+            </span>
           </div>
+          <p className="mt-2 text-[11.5px] text-[#6B7280]">
+            Pathao Webhook URL: <code className="font-mono text-[#111111]">/api/webhooks/pathao</code>
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -331,7 +439,7 @@ export function CmsOrdersPanel({
                     : 'bg-[#F3F4F6] text-[#4B5563] hover:text-[#111111]'
                 }`}
               >
-                {stage} ({count})
+                {formatOrderStageLabel(stage)} ({count})
               </button>
             );
           })}
@@ -375,7 +483,13 @@ export function CmsOrdersPanel({
             };
             const feedback = saveFeedback[orderId];
             const isSaving = savingId === orderId;
+            const isDispatchingPathao = dispatchingId === orderId;
             const stageStep = getOrderStatusIndex(order.status) + 1;
+            const canSendToPathao =
+              !order.pathao?.consignmentId &&
+              (order.status === 'Order Processing' ||
+                order.status === 'In Transit' ||
+                order.status === 'Out For Delivery');
 
             return (
               <article
@@ -390,8 +504,20 @@ export function CmsOrdersPanel({
                         Order #{orderId}
                       </span>
                       <span className="px-2.5 py-0.5 rounded-full bg-green-50 border border-green-200 text-[11.5px] font-medium text-green-800">
-                        Step {stageStep}/5 · {order.status}
+                        Step {stageStep}/5 · {formatOrderStageLabel(order.status)}
                       </span>
+                      {order.pathao?.consignmentId && (
+                        <span
+                          data-testid={`cms-order-pathao-badge-${orderId}`}
+                          className={`px-2.5 py-0.5 rounded-full text-[11.5px] font-medium border ${
+                            isPathaoExceptionStatus(order.pathao.courierStatus)
+                              ? 'bg-red-50 border-red-200 text-red-800'
+                              : 'bg-sky-50 border-sky-200 text-sky-900'
+                          }`}
+                        >
+                          Pathao: {order.pathao.consignmentId} · {order.pathao.courierStatusLabel}
+                        </span>
+                      )}
                       <span className="text-[12px] text-[#6B7280]">{order.placedAt}</span>
                     </div>
 
@@ -471,7 +597,7 @@ export function CmsOrdersPanel({
                       >
                         {ORDER_STATUS_STEPS.map((stage) => (
                           <option key={stage} value={stage}>
-                            {stage}
+                            {formatOrderStageLabel(stage)}
                           </option>
                         ))}
                       </select>
@@ -509,7 +635,7 @@ export function CmsOrdersPanel({
                       <button
                         type="button"
                         data-testid={`cms-order-confirm-${orderId}`}
-                        disabled={isSaving}
+                        disabled={isSaving || isDispatchingPathao}
                         onClick={() =>
                           void handleUpdateOrderStatus(orderId, {
                             overrideStatus: 'Order Processing',
@@ -523,10 +649,32 @@ export function CmsOrdersPanel({
                       </button>
                     )}
 
+                    {canSendToPathao && (
+                      <button
+                        type="button"
+                        data-testid={`cms-order-send-pathao-${orderId}`}
+                        disabled={isSaving || isDispatchingPathao}
+                        onClick={() => void handleSendToPathao(orderId)}
+                        className="h-9 px-4 rounded-lg bg-[#111111] hover:bg-[#01233E] text-[#FFFE54] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        {isDispatchingPathao ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Dispatching...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Truck className="w-3.5 h-3.5" />
+                            <span>Send to Pathao</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       data-testid={`cms-order-save-${orderId}`}
-                      disabled={isSaving}
+                      disabled={isSaving || isDispatchingPathao}
                       onClick={() => void handleUpdateOrderStatus(orderId)}
                       className="h-9 px-4 rounded-lg bg-[#FFFE54] hover:bg-[#FFFF7A] border border-black/15 text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
                     >
@@ -544,6 +692,68 @@ export function CmsOrdersPanel({
                     </button>
                   </div>
                 </div>
+
+                {order.pathao?.consignmentId && (
+                  <div
+                    data-testid={`cms-order-pathao-card-${orderId}`}
+                    className={`rounded-xl border p-3.5 space-y-2.5 ${
+                      isPathaoExceptionStatus(order.pathao.courierStatus)
+                        ? 'bg-red-50/70 border-red-200'
+                        : 'bg-sky-50/70 border-sky-200'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 text-[12.5px] font-semibold text-[#111111]">
+                        <Truck className="w-4 h-4 text-[#0284C7] shrink-0" />
+                        <span>
+                          Pathao Consignment:{' '}
+                          <code className="font-mono text-[12px] bg-white px-1.5 py-0.5 rounded border border-black/10">
+                            {order.pathao.consignmentId}
+                          </code>
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                            isPathaoExceptionStatus(order.pathao.courierStatus)
+                              ? 'bg-red-600 text-white'
+                              : 'bg-[#111111] text-[#FFFE54]'
+                          }`}
+                        >
+                          {order.pathao.courierStatusLabel} ({order.pathao.courierStatus})
+                        </span>
+                      </div>
+
+                      <span className="text-[11.5px] text-[#4B5563] tabular-nums">
+                        {order.paymentMethod === 'cod'
+                          ? `COD ৳${Math.round(Number(order.total) || 0)}`
+                          : 'COD ৳0 (Prepaid)'}
+                        {typeof order.pathao.deliveryFee === 'number'
+                          ? ` · Fee ৳${order.pathao.deliveryFee}`
+                          : ''}
+                      </span>
+                    </div>
+
+                    {order.pathao.events.length > 0 && (
+                      <ul className="space-y-1 text-[11.5px] text-[#374151]">
+                        {order.pathao.events.slice(0, 4).map((evt, idx) => (
+                          <li key={`${evt.status}-${evt.timestamp}-${idx}`} className="flex flex-wrap items-center justify-between gap-2">
+                            <span>
+                              <strong className="font-medium text-[#111111]">{evt.status}</strong>
+                              {evt.note ? ` — ${evt.note}` : ''}
+                            </span>
+                            <span className="text-[#6B7280] tabular-nums">
+                              {new Date(evt.timestamp).toLocaleString('en-US', {
+                                month: 'short',
+                                day: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
 
                 {order.whatsappNotification && (
                   <div

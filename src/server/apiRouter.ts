@@ -4,6 +4,7 @@ import { createCmsAuthService } from './cmsAuth.ts';
 import { createContactMailer } from './contactMailer.ts';
 import { createCustomerStore } from './customerStore.ts';
 import { createOrderStore, isValidOrderStatusInput } from './orderStore.ts';
+import { createPathaoCourierClient } from './pathaoCourier.ts';
 import { createWhatsAppNotifier } from './whatsappNotifier.ts';
 
 export interface ApiAppOptions {
@@ -30,12 +31,20 @@ export function registerApiRoutes(
     storageFilePath: customersFilePath,
   });
   const whatsappNotifier = createWhatsAppNotifier(process.env);
+  const pathaoCourier = createPathaoCourierClient(process.env);
   const contactMailer = createContactMailer(process.env, {
     storageFilePath: contactFilePath,
   });
 
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '100kb' }));
+  app.use(
+    express.json({
+      limit: '100kb',
+      verify: (req, _res, buf) => {
+        (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
+      },
+    })
+  );
 
   const getClientIp = (req: express.Request): string =>
     req.ip || req.socket?.remoteAddress || 'unknown';
@@ -221,14 +230,15 @@ export function registerApiRoutes(
   });
 
   // Customer Order Creation & Individual Order Tracking
-  app.post('/api/orders', (req, res) => {
+  app.post('/api/orders', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const created = orderStore.createOrder(req.body);
     if (!created) {
       res.status(400).json({ error: 'Invalid order details.' });
       return;
     }
-    res.status(201).json({ order: created });
+    const syncRes = await orderStore.syncToGitHub(`New order #${created.orderId}`);
+    res.status(201).json({ order: created, githubSynced: syncRes.synced });
   });
 
   app.get('/api/orders/customer', (req, res) => {
@@ -269,6 +279,7 @@ export function registerApiRoutes(
         status: found.status,
         stageDates: found.stageDates,
         estimatedDelivery: found.estimatedDelivery,
+        pathao: found.pathao,
       },
     });
   });
@@ -309,6 +320,7 @@ export function registerApiRoutes(
     res.json({
       orders: orderStore.listAllOrders(q),
       cloudApiConfigured: whatsappNotifier.isCloudApiConfigured(),
+      pathaoConfigured: pathaoCourier.isDispatchConfigured(),
     });
   });
 
@@ -374,10 +386,157 @@ export function registerApiRoutes(
         ) ?? { ...updated, whatsappNotification };
     }
 
+    const syncRes = await orderStore.syncToGitHub(
+      `Update order #${updated.orderId} -> ${updated.status}`
+    );
+
     res.json({
       order: updated,
       whatsappNotification,
       cloudApiConfigured: whatsappNotifier.isCloudApiConfigured(),
+      pathaoConfigured: pathaoCourier.isDispatchConfigured(),
+      githubSynced: syncRes.synced,
+    });
+  });
+
+  // Protected Admin Portal -> Pathao Courier Dispatch ("Send to Pathao")
+  app.post('/api/admin/orders/:orderId/pathao', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verified = authService.verifyBearerToken(req.headers.authorization);
+    if (!verified.valid) {
+      res.status(401).json({ error: 'Admin authentication required.' });
+      return;
+    }
+
+    const existing = orderStore.findByOrderId(req.params.orderId);
+    if (!existing) {
+      res.status(404).json({ error: 'Order ID not found.' });
+      return;
+    }
+
+    if (existing.pathao?.consignmentId) {
+      res.status(409).json({
+        error: `Order #${existing.orderId} is already dispatched via Pathao (${existing.pathao.consignmentId}).`,
+        order: existing,
+      });
+      return;
+    }
+
+    const body = (req.body ?? {}) as {
+      recipientCityId?: unknown;
+      recipientZoneId?: unknown;
+      itemWeight?: unknown;
+    };
+
+    const cityOverride = Number(body.recipientCityId);
+    const zoneOverride = Number(body.recipientZoneId);
+    const weightOverride = Number(body.itemWeight);
+
+    const dispatchResult = await pathaoCourier.createOrderShipment(existing, {
+      recipientCityId:
+        Number.isInteger(cityOverride) && cityOverride > 0 ? cityOverride : undefined,
+      recipientZoneId:
+        Number.isInteger(zoneOverride) && zoneOverride > 0 ? zoneOverride : undefined,
+      itemWeight:
+        Number.isFinite(weightOverride) && weightOverride >= 0.5 && weightOverride <= 10
+          ? weightOverride
+          : undefined,
+    });
+
+    if (!dispatchResult.ok) {
+      res.status(dispatchResult.status).json({ error: dispatchResult.error });
+      return;
+    }
+
+    const attached = await orderStore.attachPathaoDispatch(existing.orderId, {
+      consignmentId: dispatchResult.consignmentId,
+      merchantOrderId: dispatchResult.merchantOrderId,
+      courierStatus: dispatchResult.courierStatus,
+      deliveryFee: dispatchResult.deliveryFee,
+      storeId: dispatchResult.storeId,
+      recipientCity: dispatchResult.recipientCity,
+      recipientZone: dispatchResult.recipientZone,
+    });
+
+    if (!attached) {
+      res.status(404).json({ error: 'Order ID not found.' });
+      return;
+    }
+
+    res.status(200).json({
+      ok: true,
+      order: attached.order,
+      statusDisplay: 'Dispatched / In Transit',
+      consignmentId: dispatchResult.consignmentId,
+      courierStatus: dispatchResult.courierStatus,
+      githubSynced: attached.githubSynced,
+      githubError: attached.githubError,
+      pathaoConfigured: pathaoCourier.isDispatchConfigured(),
+    });
+  });
+
+  // Pathao Courier Merchant Webhook (Signature Verified + Verification Handshake)
+  app.post('/api/webhooks/pathao', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const rawHeader = req.headers['x-pathao-signature'];
+    const signatureHeader = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+    const rawBody = (req as express.Request & { rawBody?: Buffer }).rawBody;
+
+    const verified = pathaoCourier.verifyAndParseWebhook({
+      signatureHeader,
+      rawBody,
+      body: req.body,
+    });
+
+    if (!verified.ok) {
+      res.status(verified.status).json({ error: verified.error });
+      return;
+    }
+
+    res.setHeader('X-Pathao-Merchant-Webhook-Integration-Secret', verified.secret);
+
+    if (verified.isHandshake) {
+      res.status(202).json({
+        ok: true,
+        verified: true,
+        event: 'webhook_integration',
+      });
+      return;
+    }
+
+    const updated = await orderStore.applyPathaoWebhookUpdate(
+      {
+        consignmentId: verified.consignmentId,
+        merchantOrderId: verified.merchantOrderId,
+      },
+      {
+        courierStatus: verified.courierStatus,
+        event: verified.event,
+        timestamp: verified.timestamp,
+        note: verified.note,
+        deliveryFee: verified.deliveryFee,
+      }
+    );
+
+    if (!updated) {
+      res.status(202).json({
+        ok: true,
+        matched: false,
+        consignmentId: verified.consignmentId,
+        merchantOrderId: verified.merchantOrderId,
+        courierStatus: verified.courierStatus,
+      });
+      return;
+    }
+
+    res.status(202).json({
+      ok: true,
+      matched: true,
+      orderId: updated.order.orderId,
+      consignmentId: updated.order.pathao?.consignmentId,
+      status: updated.order.status,
+      courierStatus: updated.order.pathao?.courierStatus,
+      githubSynced: updated.githubSynced,
     });
   });
 
