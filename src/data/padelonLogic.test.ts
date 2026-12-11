@@ -1448,4 +1448,118 @@ test('contactMailer enforces "Contact Us Form." subject, sets customer replyTo, 
   assert.ok(queueRes.mailtoFallbackUrl.includes('Contact%20Us%20Form.'));
 });
 
+test('skip or empty WhatsApp and Resend env vars are skipped gracefully and Gmail SMTP sends email cleanly', async () => {
+  const order = {
+    ...DEMO_SEED_ORDERS[0],
+    orderId: 'GS-4011',
+    phone: '01753557125',
+    total: 900,
+  };
+
+  let whatsappFetchCalls = 0;
+  const throwingFetch: typeof fetch = async () => {
+    whatsappFetchCalls += 1;
+    throw new Error('Should not have called fetch when skipped');
+  };
+
+  const skipCombos = [
+    {
+      WHATSAPP_CLOUD_ACCESS_TOKEN: 'skip',
+      WHATSAPP_PHONE_NUMBER_ID: '100200300400',
+      WHATSAPP_API_VERSION: 'v21.0',
+    },
+    {
+      WHATSAPP_CLOUD_ACCESS_TOKEN: 'meta_token_123',
+      WHATSAPP_PHONE_NUMBER_ID: 'SKIP',
+      WHATSAPP_API_VERSION: 'v21.0',
+    },
+    {
+      WHATSAPP_CLOUD_ACCESS_TOKEN: 'meta_token_123',
+      WHATSAPP_PHONE_NUMBER_ID: '100200300400',
+      WHATSAPP_API_VERSION: 'skip',
+    },
+    {
+      WHATSAPP_CLOUD_ACCESS_TOKEN: '',
+      WHATSAPP_PHONE_NUMBER_ID: '100200300400',
+      WHATSAPP_API_VERSION: '',
+    },
+    {
+      WHATSAPP_CLOUD_ACCESS_TOKEN: 'meta_token_123',
+      WHATSAPP_PHONE_NUMBER_ID: '100200300400',
+      WHATSAPP_API_VERSION: '',
+    },
+  ];
+
+  for (const envCombo of skipCombos) {
+    const notifier = createWhatsAppNotifier(envCombo, throwingFetch);
+    assert.equal(notifier.isCloudApiConfigured(), false);
+    const res = await notifier.sendOrderReceivedNotification(order, 'Gallery Sports');
+    assert.equal(res.status, 'manual');
+    assert.equal(res.mode, 'whatsapp-link');
+  }
+  assert.equal(whatsappFetchCalls, 0);
+
+  // When RESEND_API_KEY="skip" and Gmail SMTP is absent, fall back without throwing or calling fetch
+  let mailFetchCalls = 0;
+  const skippedResendOnly = createContactMailer(
+    { RESEND_API_KEY: 'skip' },
+    {
+      fetchImpl: async () => {
+        mailFetchCalls += 1;
+        throw new Error('Should not call Resend when RESEND_API_KEY is skip');
+      },
+    }
+  );
+  assert.equal(skippedResendOnly.isMailTransportConfigured(), false);
+  const skippedOnlyRes = await skippedResendOnly.submitContactInquiry({
+    fullName: 'Tariq Hassan',
+    email: 'tariq@example.com',
+    phone: '01711223344',
+    message: 'Checking product availability.',
+  });
+  assert.equal(skippedOnlyRes.ok, true);
+  assert.equal(skippedOnlyRes.provider, 'local-queue');
+  assert.equal(mailFetchCalls, 0);
+
+  // When RESEND_API_KEY="skip" and GMAIL_USER + GMAIL_APP_PASSWORD are set, send via Gmail SMTP
+  let usedHost = '';
+  let usedUser = '';
+  const gmailOnlyMailer = createContactMailer(
+    {
+      RESEND_API_KEY: 'skip',
+      GMAIL_USER: 'gallerysportsshop@gmail.com',
+      GMAIL_APP_PASSWORD: 'app pass 1234 5678',
+    },
+    {
+      fetchImpl: async () => {
+        mailFetchCalls += 1;
+        throw new Error('Should not call Resend');
+      },
+      createSmtpTransport: (cfg) => {
+        usedHost = cfg.host;
+        usedUser = cfg.auth.user;
+        return {
+          async sendMail() {
+            return { messageId: 'gmail-msg-1' };
+          },
+        };
+      },
+    }
+  );
+  assert.equal(gmailOnlyMailer.isMailTransportConfigured(), true);
+  const gmailRes = await gmailOnlyMailer.submitContactInquiry({
+    fullName: 'Tariq Hassan',
+    email: 'tariq@example.com',
+    phone: '01711223344',
+    message: 'Checking product availability via Gmail SMTP.',
+  });
+  assert.equal(gmailRes.ok, true);
+  assert.equal(gmailRes.emailSent, true);
+  assert.equal(gmailRes.provider, 'smtp');
+  assert.equal(usedHost, 'smtp.gmail.com');
+  assert.equal(usedUser, 'gallerysportsshop@gmail.com');
+  assert.equal(mailFetchCalls, 0);
+});
+
+
 

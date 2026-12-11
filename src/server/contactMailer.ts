@@ -221,23 +221,28 @@ export function createContactMailer(
     }
   };
 
+  const cleanEnvValue = (value: string | undefined): string => {
+    const trimmed = (value ?? '').trim();
+    return trimmed.toLowerCase() === 'skip' ? '' : trimmed;
+  };
+
   const getRecipientEmail = (): string =>
-    stripHeaderBreaks(env.CONTACT_TO_EMAIL ?? '') || DEFAULT_CONTACT_RECIPIENT;
+    stripHeaderBreaks(cleanEnvValue(env.CONTACT_TO_EMAIL)) || DEFAULT_CONTACT_RECIPIENT;
 
   const getSmtpConfig = () => {
-    const gmailPass = (env.GMAIL_APP_PASSWORD ?? '').trim().replace(/\s+/g, '');
-    const smtpPass = (env.SMTP_PASS ?? '').trim();
+    const gmailPass = cleanEnvValue(env.GMAIL_APP_PASSWORD).replace(/\s+/g, '');
+    const smtpPass = cleanEnvValue(env.SMTP_PASS);
     const pass = smtpPass || gmailPass;
-    const host = (env.SMTP_HOST ?? '').trim() || (gmailPass ? 'smtp.gmail.com' : '');
+    const host = cleanEnvValue(env.SMTP_HOST) || (gmailPass ? 'smtp.gmail.com' : '');
     const user =
-      stripHeaderBreaks(env.SMTP_USER ?? '') ||
-      stripHeaderBreaks(env.GMAIL_USER ?? '') ||
+      stripHeaderBreaks(cleanEnvValue(env.SMTP_USER)) ||
+      stripHeaderBreaks(cleanEnvValue(env.GMAIL_USER)) ||
       getRecipientEmail();
     const port = Number(env.SMTP_PORT) || 465;
     const secure =
       env.SMTP_SECURE !== undefined ? env.SMTP_SECURE === 'true' : port === 465;
     const from =
-      stripHeaderBreaks(env.SMTP_FROM ?? '') ||
+      stripHeaderBreaks(cleanEnvValue(env.SMTP_FROM)) ||
       (user ? `"Gallery Sports Contact" <${user}>` : '');
     return {
       configured: Boolean(host && user && pass),
@@ -252,8 +257,8 @@ export function createContactMailer(
 
   const isMailTransportConfigured = (): boolean => {
     const smtp = getSmtpConfig();
-    const resendKey = (env.RESEND_API_KEY ?? '').trim();
-    const web3FormsKey = (env.WEB3FORMS_ACCESS_KEY ?? '').trim();
+    const resendKey = cleanEnvValue(env.RESEND_API_KEY);
+    const web3FormsKey = cleanEnvValue(env.WEB3FORMS_ACCESS_KEY);
     return Boolean(smtp.configured || resendKey || web3FormsKey);
   };
 
@@ -364,11 +369,11 @@ export function createContactMailer(
       }
     }
 
-    const resendKey = (env.RESEND_API_KEY ?? '').trim();
+    const resendKey = cleanEnvValue(env.RESEND_API_KEY);
     if (resendKey) {
       try {
         const resendFrom =
-          stripHeaderBreaks(env.RESEND_FROM_EMAIL ?? '') ||
+          stripHeaderBreaks(cleanEnvValue(env.RESEND_FROM_EMAIL)) ||
           'Gallery Sports <onboarding@resend.dev>';
         const res = await fetchImpl('https://api.resend.com/emails', {
           method: 'POST',
@@ -437,7 +442,7 @@ export function createContactMailer(
       }
     }
 
-    const web3FormsKey = (env.WEB3FORMS_ACCESS_KEY ?? '').trim();
+    const web3FormsKey = cleanEnvValue(env.WEB3FORMS_ACCESS_KEY);
     if (web3FormsKey) {
       try {
         const res = await fetchImpl('https://api.web3forms.com/submit', {
@@ -521,7 +526,7 @@ export function createContactMailer(
       deliveryStatus: 'queued-unconfigured',
       provider: 'local-queue',
       errorNote:
-        'Configure GMAIL_APP_PASSWORD (or SMTP_PASS / RESEND_API_KEY) on the server to forward inquiries automatically via email.',
+        'Configure GMAIL_USER and GMAIL_APP_PASSWORD on the server to forward inquiries automatically via Gmail SMTP.',
     };
     appendInquiry(queuedInquiry);
 

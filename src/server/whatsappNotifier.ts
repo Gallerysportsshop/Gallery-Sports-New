@@ -15,19 +15,35 @@ export interface WhatsAppNotifierEnv {
 
 export type FetchLike = typeof fetch;
 
+function isSkippedOrEmpty(value: string | undefined): boolean {
+  const trimmed = (value ?? '').trim();
+  return !trimmed || trimmed.toLowerCase() === 'skip';
+}
+
 export function createWhatsAppNotifier(
   env: WhatsAppNotifierEnv = process.env,
   fetchImpl: FetchLike = fetch
 ) {
   const getConfig = () => {
-    const accessToken = (env.WHATSAPP_CLOUD_ACCESS_TOKEN ?? '').trim();
-    const phoneNumberId = (env.WHATSAPP_PHONE_NUMBER_ID ?? '').trim();
-    const apiVersion = (env.WHATSAPP_API_VERSION ?? 'v21.0').trim() || 'v21.0';
+    const accessToken = isSkippedOrEmpty(env.WHATSAPP_CLOUD_ACCESS_TOKEN)
+      ? ''
+      : (env.WHATSAPP_CLOUD_ACCESS_TOKEN ?? '').trim();
+    const phoneNumberId = isSkippedOrEmpty(env.WHATSAPP_PHONE_NUMBER_ID)
+      ? ''
+      : (env.WHATSAPP_PHONE_NUMBER_ID ?? '').trim();
+    const hasExplicitVersion = env.WHATSAPP_API_VERSION !== undefined;
+    const versionSkipped =
+      hasExplicitVersion && isSkippedOrEmpty(env.WHATSAPP_API_VERSION);
+    const apiVersion =
+      !hasExplicitVersion || versionSkipped
+        ? 'v21.0'
+        : (env.WHATSAPP_API_VERSION ?? '').trim();
+
     return {
       accessToken,
       phoneNumberId,
       apiVersion,
-      configured: Boolean(accessToken && phoneNumberId),
+      configured: Boolean(accessToken && phoneNumberId && !versionSkipped),
     };
   };
 
