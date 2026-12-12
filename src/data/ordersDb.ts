@@ -10,13 +10,13 @@ export const ORDERS_DB: CustomerOrderRecord[] = [
     "address": "House 24, Road 11, Banani",
     "city": "Dhaka",
     "paymentMethod": "card",
-    "status": "In Transit",
+    "status": "Out For Delivery",
     "placedAt": "Dec 04, 2026",
     "estimatedDelivery": "Dec 06 Sunday",
     "stageDates": {
       "Order Placed": "Dec 04 Friday",
       "Order Processing": "Dec 04 Friday",
-      "In Transit": "Dec 12 Saturday",
+      "In Transit": "Dec 05 Saturday",
       "Out For Delivery": "Dec 12 Saturday",
       "Delivered": "Dec 06 Sunday"
     },
@@ -45,7 +45,7 @@ export const ORDERS_DB: CustomerOrderRecord[] = [
     "subtotal": 94,
     "shipping": 0,
     "total": 94,
-    "updatedAt": "2026-12-12T13:45:45.972Z",
+    "updatedAt": "2026-12-12 19:45:45",
     "whatsappNotification": {
       "status": "manual",
       "mode": "whatsapp-link",
@@ -58,19 +58,17 @@ export const ORDERS_DB: CustomerOrderRecord[] = [
     "pathao": {
       "consignmentId": "DG121226992T4L",
       "merchantOrderId": "PDL-1042",
-      "courierStatus": "Pending",
-      "courierStatusLabel": "Pending",
-      "storeId": 119205,
+      "courierStatus": "Order_Created",
+      "courierStatusLabel": "Order Created",
       "deliveryFee": 60,
-      "recipientCity": "Dhaka",
-      "recipientZone": "Banani",
-      "dispatchedAt": "2026-12-12T13:45:45.972Z",
-      "updatedAt": "2026-12-12T13:45:45.972Z",
+      "dispatchedAt": "2026-12-12 19:45:45",
+      "updatedAt": "2026-12-12 19:45:45",
       "events": [
         {
-          "status": "Pending",
-          "timestamp": "2026-12-12T13:45:45.972Z",
-          "note": "Dispatched to Pathao Courier (DG121226992T4L)"
+          "status": "Order_Created",
+          "event": "order.created",
+          "timestamp": "2026-12-12 19:45:45",
+          "note": "Order Created"
         }
       ]
     }
