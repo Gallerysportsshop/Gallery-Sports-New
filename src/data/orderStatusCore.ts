@@ -334,6 +334,7 @@ const PATHAO_CANONICAL_EVENT_MAP: Record<string, string> = {
   'order.on-hold': 'On_Hold',
   'order.paid': 'Payment_Invoice',
   'order.paid-return': 'Return',
+  ordercreated: 'Order_Created',
   pickuprequested: 'Pickup_Requested',
   assignedforpickup: 'Assigned_for_Pickup',
   picked: 'Picked',
@@ -370,6 +371,8 @@ export function normalizePathaoCourierStatus(rawStatus: string | undefined): str
 export function formatPathaoStatusLabel(courierStatus: string): string {
   const canonical = normalizePathaoCourierStatus(courierStatus);
   switch (canonical) {
+    case 'Order_Created':
+      return 'Order Created';
     case 'Pickup_Requested':
       return 'Pickup Requested';
     case 'Assigned_for_Pickup':
@@ -430,6 +433,7 @@ export function mapPathaoStatusToOrderStatus(
     return currentStatus === 'Delivered' ? 'Delivered' : 'Out For Delivery';
   }
   if (
+    canonical === 'Order_Created' ||
     canonical === 'Pickup_Requested' ||
     canonical === 'Assigned_for_Pickup' ||
     canonical === 'Picked' ||

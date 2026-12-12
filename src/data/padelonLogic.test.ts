@@ -1787,18 +1787,26 @@ test('Pathao client issues cached OAuth token, creates parcel with COD/store_id,
     assert.ok(githubCommits.some((c) => c.url.includes('src/data/ordersDb.ts')));
   }
 
-  // Webhook verification rejects missing or tampered signatures
+  // Delivery events reject missing or tampered signatures
   const badSig = client.verifyAndParseWebhook({
     signatureHeader: 'wrong-secret',
-    rawBody: '{}',
-    body: { event: 'webhook_integration' },
+    rawBody: JSON.stringify({
+      consignment_id: 'DA260825TEST99',
+      merchant_order_id: 'GS-9101',
+      order_status: 'Delivered',
+    }),
+    body: {
+      consignment_id: 'DA260825TEST99',
+      merchant_order_id: 'GS-9101',
+      order_status: 'Delivered',
+    },
   });
   assert.equal(badSig.ok, false);
   assert.equal(badSig.status, 401);
 
-  // Webhook verification accepts Pathao integration handshake
+  // Pathao integration verification handshake returns 202 + secret header even without signature header
   const handshake = client.verifyAndParseWebhook({
-    signatureHeader: 'wh_secret_gallery_sports_2026',
+    signatureHeader: undefined,
     rawBody: JSON.stringify({ event: 'webhook_integration' }),
     body: { event: 'webhook_integration' },
   });
@@ -1806,6 +1814,18 @@ test('Pathao client issues cached OAuth token, creates parcel with COD/store_id,
   if (handshake.ok) {
     assert.equal(handshake.isHandshake, true);
     assert.equal(handshake.secret, 'wh_secret_gallery_sports_2026');
+  }
+
+  // Handshake falls back to Pathao default integration secret if PATHAO_WEBHOOK_SECRET is unset
+  const fallbackHandshake = skippedClient.verifyAndParseWebhook({
+    signatureHeader: undefined,
+    rawBody: JSON.stringify({ event: 'webhook_integration' }),
+    body: { event: 'webhook_integration' },
+  });
+  assert.equal(fallbackHandshake.ok, true);
+  if (fallbackHandshake.ok) {
+    assert.equal(fallbackHandshake.isHandshake, true);
+    assert.equal(fallbackHandshake.secret, 'f3992ecc-59da-4cbe-a049-a13da2018d51');
   }
 
   // Webhook status updates (including HMAC-SHA256 verification) update order & GitHub DB
@@ -1900,23 +1920,11 @@ test('Express routes verify Pathao webhook handshake (202 + secret header), reje
     });
     assert.equal(createRes.status, 201);
 
-    // 2. Reject tampered webhook signature (401)
-    const badRes = await fetch(`${base}/api/webhooks/pathao`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-PATHAO-Signature': 'tampered-secret',
-      },
-      body: JSON.stringify({ event: 'webhook_integration' }),
-    });
-    assert.equal(badRes.status, 401);
-
-    // 3. Handshake returns HTTP 202 + X-Pathao-Merchant-Webhook-Integration-Secret header
+    // 2. Handshake without X-PATHAO-Signature returns HTTP 202 + { status: "accepted" } + secret header
     const handshakeRes = await fetch(`${base}/api/webhooks/pathao`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-PATHAO-Signature': 'test_pathao_wh_secret_999',
       },
       body: JSON.stringify({ event: 'webhook_integration' }),
     });
@@ -1925,8 +1933,25 @@ test('Express routes verify Pathao webhook handshake (202 + secret header), reje
       handshakeRes.headers.get('x-pathao-merchant-webhook-integration-secret'),
       'test_pathao_wh_secret_999'
     );
+    const handshakeJson = (await handshakeRes.json()) as { status: string };
+    assert.deepEqual(handshakeJson, { status: 'accepted' });
 
-    // 4. Real Pathao webhook status update syncs consignment_id + courierStatus + main order status
+    // 3. Reject tampered webhook signature on delivery events (401)
+    const badRes = await fetch(`${base}/api/webhooks/pathao`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-PATHAO-Signature': 'tampered-secret',
+      },
+      body: JSON.stringify({
+        consignment_id: 'DA260825HTTP501',
+        merchant_order_id: 'GS-HTTP-501',
+        order_status: 'Delivered',
+      }),
+    });
+    assert.equal(badRes.status, 401);
+
+    // 4. Real Pathao webhook status update verifies X-PATHAO-Signature and returns secret header
     const updateRes = await fetch(`${base}/api/webhooks/pathao`, {
       method: 'POST',
       headers: {
@@ -1942,14 +1967,20 @@ test('Express routes verify Pathao webhook handshake (202 + secret header), reje
         reason: 'Picked up from Gallery Sports warehouse',
       }),
     });
-    assert.equal(updateRes.status, 202);
+    assert.equal(updateRes.status, 200);
+    assert.equal(
+      updateRes.headers.get('x-pathao-merchant-webhook-integration-secret'),
+      'test_pathao_wh_secret_999'
+    );
     const updateJson = (await updateRes.json()) as {
-      matched: boolean;
       status: string;
+      matched: boolean;
+      orderStatus: string;
       courierStatus: string;
     };
+    assert.equal(updateJson.status, 'accepted');
     assert.equal(updateJson.matched, true);
-    assert.equal(updateJson.status, 'In Transit');
+    assert.equal(updateJson.orderStatus, 'In Transit');
     assert.equal(updateJson.courierStatus, 'Picked');
 
     // 5. Public order tracking endpoint exposes live Pathao tracking without admin secrets

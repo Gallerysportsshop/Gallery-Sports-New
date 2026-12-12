@@ -37,6 +37,7 @@ export function registerApiRoutes(
   });
 
   app.set('trust proxy', 1);
+  app.use('/api/webhooks/pathao', express.text({ type: '*/*', limit: '100kb' }));
   app.use(
     express.json({
       limit: '100kb',
@@ -475,12 +476,15 @@ export function registerApiRoutes(
     });
   });
 
-  // Pathao Courier Merchant Webhook (Signature Verified + Verification Handshake)
+  // Pathao Courier Merchant Webhook (Verification Handshake 202 + Signature Verified Updates)
   app.post('/api/webhooks/pathao', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const rawHeader = req.headers['x-pathao-signature'];
     const signatureHeader = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
-    const rawBody = (req as express.Request & { rawBody?: Buffer }).rawBody;
+    const rawText = typeof req.body === 'string' ? req.body : '';
+    const rawBody =
+      (req as express.Request & { rawBody?: Buffer }).rawBody ??
+      Buffer.from(rawText, 'utf8');
 
     const verified = pathaoCourier.verifyAndParseWebhook({
       signatureHeader,
@@ -496,11 +500,7 @@ export function registerApiRoutes(
     res.setHeader('X-Pathao-Merchant-Webhook-Integration-Secret', verified.secret);
 
     if (verified.isHandshake) {
-      res.status(202).json({
-        ok: true,
-        verified: true,
-        event: 'webhook_integration',
-      });
+      res.status(202).json({ status: 'accepted' });
       return;
     }
 
@@ -519,8 +519,8 @@ export function registerApiRoutes(
     );
 
     if (!updated) {
-      res.status(202).json({
-        ok: true,
+      res.status(200).json({
+        status: 'accepted',
         matched: false,
         consignmentId: verified.consignmentId,
         merchantOrderId: verified.merchantOrderId,
@@ -529,12 +529,12 @@ export function registerApiRoutes(
       return;
     }
 
-    res.status(202).json({
-      ok: true,
+    res.status(200).json({
+      status: 'accepted',
       matched: true,
       orderId: updated.order.orderId,
       consignmentId: updated.order.pathao?.consignmentId,
-      status: updated.order.status,
+      orderStatus: updated.order.status,
       courierStatus: updated.order.pathao?.courierStatus,
       githubSynced: updated.githubSynced,
     });

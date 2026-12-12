@@ -7,6 +7,7 @@ import {
 } from '../data/orderStatusCore.ts';
 
 export const DEFAULT_PATHAO_BASE_URL = 'https://api-hermes.pathao.com';
+export const DEFAULT_PATHAO_WEBHOOK_SECRET = 'f3992ecc-59da-4cbe-a049-a13da2018d51';
 
 export interface PathaoCourierEnv {
   PATHAO_BASE_URL?: string;
@@ -611,6 +612,51 @@ export function createPathaoCourierClient(
     body: unknown;
   }): PathaoWebhookVerifyResult => {
     const cfg = getConfig();
+
+    let parsedBody: unknown = params.body;
+    if (typeof parsedBody === 'string') {
+      const trimmed = parsedBody.trim();
+      if (!trimmed) {
+        parsedBody = {};
+      } else {
+        try {
+          parsedBody = JSON.parse(trimmed) as unknown;
+        } catch {
+          return {
+            ok: false,
+            status: 400,
+            error: 'Invalid JSON payload.',
+          };
+        }
+      }
+    }
+
+    const payload =
+      parsedBody && typeof parsedBody === 'object' && !Array.isArray(parsedBody)
+        ? (parsedBody as Record<string, unknown>)
+        : {};
+
+    const eventName = sanitizePlainText(payload.event, 80);
+    const consignmentId = sanitizePlainText(payload.consignment_id, 80);
+    const merchantOrderIdRaw = sanitizePlainText(payload.merchant_order_id, 80);
+    const merchantOrderId = merchantOrderIdRaw ? normalizeOrderId(merchantOrderIdRaw) : '';
+    const statusRaw = sanitizePlainText(
+      payload.order_status ?? payload.status ?? payload.event,
+      80
+    );
+
+    const isIntegrationHandshake =
+      eventName.toLowerCase() === 'webhook_integration' ||
+      (!consignmentId && !merchantOrderId && !statusRaw);
+
+    if (isIntegrationHandshake) {
+      return {
+        ok: true,
+        isHandshake: true,
+        secret: cfg.webhookSecret || DEFAULT_PATHAO_WEBHOOK_SECRET,
+      };
+    }
+
     if (!cfg.webhookSecret) {
       return {
         ok: false,
@@ -643,31 +689,6 @@ export function createPathaoCourierClient(
         ok: false,
         status: 401,
         error: 'Invalid X-PATHAO-Signature header.',
-      };
-    }
-
-    const payload =
-      params.body && typeof params.body === 'object'
-        ? (params.body as Record<string, unknown>)
-        : {};
-
-    const eventName = sanitizePlainText(payload.event, 80);
-    const consignmentId = sanitizePlainText(payload.consignment_id, 80);
-    const merchantOrderIdRaw = sanitizePlainText(payload.merchant_order_id, 80);
-    const merchantOrderId = merchantOrderIdRaw ? normalizeOrderId(merchantOrderIdRaw) : '';
-    const statusRaw = sanitizePlainText(
-      payload.order_status ?? payload.status ?? payload.event,
-      80
-    );
-
-    if (
-      eventName.toLowerCase() === 'webhook_integration' ||
-      (!consignmentId && !merchantOrderId && !statusRaw)
-    ) {
-      return {
-        ok: true,
-        isHandshake: true,
-        secret: cfg.webhookSecret,
       };
     }
 
