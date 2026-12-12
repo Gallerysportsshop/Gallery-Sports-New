@@ -10,13 +10,13 @@ export const ORDERS_DB: CustomerOrderRecord[] = [
     "address": "House 24, Road 11, Banani",
     "city": "Dhaka",
     "paymentMethod": "card",
-    "status": "Out For Delivery",
+    "status": "In Transit",
     "placedAt": "Dec 04, 2026",
     "estimatedDelivery": "Dec 06 Sunday",
     "stageDates": {
       "Order Placed": "Dec 04 Friday",
       "Order Processing": "Dec 04 Friday",
-      "In Transit": "Dec 05 Saturday",
+      "In Transit": "Dec 12 Saturday",
       "Out For Delivery": "Dec 12 Saturday",
       "Delivered": "Dec 06 Sunday"
     },
@@ -45,7 +45,7 @@ export const ORDERS_DB: CustomerOrderRecord[] = [
     "subtotal": 94,
     "shipping": 0,
     "total": 94,
-    "updatedAt": "2026-12-12T13:45:22.771Z",
+    "updatedAt": "2026-12-12T13:45:45.972Z",
     "whatsappNotification": {
       "status": "manual",
       "mode": "whatsapp-link",
@@ -54,6 +54,25 @@ export const ORDERS_DB: CustomerOrderRecord[] = [
       "whatsappUrl": "https://wa.me/8801711550210?text=Order%20Received%20%E2%80%94%20Gallery%20Sports%20%E2%9C%85%0A%0AHi%20Alex%2C%20your%20order%20%23PDL-1042%20has%20been%20confirmed%20by%20our%20team!%0A%0AOrder%20Summary%3A%0A%E2%80%A2%201x%20Padelon%C2%AE%20Match%20Pro%20Jersey%20(L)%0A%E2%80%A2%202x%20Carbon%20Tack%20Overgrip%20Trio%20(3-Pack)%0ATotal%20Amount%3A%20%E0%A7%B394%0ADelivery%20Address%3A%20House%2024%2C%20Road%2011%2C%20Banani%2C%20Dhaka%0AEstimated%20Delivery%3A%20Dec%2006%20Sunday%0A%0AWe%20are%20preparing%20your%20items%20now.%20Track%20live%20updates%20anytime%20in%20the%20Gallery%20Sports%20Customer%20Portal.",
       "sentAt": "2026-12-12T13:45:22.771Z",
       "note": "WhatsApp Cloud API credentials are not configured on the server; generated pre-filled WhatsApp Business dispatch link."
+    },
+    "pathao": {
+      "consignmentId": "DG121226992T4L",
+      "merchantOrderId": "PDL-1042",
+      "courierStatus": "Pending",
+      "courierStatusLabel": "Pending",
+      "storeId": 119205,
+      "deliveryFee": 60,
+      "recipientCity": "Dhaka",
+      "recipientZone": "Banani",
+      "dispatchedAt": "2026-12-12T13:45:45.972Z",
+      "updatedAt": "2026-12-12T13:45:45.972Z",
+      "events": [
+        {
+          "status": "Pending",
+          "timestamp": "2026-12-12T13:45:45.972Z",
+          "note": "Dispatched to Pathao Courier (DG121226992T4L)"
+        }
+      ]
     }
   }
 ];
