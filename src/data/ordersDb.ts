@@ -45,7 +45,7 @@ export const ORDERS_DB: CustomerOrderRecord[] = [
     "subtotal": 94,
     "shipping": 0,
     "total": 94,
-    "updatedAt": "2026-12-12 19:45:45",
+    "updatedAt": "2026-12-12 19:46:27",
     "whatsappNotification": {
       "status": "manual",
       "mode": "whatsapp-link",
@@ -58,12 +58,18 @@ export const ORDERS_DB: CustomerOrderRecord[] = [
     "pathao": {
       "consignmentId": "DG121226992T4L",
       "merchantOrderId": "PDL-1042",
-      "courierStatus": "Order_Created",
-      "courierStatusLabel": "Order Created",
+      "courierStatus": "Pickup_Cancelled",
+      "courierStatusLabel": "Pickup Cancelled",
       "deliveryFee": 60,
       "dispatchedAt": "2026-12-12 19:45:45",
-      "updatedAt": "2026-12-12 19:45:45",
+      "updatedAt": "2026-12-12 19:46:27",
       "events": [
+        {
+          "status": "Pickup_Cancelled",
+          "event": "order.pickup-cancelled",
+          "timestamp": "2026-12-12 19:46:27",
+          "note": "Pickup Cancelled"
+        },
         {
           "status": "Order_Created",
           "event": "order.created",
