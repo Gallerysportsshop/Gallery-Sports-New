@@ -1,47 +1,45 @@
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
-  ArrowDown,
-  ArrowUp,
   Activity,
   AlertCircle,
-  ArrowLeft,
-  BarChart3,
+  ArrowDown,
+  ArrowUp,
+  Bell,
   Check,
   CheckCircle2,
   ChevronDown,
-  CircleDot,
+  ChevronRight,
+  Clock,
   Copy,
-  Download,
   ExternalLink,
   Eye,
   FileText,
   GitBranch,
-  Globe,
   HelpCircle,
+  Home,
   Image as ImageIcon,
-  Layers,
   LayoutGrid,
+  LineChart,
   List,
   Loader2,
   Lock,
+  Menu,
   MessageSquare,
   Package,
-  PanelLeft,
   Plus,
   Rocket,
   RotateCcw,
   Search,
   Settings,
   ShoppingBag,
-  Sparkles,
+  SlidersHorizontal,
+  Store,
   Tag,
   Trash2,
-  Upload,
+  Truck,
   Users,
-  Warehouse,
   X,
-  Award,
-  Zap,
 } from 'lucide-react';
 import { useCms } from '../context/CmsContext';
 import {
@@ -58,6 +56,25 @@ import {
   upsertCategoryInContent,
   upsertProductInContent,
 } from '../data/cmsData';
+import {
+  ADMIN_PROFILES,
+  AdminProfileOption,
+  CMS_MODULES,
+  CmsModuleId,
+  CmsSubtabId,
+  CommerceOrderFilter,
+  GlobalSearchItem,
+  OverviewSubtab,
+  SearchScopeFilter,
+  SystemSubtab,
+  TimeframeFilter,
+  appendRecentSearch,
+  filterGlobalSearchItems,
+  getModuleDefinition,
+  resolveBreadcrumbTrail,
+  resolveCardPlacement,
+  resolveInitialAdminProfile,
+} from '../data/cmsDashboardLogic';
 import type { StoredCustomerAccount } from '../data/customersDb';
 import {
   GitHubSyncSettings,
@@ -84,7 +101,7 @@ import {
   resolveProductPrice,
   resolveProductStock,
 } from '../data/shopData';
-import { CmsAnalyticsPanel } from './CmsAnalyticsPanel';
+import { CmsCustomersPanel } from './CmsCustomersPanel';
 import {
   CmsImageField,
   CmsNumberField,
@@ -92,24 +109,26 @@ import {
   CmsToggleField,
   CmsVideoField,
 } from './CmsFieldControls';
-import { CmsGitHubSyncPanel, PublishStatusState } from './CmsGitHubSyncPanel';
+import type { PublishStatusState } from './CmsGitHubSyncPanel';
 import { CmsHubsPanel } from './CmsHubsPanel';
+import {
+  CmsAnimatedProgressBar,
+  ProgressTone,
+  SELVO_EASE,
+} from './CmsMotionPrimitives';
 import { CmsOrdersPanel } from './CmsOrdersPanel';
+import { CmsOverviewPanel } from './CmsOverviewPanel';
 import { CmsPolicyEditorDrawer } from './CmsPolicyEditorDrawer';
+import { CmsSystemPanel } from './CmsSystemPanel';
+import { ShopifyProductEditor } from './ShopifyProductEditor';
 
-type SidebarSection =
-  | 'overview'
-  | 'analytics'
+type LegacyPageScope =
   | 'landing'
   | 'brands'
   | 'about'
   | 'shop'
-  | 'hubs'
-  | 'orders'
   | 'policies'
-  | 'global'
-  | 'media'
-  | 'github';
+  | 'global';
 
 type ViewMode = 'cards' | 'list';
 type FieldKindFilter = 'all' | 'text' | 'media';
@@ -129,7 +148,7 @@ interface CmsCardDescriptor {
   statusKind: 'done' | 'active';
   previewLine: string;
   hasImage: boolean;
-  pageScope: Exclude<SidebarSection, 'overview' | 'analytics' | 'orders' | 'hubs' | 'media' | 'github'>;
+  pageScope: LegacyPageScope;
 }
 
 interface CmsPortalProps {
@@ -139,12 +158,14 @@ interface CmsPortalProps {
   onLockPortal?: () => void;
 }
 
-const PROGRESS_BAR_CLASS: Record<CmsCardDescriptor['barColor'], string> = {
-  green: 'bg-[#16A34A]',
-  blue: 'bg-[#2563EB]',
-  amber: 'bg-[#F59E0B]',
-  red: 'bg-[#EF4444]',
+const BAR_COLOR_TO_TONE: Record<CmsCardDescriptor['barColor'], ProgressTone> = {
+  green: 'mint',
+  blue: 'dark',
+  amber: 'amber',
+  red: 'red',
 };
+
+const RECENT_SEARCHES_KEY = 'gs_cms_recent_searches_v1';
 
 const LANDING_SUBTABS = [
   'All Sections',
@@ -173,12 +194,40 @@ export function CmsPortal({
     storageError,
   } = useCms();
 
-  const [sidebarArea, setSidebarArea] = useState<SidebarSection>('overview');
+  const prefersReducedMotion = Boolean(useReducedMotion());
+
+  const [activeModule, setActiveModule] = useState<CmsModuleId>('overview');
+  const [activeSubtab, setActiveSubtab] = useState<CmsSubtabId>('summary');
+  const [timeframe, setTimeframe] = useState<TimeframeFilter>('30d');
+  const [orderQueueFilter, setOrderQueueFilter] = useState<CommerceOrderFilter>('all');
+  const [adminProfile, setAdminProfile] = useState<AdminProfileOption>(() =>
+    resolveInitialAdminProfile(adminEmail)
+  );
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [bellMenuOpen, setBellMenuOpen] = useState(false);
+  const [searchModalOpen, setSearchModalOpen] = useState(false);
+  const [searchScope, setSearchScope] = useState<SearchScopeFilter>('all');
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return ['inventory'];
+    try {
+      const raw = window.localStorage.getItem(RECENT_SEARCHES_KEY);
+      if (!raw) return ['inventory'];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? parsed.filter((v): v is string => typeof v === 'string')
+        : ['inventory'];
+    } catch {
+      return ['inventory'];
+    }
+  });
+
   const [landingSubtab, setLandingSubtab] = useState<string>('All Sections');
   const [searchQuery, setSearchQuery] = useState('');
+  const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const [fieldFilter, setFieldFilter] = useState<FieldKindFilter>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('cards');
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [lastAddedProductId, setLastAddedProductId] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -195,17 +244,53 @@ export function CmsPortal({
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    if (adminEmail) {
+      setAdminProfile(resolveInitialAdminProfile(adminEmail));
+    }
+  }, [adminEmail]);
+
+  const persistRecentSearches = (next: string[]) => {
+    setRecentSearches(next);
+    try {
+      window.localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage failures
+    }
+  };
+
+  const navigateTo = (mod: CmsModuleId, sub?: CmsSubtabId) => {
+    const def = getModuleDefinition(mod);
+    setActiveModule(mod);
+    setActiveSubtab(sub ?? def.defaultSubtab);
+    setLandingSubtab('All Sections');
+    setSearchQuery('');
+    setEditingCardId(null);
+    setLastAddedProductId(null);
+    setMobileSidebarOpen(false);
+    setProfileMenuOpen(false);
+    setBellMenuOpen(false);
+  };
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+      if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 'f' || e.key.toLowerCase() === 'k')) {
         e.preventDefault();
-        searchInputRef.current?.focus();
+        setSearchModalOpen(true);
+        setBellMenuOpen(false);
+        setProfileMenuOpen(false);
+        setTimeout(() => searchInputRef.current?.focus(), 20);
       } else if (e.key === 'Escape') {
-        setEditingCardId(null);
+        setSearchModalOpen(false);
+        setBellMenuOpen(false);
+        setProfileMenuOpen(false);
+        if (!editingCardId?.startsWith('product:')) {
+          setEditingCardId(null);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [editingCardId]);
 
   const allCards = useMemo<CmsCardDescriptor[]>(() => {
     const cards: CmsCardDescriptor[] = [];
@@ -699,19 +784,35 @@ export function CmsPortal({
     return cards;
   }, [content]);
 
+  const isSearchActive = searchQuery.trim().length > 0;
+  const isCardSubtab =
+    (activeModule === 'commerce' && activeSubtab === 'catalog') ||
+    activeModule === 'storefront' ||
+    activeModule === 'assets';
+  const showSearchCardsOverride =
+    isSearchActive && (activeModule === 'overview' || activeModule === 'system');
+
   const filteredCards = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return allCards.filter((card) => {
-      if (sidebarArea === 'landing' && card.pageScope !== 'landing') return false;
-      if (sidebarArea === 'brands' && card.pageScope !== 'brands') return false;
-      if (sidebarArea === 'about' && card.pageScope !== 'about') return false;
-      if (sidebarArea === 'shop' && card.pageScope !== 'shop') return false;
-      if (sidebarArea === 'policies' && card.pageScope !== 'policies') return false;
-      if (sidebarArea === 'global' && card.pageScope !== 'global') return false;
-      if (sidebarArea === 'media' && !card.hasImage) return false;
+      if (!showSearchCardsOverride) {
+        if (activeModule === 'assets' && activeSubtab === 'media-library') {
+          if (!card.hasImage) return false;
+        } else {
+          const placement = resolveCardPlacement(card.id, card.pageScope);
+          if (placement.module !== activeModule || placement.subtab !== activeSubtab) {
+            return false;
+          }
+        }
 
-      if (sidebarArea === 'landing' && landingSubtab !== 'All Sections' && card.group !== landingSubtab) {
-        return false;
+        if (
+          activeModule === 'storefront' &&
+          activeSubtab === 'landing-copy' &&
+          landingSubtab !== 'All Sections' &&
+          card.group !== landingSubtab
+        ) {
+          return false;
+        }
       }
 
       if (fieldFilter === 'media' && !card.hasImage) return false;
@@ -723,7 +824,15 @@ export function CmsPortal({
       }
       return true;
     });
-  }, [allCards, sidebarArea, landingSubtab, fieldFilter, searchQuery]);
+  }, [
+    allCards,
+    activeModule,
+    activeSubtab,
+    landingSubtab,
+    fieldFilter,
+    searchQuery,
+    showSearchCardsOverride,
+  ]);
 
   const groupedCards = useMemo(() => {
     const map = new Map<string, CmsCardDescriptor[]>();
@@ -749,7 +858,7 @@ export function CmsPortal({
         brands: upsertBrandInContent(prev.brandMarquee.brands, nextBrand),
       },
     }));
-    setSidebarArea('brands');
+    navigateTo('assets', 'partner-brands');
     setEditingCardId(`brand:${id}`);
   };
 
@@ -782,7 +891,8 @@ export function CmsPortal({
         products: upsertProductInContent(prev.shopPage.products, nextProduct),
       },
     }));
-    setSidebarArea('shop');
+    navigateTo('commerce', 'catalog');
+    setLastAddedProductId(id);
     setEditingCardId(`product:${id}`);
   };
 
@@ -838,7 +948,7 @@ export function CmsPortal({
           'Unable to generate code snapshot. Try using Publish to Live Site directly.'
         ),
       });
-      setSidebarArea('github');
+      navigateTo('system', 'github-webhook');
       return;
     }
 
@@ -882,7 +992,7 @@ export function CmsPortal({
         message:
           'Clipboard access was blocked by the browser. Open GitHub Sync & Publish to inspect and copy the generated code manually.',
       });
-      setSidebarArea('github');
+      navigateTo('system', 'github-webhook');
     }
   };
 
@@ -896,7 +1006,7 @@ export function CmsPortal({
             validation.error ||
             'Please configure your GitHub Personal Access Token, repository, branch, and file path before publishing.',
         });
-        setSidebarArea('github');
+        navigateTo('system', 'github-webhook');
         if (typeof window !== 'undefined') {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
@@ -3548,636 +3658,1060 @@ export function CmsPortal({
   };
 
   const activeCardDescriptor = allCards.find((c) => c.id === editingCardId);
+  const activeMod = getModuleDefinition(activeModule);
+  const brandCount = content.brandMarquee.brands.length;
+  const mediaCount = useMemo(() => allCards.filter((c) => c.hasImage).length, [allCards]);
+  const breadcrumb = resolveBreadcrumbTrail(activeModule, activeSubtab, {
+    brandCount,
+    mediaCount,
+  });
+
+  const activeProductId = editingCardId?.startsWith('product:')
+    ? editingCardId.slice('product:'.length)
+    : null;
+  const activeProductForEditor = activeProductId
+    ? content.shopPage.products.find((p) => p.id === activeProductId) ?? null
+    : null;
+  const defaultProductForEditor = activeProductId
+    ? DEFAULT_SITE_CONTENT.shopPage.products.find((p) => p.id === activeProductId)
+    : undefined;
+
+  const globalSearchPool = useMemo<GlobalSearchItem[]>(() => {
+    const quickItems: GlobalSearchItem[] = [
+      {
+        id: 'nav-orders-all',
+        scope: 'orders',
+        title: 'All Customer Orders',
+        subtitle: 'Pathao Courier dispatch & WhatsApp order queue',
+        module: 'commerce',
+        subtab: 'orders',
+      },
+      {
+        id: 'nav-inventory-hubs',
+        scope: 'products',
+        title: 'Inventory & Fulfillment Hubs',
+        subtitle: 'Stock counts & Dhaka/Sylhet/CTG warehouse hubs',
+        module: 'commerce',
+        subtab: 'hubs',
+      },
+      {
+        id: 'nav-customers-dir',
+        scope: 'customers',
+        title: 'Registered Customer Directory',
+        subtitle: 'Signed-up portal accounts & GitHub DB sync',
+        module: 'commerce',
+        subtab: 'customers',
+      },
+      {
+        id: 'nav-analytics-page',
+        scope: 'orders',
+        title: 'Sales & Fulfillment Analytics',
+        subtitle: 'Metrics library & Taka revenue breakdown',
+        module: 'overview',
+        subtab: 'analytics',
+      },
+      {
+        id: 'nav-settings-sync',
+        scope: 'content',
+        title: 'Settings — GitHub & Pathao Webhook Sync',
+        subtitle: 'Publish live to GitHub & inspect webhook status',
+        module: 'system',
+        subtab: 'github-webhook',
+      },
+    ];
+
+    const cardItems: GlobalSearchItem[] = allCards.map((card) => {
+      const placement = resolveCardPlacement(card.id, card.pageScope);
+      const scope: GlobalSearchItem['scope'] = card.id.startsWith('product:') || card.id === 'shop-header'
+        ? 'products'
+        : 'content';
+      return {
+        id: card.id,
+        scope,
+        title: card.title,
+        subtitle: `${card.group} · ${card.subtitle}`,
+        module: placement.module,
+        subtab: placement.subtab,
+        cardId: card.id,
+      };
+    });
+
+    return [...quickItems, ...cardItems];
+  }, [allCards]);
+
+  const globalSearchResults = useMemo(
+    () => filterGlobalSearchItems(globalSearchPool, globalSearchQuery, searchScope).slice(0, 12),
+    [globalSearchPool, globalSearchQuery, searchScope]
+  );
+
+  const handleSelectGlobalSearchItem = (item: GlobalSearchItem) => {
+    if (globalSearchQuery.trim()) {
+      persistRecentSearches(appendRecentSearch(recentSearches, globalSearchQuery.trim(), 5));
+    }
+    navigateTo(item.module, item.subtab);
+    if (item.cardId) {
+      setEditingCardId(item.cardId);
+    }
+    setSearchModalOpen(false);
+    setGlobalSearchQuery('');
+  };
+
+  const safeBrandLabel =
+    typeof content.global?.brandName === 'string' && content.global.brandName.trim()
+      ? content.global.brandName.trim()
+      : 'Gallery Sports';
+
+  const isOrdersActive = activeModule === 'commerce' && activeSubtab === 'orders';
+  const isProductsActive =
+    Boolean(activeProductForEditor) ||
+    (activeModule === 'commerce' && (activeSubtab === 'catalog' || activeSubtab === 'hubs'));
+  const isCustomersActive = activeModule === 'commerce' && activeSubtab === 'customers';
+  const isContentActive = activeModule === 'storefront' || activeModule === 'assets';
+  const isAnalyticsActive = activeModule === 'overview' && activeSubtab === 'analytics';
+  const isHomeActive = activeModule === 'overview' && activeSubtab === 'summary';
+  const isSettingsActive = activeModule === 'system';
 
   return (
     <div
       data-testid="cms-portal"
-      className="min-h-screen bg-[#F7F7F8] text-[#111111] flex flex-col md:flex-row"
+      className="min-h-screen bg-[#1A1A1A] text-[#1A1A1A] flex flex-col"
     >
-      {/* Left Fixed Light Sidebar matching reference Design Lab architecture */}
-      <aside
-        className={`${
-          mobileSidebarOpen ? 'flex' : 'hidden md:flex'
-        } w-full md:w-[252px] shrink-0 bg-[#F7F7F8] px-3.5 py-4 flex-col justify-between border-b md:border-b-0 md:border-r border-black/[0.05]`}
-      >
-        <div>
-          {/* Top Brand Glyph + Toggle Icon Row */}
-          <div className="flex items-center justify-between px-1.5 pb-4">
-            <button
-              type="button"
-              onClick={onBackToSite}
-              aria-label="Return to website"
-              className="flex items-center gap-2 text-[#111111] hover:opacity-75 transition-opacity cursor-pointer"
-            >
-              <Zap className="w-5 h-5 fill-[#111111]" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (window.innerWidth < 768) {
-                  setMobileSidebarOpen(false);
-                } else {
-                  onBackToSite();
-                }
-              }}
-              aria-label="Toggle or exit CMS sidebar"
-              className="w-7 h-7 rounded-md hover:bg-black/5 flex items-center justify-center text-[#6B7280] cursor-pointer"
-            >
-              <PanelLeft className="w-4 h-4" />
-            </button>
-          </div>
+      {/* Hidden JSON Import input shared across Settings & Bell Menu */}
+      <input
+        ref={importInputRef}
+        type="file"
+        accept="application/json"
+        onChange={handleImportJson}
+        className="sr-only"
+      />
 
-          {/* Search Input with ⌘F Pill */}
-          <div className="relative mb-3">
-            <Search className="w-3.5 h-3.5 text-[#9CA3AF] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              ref={searchInputRef}
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search..."
-              aria-label="Search CMS sections and fields"
-              className="w-full h-9 pl-8 pr-12 rounded-lg bg-white border border-black/[0.07] text-[13px] text-[#111111] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-black/10"
-            />
-            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded bg-[#F3F4F6] text-[10px] font-medium text-[#6B7280] border border-black/[0.06]">
-              ⌘ F
-            </span>
-          </div>
-
-          {/* Primary Workspace Nav */}
-          <nav aria-label="CMS Sections" className="space-y-0.5">
-            {(
-              [
-                { id: 'overview', label: 'All Content', icon: CircleDot },
-                { id: 'analytics', label: 'Analytics (৳)', icon: BarChart3 },
-                { id: 'landing', label: 'Landing Page', icon: LayoutGrid },
-                { id: 'brands', label: 'Brand Logos', icon: Award },
-                { id: 'about', label: 'About & Partners', icon: Users },
-                { id: 'shop', label: 'Shop Catalog', icon: ShoppingBag },
-                { id: 'hubs', label: 'Hub Monitor', icon: Warehouse },
-                { id: 'orders', label: 'Customer Orders', icon: Package },
-                { id: 'policies', label: 'Policies & Articles', icon: FileText },
-                { id: 'global', label: 'Logo, Header & Footer', icon: Globe },
-              ] as const
-            ).map((item) => {
-              const Icon = item.icon;
-              const isActive = sidebarArea === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setSidebarArea(item.id);
-                    setLandingSubtab('All Sections');
-                    setMobileSidebarOpen(false);
-                  }}
-                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13.5px] transition-all cursor-pointer ${
-                    isActive
-                      ? 'bg-white text-[#111111] font-medium shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                      : 'text-[#4B5563] hover:bg-black/[0.04] hover:text-[#111111]'
-                  }`}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-
-          <div className="my-3.5 border-t border-black/[0.06]" />
-
-          {/* Secondary Utility Links */}
-          <div className="space-y-0.5">
-            <button
-              type="button"
-              onClick={() => setSidebarArea('media')}
-              className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[13.5px] transition-all cursor-pointer ${
-                sidebarArea === 'media'
-                  ? 'bg-white text-[#111111] font-medium shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                  : 'text-[#4B5563] hover:bg-black/[0.04] hover:text-[#111111]'
-              }`}
-            >
-              <span className="flex items-center gap-2.5">
-                <ImageIcon className="w-4 h-4 shrink-0" />
-                <span>Media Library</span>
-              </span>
-              <span className="px-1.5 py-0.5 rounded-full bg-[#EF4444] text-white text-[11px] font-medium leading-none tabular-nums">
-                {allCards.filter((c) => c.hasImage).length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="sidebar-github-sync"
-              onClick={() => {
-                setSidebarArea('github');
-                setMobileSidebarOpen(false);
-              }}
-              className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[13.5px] transition-all cursor-pointer ${
-                sidebarArea === 'github'
-                  ? 'bg-white text-[#111111] font-medium shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                  : 'text-[#4B5563] hover:bg-black/[0.04] hover:text-[#111111]'
-              }`}
-            >
-              <span className="flex items-center gap-2.5">
-                <GitBranch className="w-4 h-4 shrink-0" />
-                <span>GitHub Sync</span>
-              </span>
-              {hasUnsavedChanges && (
-                <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" aria-label="Unpublished changes" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleExportJson}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13.5px] text-[#4B5563] hover:bg-black/[0.04] hover:text-[#111111] transition-all cursor-pointer"
-            >
-              <Download className="w-4 h-4 shrink-0" />
-              <span>Export Backup</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => importInputRef.current?.click()}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13.5px] text-[#4B5563] hover:bg-black/[0.04] hover:text-[#111111] transition-all cursor-pointer"
-            >
-              <Upload className="w-4 h-4 shrink-0" />
-              <span>Import JSON</span>
-            </button>
-            <input
-              ref={importInputRef}
-              type="file"
-              accept="application/json"
-              onChange={handleImportJson}
-              className="sr-only"
-            />
-          </div>
-
-          <div className="my-3.5 border-t border-black/[0.06]" />
-
-          {/* Studio Team Summary mirroring Design Lab left-bottom people list */}
-          <div className="px-2">
-            <div className="flex items-center justify-between text-[12px] font-medium text-[#6B7280] mb-2">
-              <span>{content.global.brandName}® Studio</span>
-              <button
-                type="button"
-                onClick={handleAddNewProduct}
-                title="Quick add shop product"
-                aria-label="Quick add shop product"
-                className="w-5 h-5 rounded hover:bg-black/5 flex items-center justify-center text-[#111111] cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            <div className="space-y-1.5">
-              {content.aboutPage.leaders.map((leader, i) => (
-                <button
-                  key={leader.id}
-                  type="button"
-                  onClick={() => {
-                    setSidebarArea('about');
-                    setEditingCardId(`leader:${i}`);
-                  }}
-                  className="w-full flex items-center justify-between px-1.5 py-1 rounded-md hover:bg-black/[0.04] transition-colors cursor-pointer"
-                >
-                  <span className="flex items-center gap-2 min-w-0">
-                    <img
-                      src={leader.image}
-                      alt={leader.name}
-                      referrerPolicy="no-referrer"
-                      className="w-5 h-5 rounded-full object-cover object-top shrink-0"
-                    />
-                    <span className="text-[12.5px] text-[#374151] truncate">
-                      {leader.name}
-                    </span>
-                  </span>
-                  <span className="flex items-end gap-[1.5px] h-2.5 shrink-0" aria-hidden="true">
-                    <span className="w-[2px] h-1 bg-[#16A34A] rounded-xs" />
-                    <span className="w-[2px] h-1.5 bg-[#16A34A] rounded-xs" />
-                    <span className="w-[2px] h-2.5 bg-[#16A34A] rounded-xs" />
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Bottom Exit Control */}
-        <div className="pt-4 mt-4 border-t border-black/[0.06] hidden md:block">
+      {/* Exact Shopify Top Dark Command Header (#1A1A1A, h-[56px]) */}
+      <header className="h-[56px] bg-[#1A1A1A] text-white px-2.5 sm:px-4 flex items-center justify-between gap-2 sm:gap-3 shrink-0 relative z-40">
+        {/* Left: Mobile Menu + Brand Mark */}
+        <div className="flex items-center gap-2 sm:gap-2.5 md:w-[224px] shrink-0">
           <button
             type="button"
-            onClick={onBackToSite}
-            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13.5px] text-[#4B5563] hover:bg-white hover:text-[#111111] transition-all cursor-pointer"
+            onClick={() => setMobileSidebarOpen((v) => !v)}
+            aria-label="Toggle CMS menu"
+            className="md:hidden w-8 h-8 rounded-[8px] bg-[#303030] hover:bg-[#3D3D3D] flex items-center justify-center text-[#E3E3E3] cursor-pointer"
           >
-            <Settings className="w-4 h-4 shrink-0" />
-            <span>Back to Live Site</span>
+            <Menu className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigateTo('overview', 'summary')}
+            aria-label="Gallery Sports Admin Home"
+            className="flex items-center gap-2 text-white hover:opacity-90 transition-opacity cursor-pointer"
+          >
+            <span className="w-7 h-7 rounded-[7px] bg-[#95BF47] text-[#111827] flex items-center justify-center shrink-0 shadow-xs">
+              <ShoppingBag className="w-4 h-4 stroke-[2.2]" />
+            </span>
+            <span className="hidden sm:inline text-[14px] font-semibold tracking-[-0.015em] truncate">
+              {safeBrandLabel}
+            </span>
           </button>
         </div>
-      </aside>
 
-      {/* Main White Rounded Panel matching Design Lab Canvas */}
-      <div className="flex-1 bg-white md:my-2 md:mr-2 md:rounded-2xl border border-black/[0.07] flex flex-col min-w-0 overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
-        {/* Top Workspace Header Bar */}
-        <header className="px-4 sm:px-7 pt-4 sm:pt-5 pb-3.5 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileSidebarOpen((v) => !v)}
-              aria-label="Toggle CMS menu"
-              className="md:hidden w-8 h-8 rounded-lg border border-black/[0.08] hover:bg-black/5 flex items-center justify-center text-[#374151] shrink-0 cursor-pointer"
-            >
-              <PanelLeft className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onBackToSite}
-              aria-label="Back to website"
-              className="hidden md:flex w-7 h-7 rounded-lg hover:bg-black/5 items-center justify-center text-[#374151] cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-            <div className="w-8 h-8 rounded-lg bg-[#0A0A0A] text-[#FFFE54] flex items-center justify-center font-bold text-[14px] shrink-0">
-              {(typeof content.global?.brandName === 'string'
-                ? content.global.brandName.trim().charAt(0).toUpperCase()
-                : '') || 'G'}
-            </div>
-            <h1 className="text-[18px] sm:text-[20px] font-medium tracking-[-0.02em] text-[#111111] truncate">
-              {(typeof content.global?.brandName === 'string' && content.global.brandName.trim()
-                ? content.global.brandName.trim()
-                : 'Gallery Sports')}
-              ® Studio
-            </h1>
-            {adminEmail && (
-              <span
-                data-testid="cms-admin-badge"
-                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#F3F4F6] text-[#374151] text-[11.5px] font-medium border border-black/[0.06] whitespace-nowrap"
-              >
-                <Lock className="w-3 h-3 text-[#16A34A]" />
-                <span>{adminEmail}</span>
+        {/* Center: Shopify #303030 Global Search Trigger */}
+        <div className="flex-1 min-w-0 max-w-[520px] mx-auto">
+          <button
+            type="button"
+            data-testid="shopify-global-search-trigger"
+            onClick={() => {
+              setSearchModalOpen(true);
+              setBellMenuOpen(false);
+              setProfileMenuOpen(false);
+              setTimeout(() => searchInputRef.current?.focus(), 20);
+            }}
+            className="w-full h-[34px] px-2.5 sm:px-3 rounded-[9px] bg-[#303030] hover:bg-[#3A3A3A] border border-white/10 text-[#B5B5B5] hover:text-white flex items-center justify-between gap-2 text-[13px] transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-2 min-w-0 truncate">
+              <Search className="w-3.5 h-3.5 text-[#B5B5B5] shrink-0" />
+              <span className="truncate">
+                {globalSearchQuery.trim() ? globalSearchQuery : 'Search'}
               </span>
-            )}
-            {importStatus && (
-              <span className="px-2.5 py-0.5 rounded-full bg-green-50 text-green-700 text-[11.5px] font-medium whitespace-nowrap">
-                {importStatus}
-              </span>
-            )}
-            {storageError && (
-              <span className="px-2.5 py-0.5 rounded-full bg-red-50 text-red-700 text-[11.5px] font-medium whitespace-nowrap">
-                {storageError}
-              </span>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {confirmReset ? (
-              <div className="flex items-center gap-1.5 bg-red-50 px-2.5 py-1 rounded-lg border border-red-200 whitespace-nowrap shrink-0">
-                <span className="text-[12px] text-red-700">Revert edits?</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetContent();
-                    setConfirmReset(false);
-                    setEditingCardId(null);
-                  }}
-                  className="px-2 py-0.5 rounded bg-red-600 text-white text-[11.5px] font-medium cursor-pointer whitespace-nowrap"
-                >
-                  Confirm
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmReset(false)}
-                  className="px-2 py-0.5 rounded bg-white text-[#374151] text-[11.5px] cursor-pointer whitespace-nowrap"
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmReset(true)}
-                className="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg border border-black/[0.08] bg-white hover:bg-[#FAFAFB] text-[12px] sm:text-[12.5px] font-medium text-[#4B5563] whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                <span>Revert Changes</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={handleAddNewBrand}
-              className="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg border border-black/[0.1] bg-white hover:bg-[#FAFAFB] text-[#0A0A0A] text-[12px] sm:text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5 shrink-0" />
-              <span>Add Brand</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleAddNewProduct}
-              className="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg border border-black/[0.1] bg-white hover:bg-[#FAFAFB] text-[#0A0A0A] text-[12px] sm:text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5 shrink-0" />
-              <span>Add Product</span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="copy-updated-code-btn"
-              onClick={handleCopyUpdatedCode}
-              className="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg border border-black/[0.12] bg-white hover:bg-[#FAFAFB] text-[#111111] text-[12px] sm:text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {copiedCode ? (
-                <>
-                  <Check className="w-3.5 h-3.5 shrink-0 text-[#16A34A]" />
-                  <span>Copied Code!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5 shrink-0" />
-                  <span>Copy Updated Code</span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              data-testid="publish-live-site-btn"
-              disabled={publishStatus.kind === 'loading'}
-              onClick={handlePublishToLiveSite}
-              className="inline-flex items-center gap-1.5 h-8 px-3 sm:px-3.5 rounded-lg bg-[#FFFE54] hover:bg-[#FFFF7A] disabled:opacity-60 disabled:cursor-not-allowed text-[#0A0A0A] text-[12px] sm:text-[12.5px] font-semibold border border-black/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {publishStatus.kind === 'loading' ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
-                  <span>Publishing...</span>
-                </>
-              ) : (
-                <>
-                  <Rocket className="w-3.5 h-3.5 shrink-0" />
-                  <span>Publish to Live Site</span>
-                </>
-              )}
-            </button>
-
-            {onLockPortal && (
-              <button
-                type="button"
-                data-testid="lock-cms-btn"
-                onClick={onLockPortal}
-                className="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg border border-black/[0.12] bg-white hover:bg-red-50 hover:border-red-200 hover:text-red-700 text-[#111111] text-[12px] sm:text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Lock className="w-3.5 h-3.5 shrink-0" />
-                <span>Lock CMS</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={onBackToSite}
-              className="inline-flex items-center gap-1.5 h-8 px-3 sm:px-3.5 rounded-lg bg-[#111111] hover:bg-[#01233E] text-white text-[12px] sm:text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Eye className="w-3.5 h-3.5 shrink-0" />
-              <span>Preview Live</span>
-            </button>
-          </div>
-        </header>
-
-        {/* Global Publish Status Banner */}
-        {publishStatus.kind !== 'idle' && sidebarArea !== 'github' && (
-          <div className="px-4 sm:px-7 pt-1 pb-2">
-            <div
-              role="status"
-              aria-live="polite"
-              data-testid="topbar-publish-status"
-              className={`rounded-xl px-4 py-2.5 border text-[12.5px] flex flex-wrap items-center justify-between gap-2 ${
-                publishStatus.kind === 'loading'
-                  ? 'bg-blue-50 border-blue-200 text-blue-900'
-                  : publishStatus.kind === 'success'
-                  ? 'bg-green-50 border-green-200 text-green-900'
-                  : 'bg-red-50 border-red-200 text-red-900'
-              }`}
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                {publishStatus.kind === 'loading' ? (
-                  <Loader2 className="w-4 h-4 animate-spin shrink-0 text-blue-700" />
-                ) : publishStatus.kind === 'success' ? (
-                  <CheckCircle2 className="w-4 h-4 shrink-0 text-green-700" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 shrink-0 text-red-700" />
-                )}
-                <span className="font-medium">{publishStatus.message}</span>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                {publishStatus.kind === 'success' && publishStatus.result && (
-                  <a
-                    href={publishStatus.result.commitUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[12px] underline font-medium"
-                  >
-                    <span>View Commit</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
-                {publishStatus.kind === 'error' && (
-                  <button
-                    type="button"
-                    onClick={() => setSidebarArea('github')}
-                    className="px-2.5 py-1 rounded-md bg-white border border-red-200 text-[11.5px] font-medium text-red-800 hover:bg-red-100/50 cursor-pointer"
-                  >
-                    GitHub Settings
-                  </button>
-                )}
-                {publishStatus.kind !== 'loading' && (
-                  <button
-                    type="button"
-                    aria-label="Dismiss publish status"
-                    onClick={() => setPublishStatus({ kind: 'idle' })}
-                    className="p-1 rounded hover:bg-black/5 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Horizontal Sub-Tabs Bar matching Overview | Tasks | Projects | Workload | Team */}
-        <div className="px-5 sm:px-7 border-b border-black/[0.07] flex items-center gap-6 overflow-x-auto">
-          {(
-            [
-              { id: 'overview', label: 'Overview', icon: Eye },
-              { id: 'analytics', label: 'Analytics', icon: BarChart3 },
-              { id: 'landing', label: 'Landing Page', icon: Layers },
-              { id: 'brands', label: 'Brand Logos', icon: Award },
-              { id: 'about', label: 'About & Partners', icon: Users },
-              { id: 'shop', label: 'Shop Products', icon: Tag },
-              { id: 'hubs', label: 'Hub Monitor', icon: Warehouse },
-              { id: 'orders', label: 'Customer Orders', icon: Package },
-              { id: 'policies', label: 'Policies', icon: FileText },
-              { id: 'global', label: 'Logo & Footer', icon: Globe },
-              { id: 'media', label: 'All Images', icon: Sparkles },
-              { id: 'github', label: 'GitHub Sync', icon: GitBranch },
-            ] as const
-          ).map((tab) => {
-            const Icon = tab.icon;
-            const active = sidebarArea === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                data-testid={`cms-top-tab-${tab.id}`}
-                onClick={() => {
-                  setSidebarArea(tab.id);
-                  setLandingSubtab('All Sections');
-                }}
-                className={`inline-flex items-center gap-1.5 py-3 text-[13px] whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
-                  active
-                    ? 'border-[#111111] text-[#111111] font-medium'
-                    : 'border-transparent text-[#6B7280] hover:text-[#111111]'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
+            </span>
+            <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-[#9A9A9A] bg-[#222222] px-1.5 py-0.5 rounded-[5px] border border-white/10 shrink-0">
+              ⌘K
+            </span>
+          </button>
         </div>
 
-        {/* Filter Chips & View Mode Bar */}
-        {sidebarArea !== 'github' &&
-          sidebarArea !== 'orders' &&
-          sidebarArea !== 'analytics' &&
-          sidebarArea !== 'hubs' && (
-          <div className="px-5 sm:px-7 py-3.5 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              {sidebarArea === 'landing' && (
-                <div className="relative">
-                  <select
-                    aria-label="Filter landing section"
-                    value={landingSubtab}
-                    onChange={(e) => setLandingSubtab(e.target.value)}
-                    className="appearance-none h-8 pl-3 pr-7 rounded-lg border border-black/[0.09] bg-white text-[12.5px] font-medium text-[#374151] cursor-pointer focus:outline-none"
+        {/* Right: Publish CTA + Bell Tools Popover + My Store [WS] Switcher */}
+        <div className="flex items-center gap-2 shrink-0 relative">
+          <button
+            type="button"
+            data-testid="publish-live-site-btn"
+            disabled={publishStatus.kind === 'loading'}
+            onClick={handlePublishToLiveSite}
+            className="inline-flex items-center gap-1.5 h-[32px] px-3 rounded-[8px] bg-[#008060] hover:bg-[#006E52] disabled:opacity-60 disabled:cursor-not-allowed text-white text-[12.5px] font-medium transition-colors whitespace-nowrap cursor-pointer"
+          >
+            {publishStatus.kind === 'loading' ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span className="hidden sm:inline">Publishing...</span>
+              </>
+            ) : (
+              <>
+                <Rocket className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Publish to Live Site</span>
+              </>
+            )}
+          </button>
+
+          {/* Notification & Studio Utilities Bell Button */}
+          <div className="relative">
+            <button
+              type="button"
+              data-testid="shopify-bell-menu-btn"
+              aria-label="Studio notifications and quick backup actions"
+              onClick={() => {
+                setBellMenuOpen((v) => !v);
+                setProfileMenuOpen(false);
+              }}
+              className="w-[34px] h-[34px] rounded-[9px] bg-[#303030] hover:bg-[#3D3D3D] text-[#E3E3E3] flex items-center justify-center relative transition-colors cursor-pointer"
+            >
+              <Bell className="w-4 h-4" />
+              {(hasUnsavedChanges || publishStatus.kind === 'error') && (
+                <span
+                  aria-hidden="true"
+                  className={`w-2 h-2 rounded-full absolute top-1.5 right-1.5 ${
+                    publishStatus.kind === 'error' ? 'bg-red-400' : 'bg-[#28E074]'
+                  }`}
+                />
+              )}
+            </button>
+
+            <AnimatePresence>
+              {bellMenuOpen && (
+                <motion.div
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 6, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 4, scale: 0.98 }}
+                  transition={{ duration: 0.18, ease: SELVO_EASE }}
+                  data-testid="shopify-bell-popover"
+                  className="absolute right-0 top-[calc(100%+8px)] w-[290px] rounded-[12px] border border-[#E3E3E3] bg-white text-[#1A1A1A] shadow-[0_14px_34px_rgba(0,0,0,0.2)] p-2 z-50 space-y-1"
+                >
+                  <div className="px-2.5 py-2 border-b border-[#EAEAEA]">
+                    <p className="text-[12.5px] font-semibold text-[#1A1A1A]">
+                      {hasUnsavedChanges ? 'Unpublished draft edits ready' : 'Storefront in sync'}
+                    </p>
+                    <p className="text-[11.5px] text-[#616161]">
+                      {hasUnsavedChanges
+                        ? 'Publish to GitHub or export a backup snapshot.'
+                        : 'Live site matches current workspace state.'}
+                    </p>
+                  </div>
+
+                  {importStatus && (
+                    <div className="mx-1 px-2.5 py-1.5 rounded-[8px] bg-[#E3F5EE] text-[#008060] text-[11.5px] font-medium">
+                      {importStatus}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    data-testid="copy-updated-code-btn"
+                    onClick={() => void handleCopyUpdatedCode()}
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] text-[12.5px] font-medium text-[#303030] hover:bg-[#F5F5F5] cursor-pointer text-left"
                   >
-                    {LANDING_SUBTABS.map((sub) => (
-                      <option key={sub} value={sub}>
-                        {sub}
-                      </option>
+                    <span className="flex items-center gap-2">
+                      {copiedCode ? (
+                        <Check className="w-3.5 h-3.5 text-[#008060]" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5 text-[#616161]" />
+                      )}
+                      <span>{copiedCode ? 'Copied siteData.ts!' : 'Copy Updated Code'}</span>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleExportJson();
+                      setBellMenuOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-[8px] text-[12.5px] font-medium text-[#303030] hover:bg-[#F5F5F5] cursor-pointer text-left"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-[#616161]" />
+                    <span>Export Backup (.json)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      importInputRef.current?.click();
+                      setBellMenuOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-[8px] text-[12.5px] font-medium text-[#303030] hover:bg-[#F5F5F5] cursor-pointer text-left"
+                  >
+                    <Activity className="w-3.5 h-3.5 text-[#616161]" />
+                    <span>Import Backup (.json)</span>
+                  </button>
+
+                  {confirmReset ? (
+                    <div className="p-2 rounded-[8px] bg-red-50 border border-red-200 flex items-center justify-between gap-2">
+                      <span className="text-[11.5px] text-red-700 font-medium">Revert edits?</span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            resetContent();
+                            setConfirmReset(false);
+                            setEditingCardId(null);
+                            setBellMenuOpen(false);
+                          }}
+                          className="px-2 py-0.5 rounded bg-red-600 text-white text-[11px] font-medium cursor-pointer"
+                        >
+                          Confirm
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmReset(false)}
+                          className="px-2 py-0.5 rounded bg-white text-[#303030] text-[11px] cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmReset(true)}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-[8px] text-[12.5px] font-medium text-[#4A4A4A] hover:bg-red-50 hover:text-red-700 cursor-pointer text-left"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Revert Unsaved Changes</span>
+                    </button>
+                  )}
+
+                  <div className="border-t border-[#EAEAEA] pt-1">
+                    <button
+                      type="button"
+                      onClick={onBackToSite}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-[8px] text-[12.5px] font-medium text-[#005BD3] hover:bg-[#F0F6FF] cursor-pointer text-left"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Preview Live Storefront</span>
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          {/* Store / Admin Profile Switcher Pill (Matches "My Store [MS]") */}
+          <div className="relative">
+            <button
+              type="button"
+              data-testid="admin-profile-switcher-btn"
+              onClick={() => {
+                setProfileMenuOpen((v) => !v);
+                setBellMenuOpen(false);
+              }}
+              className="h-[34px] pl-2.5 pr-1.5 rounded-[9px] bg-[#303030] hover:bg-[#3D3D3D] flex items-center gap-2 text-left transition-colors cursor-pointer"
+            >
+              <span className="hidden md:inline text-[12.5px] font-medium text-white truncate max-w-[120px]">
+                {safeBrandLabel}®
+              </span>
+              <span className="px-1.5 py-0.5 rounded-[6px] bg-[#28E074] text-[#052E16] text-[11px] font-bold leading-none">
+                {adminProfile.initials}
+              </span>
+            </button>
+
+            <AnimatePresence>
+              {profileMenuOpen && (
+                <motion.div
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 6, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 4, scale: 0.98 }}
+                  transition={{ duration: 0.18, ease: SELVO_EASE }}
+                  data-testid="admin-profile-popover"
+                  className="absolute right-0 top-[calc(100%+8px)] w-[270px] rounded-[12px] border border-[#E3E3E3] bg-white text-[#1A1A1A] p-1.5 shadow-[0_14px_34px_rgba(0,0,0,0.2)] z-50"
+                >
+                  <p className="px-2.5 py-1.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#8A8A8A]">
+                    Switch Studio Admin
+                  </p>
+                  {ADMIN_PROFILES.map((profile) => {
+                    const selected = profile.id === adminProfile.id;
+                    return (
+                      <button
+                        key={profile.id}
+                        type="button"
+                        data-testid={`admin-profile-option-${profile.id}`}
+                        onClick={() => {
+                          setAdminProfile(profile);
+                          setProfileMenuOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] text-left transition-colors cursor-pointer ${
+                          selected ? 'bg-[#F5F5F5]' : 'hover:bg-[#FAFAFA]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-7 h-7 rounded-[7px] bg-[#28E074] text-[#052E16] text-[10.5px] font-bold flex items-center justify-center shrink-0">
+                            {profile.initials}
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block text-[12.5px] font-medium text-[#1A1A1A] truncate">
+                              {profile.fullName}
+                            </span>
+                            <span className="block text-[10.5px] text-[#616161] truncate">
+                              {profile.role}
+                            </span>
+                          </span>
+                        </span>
+                        {selected && <Check className="w-3.5 h-3.5 text-[#008060] shrink-0" />}
+                      </button>
+                    );
+                  })}
+
+                  <div className="my-1 border-t border-[#EAEAEA]" />
+
+                  <button
+                    type="button"
+                    onClick={onBackToSite}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[8px] text-[12.5px] font-medium text-[#303030] hover:bg-[#F5F5F5] cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5 text-[#616161]" />
+                    <span>Preview Live Storefront</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('system', 'github-webhook')}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[8px] text-[12.5px] font-medium text-[#303030] hover:bg-[#F5F5F5] cursor-pointer"
+                  >
+                    <Settings className="w-3.5 h-3.5 text-[#616161]" />
+                    <span>GitHub &amp; Webhook Settings</span>
+                  </button>
+
+                  {onLockPortal && (
+                    <button
+                      type="button"
+                      data-testid="lock-cms-btn"
+                      onClick={onLockPortal}
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[8px] text-[12.5px] font-medium text-red-700 hover:bg-red-50 cursor-pointer"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>Lock CMS Portal</span>
+                    </button>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        </div>
+      </header>
+
+      {/* Shopify Global White Search Popover (Matches UI2_fbcf6bad.jpg) */}
+      <AnimatePresence>
+        {searchModalOpen && (
+          <motion.div
+            key="shopify-search-backdrop"
+            initial={prefersReducedMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            onClick={() => setSearchModalOpen(false)}
+            className="fixed inset-0 z-50 bg-black/30 flex items-start justify-center pt-3 px-3 sm:px-6"
+          >
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Global admin search"
+              data-testid="shopify-global-search-modal"
+              initial={prefersReducedMotion ? false : { opacity: 0, y: -8, scale: 0.99 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+              transition={{ duration: 0.2, ease: SELVO_EASE }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[660px] rounded-[14px] bg-white border border-[#E3E3E3] shadow-[0_22px_54px_rgba(0,0,0,0.22)] overflow-hidden"
+            >
+              {/* Search Input Top Box */}
+              <div className="p-3 border-b border-[#EAEAEA] flex items-center gap-2">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-[#616161] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    data-testid="shopify-global-search-input"
+                    value={globalSearchQuery}
+                    onChange={(e) => setGlobalSearchQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && globalSearchResults.length > 0) {
+                        e.preventDefault();
+                        handleSelectGlobalSearchItem(globalSearchResults[0]);
+                      }
+                    }}
+                    placeholder="Search orders, products, customers, or storefront sections..."
+                    className="w-full h-10 pl-9 pr-3 rounded-[9px] border-2 border-[#303030] bg-white text-[13.5px] text-[#1A1A1A] placeholder:text-[#8A8A8A] focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close global search"
+                  onClick={() => setSearchModalOpen(false)}
+                  className="w-9 h-9 rounded-[8px] hover:bg-[#F5F5F5] flex items-center justify-center text-[#616161] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Filter Chips */}
+              <div className="px-4 py-2.5 flex flex-wrap items-center gap-1.5 border-b border-[#F1F1F1]">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'orders', label: 'Orders' },
+                    { id: 'products', label: 'Products' },
+                    { id: 'customers', label: 'Customers' },
+                    { id: 'content', label: 'Content' },
+                  ] as const
+                ).map((chip) => {
+                  const selected = searchScope === chip.id;
+                  return (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      data-testid={`search-scope-chip-${chip.id}`}
+                      onClick={() => setSearchScope(chip.id)}
+                      className={`px-2.5 py-1 rounded-[7px] text-[12px] font-medium transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-[#303030] text-white'
+                          : 'bg-[#F0F0F0] hover:bg-[#E3E3E3] text-[#4A4A4A]'
+                      }`}
+                    >
+                      {chip.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Recent Searches */}
+              {!globalSearchQuery.trim() && recentSearches.length > 0 && (
+                <div className="px-4 pt-3 pb-2 border-b border-[#F1F1F1]">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-[12px] font-semibold text-[#616161]">
+                      Recent searches
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => persistRecentSearches([])}
+                      className="text-[12px] font-medium text-[#005BD3] hover:underline cursor-pointer"
+                    >
+                      Clear history
+                    </button>
+                  </div>
+                  <div className="space-y-1">
+                    {recentSearches.map((term) => (
+                      <button
+                        key={term}
+                        type="button"
+                        onClick={() => setGlobalSearchQuery(term)}
+                        className="w-full px-3 py-2 rounded-[8px] bg-[#F7F7F7] hover:bg-[#EFEFEF] flex items-center gap-2.5 text-[13px] text-[#303030] text-left cursor-pointer"
+                      >
+                        <Clock className="w-3.5 h-3.5 text-[#8A8A8A]" />
+                        <span>{term}</span>
+                      </button>
                     ))}
-                  </select>
-                  <ChevronDown className="w-3.5 h-3.5 text-[#6B7280] absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
                 </div>
               )}
 
-              {sidebarArea === 'shop' && (
+              {/* Search Results */}
+              <div className="max-h-[340px] overflow-y-auto p-2">
+                {globalSearchResults.length === 0 ? (
+                  <p className="py-8 text-center text-[13px] text-[#616161]">
+                    No matches for &ldquo;{globalSearchQuery}&rdquo;. Try another keyword.
+                  </p>
+                ) : (
+                  <div className="space-y-0.5">
+                    {globalSearchResults.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        data-testid={`search-result-${item.id}`}
+                        onClick={() => handleSelectGlobalSearchItem(item)}
+                        className="w-full px-3 py-2 rounded-[8px] hover:bg-[#F5F5F5] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-medium text-[#1A1A1A] truncate">
+                            {item.title}
+                          </p>
+                          <p className="text-[11.5px] text-[#616161] truncate">
+                            {item.subtitle}
+                          </p>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-md bg-[#F1F1F1] text-[11px] font-medium text-[#4A4A4A] capitalize shrink-0">
+                          {item.scope}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Main Split Shell: #EBEBEB Left Nested Sidebar + #F1F1F1 Canvas */}
+      <div className="flex-1 flex flex-col md:flex-row min-h-0">
+        <aside
+          aria-label="Admin sidebar navigation"
+          className={`${
+            mobileSidebarOpen ? 'flex' : 'hidden md:flex'
+          } w-full md:w-[240px] shrink-0 bg-[#EBEBEB] px-3 py-3.5 flex-col justify-between border-b md:border-b-0 border-[#DCDCDC]`}
+        >
+          <nav className="space-y-0.5">
+            {/* Home */}
+            <button
+              type="button"
+              data-testid="sidebar-module-overview"
+              onClick={() => navigateTo('overview', 'summary')}
+              className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] transition-colors cursor-pointer ${
+                isHomeActive
+                  ? 'bg-white text-[#1A1A1A] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                  : 'text-[#303030] font-medium hover:bg-black/[0.05]'
+              }`}
+            >
+              <Home className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
+              <span>Home</span>
+            </button>
+
+            {/* Orders with Shopify indented children */}
+            <div>
+              <button
+                type="button"
+                data-testid="sidebar-module-commerce"
+                onClick={() => {
+                  setOrderQueueFilter('all');
+                  navigateTo('commerce', 'orders');
+                }}
+                className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] transition-colors cursor-pointer ${
+                  isOrdersActive
+                    ? 'bg-white text-[#1A1A1A] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                    : 'text-[#303030] font-medium hover:bg-black/[0.05]'
+                }`}
+              >
+                <Package className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
+                <span>Orders</span>
+              </button>
+
+              {isOrdersActive && (
+                <div className="mt-0.5 pl-8 pr-1 space-y-0.5">
+                  {(
+                    [
+                      { id: 'all', label: 'All Orders' },
+                      { id: 'pending', label: 'Pending Dispatch' },
+                      { id: 'dispatched', label: 'Dispatched / Shipping' },
+                    ] as const
+                  ).map((child) => (
+                    <button
+                      key={child.id}
+                      type="button"
+                      onClick={() => setOrderQueueFilter(child.id)}
+                      className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                        orderQueueFilter === child.id
+                          ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
+                          : 'text-[#616161] hover:text-[#1A1A1A]'
+                      }`}
+                    >
+                      {child.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Products with indented children */}
+            <div>
+              <button
+                type="button"
+                data-testid="sidebar-nav-products"
+                onClick={() => navigateTo('commerce', 'catalog')}
+                className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] transition-colors cursor-pointer ${
+                  isProductsActive
+                    ? 'bg-white text-[#1A1A1A] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                    : 'text-[#303030] font-medium hover:bg-black/[0.05]'
+                }`}
+              >
+                <Tag className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
+                <span>Products</span>
+              </button>
+
+              {isProductsActive && (
+                <div className="mt-0.5 pl-8 pr-1 space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigateTo('commerce', 'catalog');
+                      setEditingCardId(null);
+                      setLastAddedProductId(null);
+                    }}
+                    className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                      activeSubtab === 'catalog' &&
+                      (!activeProductForEditor || activeProductForEditor.id !== lastAddedProductId)
+                        ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
+                        : 'text-[#616161] hover:text-[#1A1A1A]'
+                    }`}
+                  >
+                    All Products ({content.shopPage.products.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAddNewProduct}
+                    className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                      activeProductForEditor?.id === lastAddedProductId && Boolean(lastAddedProductId)
+                        ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
+                        : 'text-[#616161] hover:text-[#1A1A1A]'
+                    }`}
+                  >
+                    Add product
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigateTo('commerce', 'catalog');
+                      setEditingCardId('shop-header');
+                    }}
+                    className="w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] text-[#616161] hover:text-[#1A1A1A] transition-colors cursor-pointer"
+                  >
+                    Categories ({content.shopPage.categories.length})
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="sidebar-nav-inventory"
+                    onClick={() => navigateTo('commerce', 'hubs')}
+                    className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                      activeSubtab === 'hubs'
+                        ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
+                        : 'text-[#616161] hover:text-[#1A1A1A]'
+                    }`}
+                  >
+                    Inventory &amp; Hubs
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Customers */}
+            <button
+              type="button"
+              data-testid="sidebar-nav-customers"
+              onClick={() => navigateTo('commerce', 'customers')}
+              className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] transition-colors cursor-pointer ${
+                isCustomersActive
+                  ? 'bg-white text-[#1A1A1A] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                  : 'text-[#303030] font-medium hover:bg-black/[0.05]'
+              }`}
+            >
+              <Users className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
+              <span>Customers</span>
+            </button>
+
+            {/* Content (Storefront + Assets) */}
+            <div>
+              <button
+                type="button"
+                data-testid="sidebar-module-storefront"
+                onClick={() => navigateTo('storefront', 'landing-copy')}
+                className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[8px] text-[13px] transition-colors cursor-pointer ${
+                  isContentActive
+                    ? 'bg-white text-[#1A1A1A] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                    : 'text-[#303030] font-medium hover:bg-black/[0.05]'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <ImageIcon className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
+                  <span>Content</span>
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-black/[0.06] text-[10.5px] font-medium text-[#4A4A4A] tabular-nums">
+                  {mediaCount}
+                </span>
+              </button>
+
+              {isContentActive && (
+                <div className="mt-0.5 pl-8 pr-1 space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('storefront', 'header-offer')}
+                    className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                      activeModule === 'storefront' && activeSubtab === 'header-offer'
+                        ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
+                        : 'text-[#616161] hover:text-[#1A1A1A]'
+                    }`}
+                  >
+                    Header &amp; Offer Bar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('storefront', 'landing-copy')}
+                    className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                      activeModule === 'storefront' && activeSubtab === 'landing-copy'
+                        ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
+                        : 'text-[#616161] hover:text-[#1A1A1A]'
+                    }`}
+                  >
+                    Landing Page Copy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('storefront', 'about-policies')}
+                    className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                      activeModule === 'storefront' && activeSubtab === 'about-policies'
+                        ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
+                        : 'text-[#616161] hover:text-[#1A1A1A]'
+                    }`}
+                  >
+                    About &amp; Policies
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="sidebar-module-assets"
+                    onClick={() => navigateTo('assets', 'site-logos')}
+                    className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                      activeModule === 'assets' && activeSubtab === 'site-logos'
+                        ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
+                        : 'text-[#616161] hover:text-[#1A1A1A]'
+                    }`}
+                  >
+                    Site &amp; Footer Logos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('assets', 'partner-brands')}
+                    className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                      activeModule === 'assets' && activeSubtab === 'partner-brands'
+                        ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
+                        : 'text-[#616161] hover:text-[#1A1A1A]'
+                    }`}
+                  >
+                    Partner Brands ({brandCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('assets', 'media-library')}
+                    className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                      activeModule === 'assets' && activeSubtab === 'media-library'
+                        ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
+                        : 'text-[#616161] hover:text-[#1A1A1A]'
+                    }`}
+                  >
+                    Media Library
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Analytics */}
+            <button
+              type="button"
+              data-testid="sidebar-nav-analytics"
+              onClick={() => navigateTo('overview', 'analytics')}
+              className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] transition-colors cursor-pointer ${
+                isAnalyticsActive
+                  ? 'bg-white text-[#1A1A1A] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                  : 'text-[#303030] font-medium hover:bg-black/[0.05]'
+              }`}
+            >
+              <LineChart className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
+              <span>Analytics</span>
+            </button>
+
+            {/* Sales channels section (Matches Shopify sidebar) */}
+            <div className="pt-4">
+              <div className="px-2.5 py-1 flex items-center justify-between text-[11.5px] font-medium text-[#616161]">
+                <span>Sales channels</span>
+                <ChevronRight className="w-3.5 h-3.5 text-[#8A8A8A]" />
+              </div>
+              <div className="mt-0.5 space-y-0.5">
                 <button
                   type="button"
-                  data-testid="manage-categories-chip"
-                  onClick={() => setEditingCardId('shop-header')}
-                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-black/[0.12] bg-[#FFFE54] hover:bg-[#FFFF7A] text-[12.5px] font-medium text-[#111111] cursor-pointer transition-colors"
+                  onClick={onBackToSite}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] font-medium text-[#303030] hover:bg-black/[0.05] transition-colors cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Manage Categories ({content.shopPage.categories.length})</span>
+                  <Store className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
+                  <span>Online Store</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('commerce', 'orders')}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] font-medium text-[#303030] hover:bg-black/[0.05] transition-colors cursor-pointer"
+                >
+                  <Truck className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
+                  <span>Pathao Courier</span>
+                </button>
+              </div>
+            </div>
+          </nav>
+
+          {/* Pinned Bottom Settings */}
+          <div className="pt-4 mt-4 border-t border-[#DCDCDC]">
+            <button
+              type="button"
+              data-testid="sidebar-github-sync"
+              onClick={() => navigateTo('system', 'github-webhook')}
+              className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[8px] text-[13px] transition-colors cursor-pointer ${
+                isSettingsActive
+                  ? 'bg-white text-[#1A1A1A] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                  : 'text-[#303030] font-medium hover:bg-black/[0.05]'
+              }`}
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <Settings className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
+                <span>Settings</span>
+              </span>
+              {hasUnsavedChanges && (
+                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-semibold leading-none">
+                  Draft
+                </span>
               )}
-
-              <button
-                type="button"
-                onClick={() =>
-                  setFieldFilter((prev) =>
-                    prev === 'all' ? 'media' : prev === 'media' ? 'text' : 'all'
-                  )
-                }
-                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-black/[0.09] bg-white hover:bg-[#FAFAFB] text-[12.5px] text-[#374151] cursor-pointer"
-              >
-                <span>
-                  Filter:{' '}
-                  {fieldFilter === 'all'
-                    ? 'All Fields'
-                    : fieldFilter === 'media'
-                    ? 'With Images'
-                    : 'Copy & Pricing'}
-                </span>
-                <ChevronDown className="w-3.5 h-3.5 text-[#6B7280]" />
-              </button>
-
-              <button
-                type="button"
-                data-testid="source-status-chip"
-                onClick={() => setSidebarArea('github')}
-                className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-[12.5px] cursor-pointer transition-colors ${
-                  hasUnsavedChanges
-                    ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100/70'
-                    : 'border-black/[0.09] bg-white text-[#6B7280] hover:bg-[#FAFAFB]'
-                }`}
-              >
-                <Activity
-                  className={`w-3.5 h-3.5 ${
-                    hasUnsavedChanges ? 'text-amber-600' : 'text-[#16A34A]'
-                  }`}
-                />
-                <span>
-                  {hasUnsavedChanges
-                    ? 'Unpublished edits — Publish to Live Site'
-                    : 'Source: src/data/siteData.ts'}
-                </span>
-              </button>
-            </div>
-
-            <div className="flex items-center rounded-lg border border-black/[0.09] bg-[#F7F7F8] p-0.5">
-              <button
-                type="button"
-                onClick={() => setViewMode('cards')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors cursor-pointer ${
-                  viewMode === 'cards'
-                    ? 'bg-white text-[#111111] shadow-xs'
-                    : 'text-[#6B7280] hover:text-[#111111]'
-                }`}
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span>Cards</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('list')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors cursor-pointer ${
-                  viewMode === 'list'
-                    ? 'bg-white text-[#111111] shadow-xs'
-                    : 'text-[#6B7280] hover:text-[#111111]'
-                }`}
-              >
-                <List className="w-3.5 h-3.5" />
-                <span>List</span>
-              </button>
-            </div>
+            </button>
           </div>
-        )}
+        </aside>
 
-        {/* Main Workspace Body */}
-        <div className="flex-1 overflow-y-auto px-5 sm:px-7 pb-10 pt-2 space-y-8">
-          {sidebarArea === 'github' ? (
-            <CmsGitHubSyncPanel
-              settings={githubSettings}
+        {/* Main Workspace Canvas (#F1F1F1 with rounded-tl-[12px] meeting #1A1A1A header) */}
+        <main className="flex-1 min-w-0 bg-[#F1F1F1] md:rounded-tl-[12px] overflow-y-auto px-4 sm:px-7 py-5 sm:py-6 space-y-5">
+          {/* Status Notifications */}
+          {(importStatus || storageError) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {importStatus && (
+                <span className="px-2.5 py-1 rounded-[8px] bg-[#E3F5EE] border border-[#B7E1D2] text-[#008060] text-[12px] font-medium">
+                  {importStatus}
+                </span>
+              )}
+              {storageError && (
+                <span className="px-2.5 py-1 rounded-[8px] bg-red-50 border border-red-200 text-red-700 text-[12px] font-medium">
+                  {storageError}
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Global Publish Status Banner */}
+          {publishStatus.kind !== 'idle' &&
+            !(activeModule === 'system' && activeSubtab === 'github-webhook') && (
+              <div
+                role="status"
+                aria-live="polite"
+                data-testid="topbar-publish-status"
+                className={`rounded-[12px] px-4 py-2.5 border text-[12.5px] flex flex-wrap items-center justify-between gap-2 ${
+                  publishStatus.kind === 'loading'
+                    ? 'bg-blue-50 border-blue-200 text-blue-900'
+                    : publishStatus.kind === 'success'
+                    ? 'bg-[#E3F5EE] border-[#B7E1D2] text-[#008060]'
+                    : 'bg-red-50 border-red-200 text-red-900'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  {publishStatus.kind === 'loading' ? (
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0 text-blue-700" />
+                  ) : publishStatus.kind === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0 text-[#008060]" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0 text-red-700" />
+                  )}
+                  <span className="font-medium">{publishStatus.message}</span>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {publishStatus.kind === 'success' && publishStatus.result && (
+                    <a
+                      href={publishStatus.result.commitUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[12px] underline font-medium"
+                    >
+                      <span>View Commit</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                  {publishStatus.kind === 'error' && (
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('system', 'github-webhook')}
+                      className="px-2.5 py-1 rounded-md bg-white border border-red-200 text-[11.5px] font-medium text-red-800 hover:bg-red-100/50 cursor-pointer"
+                    >
+                      GitHub Settings
+                    </button>
+                  )}
+                  {publishStatus.kind !== 'loading' && (
+                    <button
+                      type="button"
+                      aria-label="Dismiss publish status"
+                      onClick={() => setPublishStatus({ kind: 'idle' })}
+                      className="p-1 rounded hover:bg-black/5 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+          {/* Full-Canvas 2-Column Shopify Product Editor when editing/adding a product */}
+          {activeProductForEditor ? (
+            <ShopifyProductEditor
+              product={activeProductForEditor}
+              defaultProduct={defaultProductForEditor}
               content={content}
-              hasUnsavedChanges={hasUnsavedChanges}
-              publishStatus={publishStatus}
-              copiedCode={copiedCode}
-              adminToken={adminToken}
-              onChangeSettings={handleChangeGitHubSettings}
-              onClearToken={handleClearGitHubToken}
-              onPublishToGitHub={handlePublishToLiveSite}
-              onCopyUpdatedCode={handleCopyUpdatedCode}
+              brandName={safeBrandLabel}
+              isPublishing={publishStatus.kind === 'loading'}
+              onPatchProduct={(patch) =>
+                updateContent((prev) => ({
+                  ...prev,
+                  shopPage: {
+                    ...prev.shopPage,
+                    products: prev.shopPage.products.map((item) =>
+                      item.id === activeProductForEditor.id ? { ...item, ...patch } : item
+                    ),
+                  },
+                }))
+              }
+              onDeleteProduct={() => {
+                updateContent((prev) => ({
+                  ...prev,
+                  shopPage: {
+                    ...prev.shopPage,
+                    products: deleteProductFromContent(
+                      prev.shopPage.products,
+                      activeProductForEditor.id
+                    ),
+                  },
+                }));
+                setEditingCardId(null);
+              }}
+              onOpenCategories={() => setEditingCardId('shop-header')}
+              onBack={() => setEditingCardId(null)}
+              onPublishLive={handlePublishToLiveSite}
             />
-          ) : sidebarArea === 'analytics' ? (
-            <CmsAnalyticsPanel
+          ) : !showSearchCardsOverride && activeModule === 'overview' ? (
+            <CmsOverviewPanel
+              subtab={activeSubtab as OverviewSubtab}
+              timeframe={timeframe}
+              adminProfile={adminProfile}
               adminToken={adminToken}
               products={content.shopPage.products}
               hubs={content.shopPage.hubs}
+              onChangeTimeframe={setTimeframe}
+              onOpenOrders={() => navigateTo('commerce', 'orders')}
+              onOpenCatalog={() => navigateTo('commerce', 'catalog')}
+              onOpenAnalytics={() => navigateTo('overview', 'analytics')}
             />
-          ) : sidebarArea === 'hubs' ? (
+          ) : !showSearchCardsOverride &&
+            activeModule === 'commerce' &&
+            activeSubtab === 'orders' ? (
+            <CmsOrdersPanel
+              adminToken={adminToken}
+              brandName={content.global.brandName}
+              queueFilter={orderQueueFilter}
+              onChangeQueueFilter={setOrderQueueFilter}
+            />
+          ) : !showSearchCardsOverride &&
+            activeModule === 'commerce' &&
+            activeSubtab === 'hubs' ? (
             <CmsHubsPanel
               hubs={content.shopPage.hubs}
               products={content.shopPage.products}
@@ -4204,228 +4738,411 @@ export function CmsPortal({
               }
               onEditProduct={(productId) => setEditingCardId(`product:${productId}`)}
             />
-          ) : sidebarArea === 'orders' ? (
-            <CmsOrdersPanel
+          ) : !showSearchCardsOverride &&
+            activeModule === 'commerce' &&
+            activeSubtab === 'customers' ? (
+            <CmsCustomersPanel
               adminToken={adminToken}
-              brandName={content.global.brandName}
+              onOpenGitHubSync={() => navigateTo('system', 'github-webhook')}
             />
-          ) : groupedCards.length === 0 ? (
-            <div className="py-16 text-center rounded-2xl border border-dashed border-black/15">
-              <HelpCircle className="w-8 h-8 text-[#9CA3AF] mx-auto mb-2.5" />
-              <p className="text-[15px] font-medium text-[#111111]">
-                No matching sections found
-              </p>
-              <p className="mt-1 text-[13px] text-[#6B7280]">
-                Try clearing your search or switching filters.
-              </p>
-            </div>
+          ) : !showSearchCardsOverride && activeModule === 'system' ? (
+            <CmsSystemPanel
+              subtab={activeSubtab as SystemSubtab}
+              settings={githubSettings}
+              content={content}
+              hasUnsavedChanges={hasUnsavedChanges}
+              publishStatus={publishStatus}
+              copiedCode={copiedCode}
+              adminEmail={adminEmail || adminProfile.email}
+              adminToken={adminToken}
+              onChangeSubtab={(sub) => setActiveSubtab(sub)}
+              onChangeSettings={handleChangeGitHubSettings}
+              onClearToken={handleClearGitHubToken}
+              onPublishToGitHub={handlePublishToLiveSite}
+              onCopyUpdatedCode={handleCopyUpdatedCode}
+              onExportJson={handleExportJson}
+              onTriggerImportJson={() => importInputRef.current?.click()}
+              onResetContent={() => {
+                resetContent();
+                setConfirmReset(false);
+                setEditingCardId(null);
+              }}
+              onLockPortal={onLockPortal}
+            />
           ) : (
-            groupedCards.map(([groupName, groupItems]) => (
-              <section key={groupName} aria-label={groupName}>
-                <div className="flex items-center gap-2.5 mb-3.5">
-                  <h2 className="text-[14.5px] font-medium text-[#111111]">{groupName}</h2>
-                  <span className="px-2 py-0.5 rounded-md bg-[#EFEFF1] text-[11.5px] font-medium text-[#6B7280] tabular-nums">
-                    {groupItems.length}
-                  </span>
+            /* Shopify Catalog & Storefront/Asset Cards Header + Grid */
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-[#1A1A1A]">
+                    {activeModule === 'commerce' && activeSubtab === 'catalog'
+                      ? 'Products'
+                      : breadcrumb.subtabLabel}
+                  </h1>
+                  <p className="mt-0.5 text-[12.5px] text-[#616161]">
+                    {activeMod.description}
+                  </p>
                 </div>
 
-                {viewMode === 'cards' ? (
-                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                    {groupItems.map((card) => (
+                <div className="flex flex-wrap items-center gap-2">
+                  {activeModule === 'commerce' && activeSubtab === 'catalog' && (
+                    <>
                       <button
-                        key={card.id}
                         type="button"
-                        data-testid={`cms-card-${card.id}`}
-                        onClick={() => setEditingCardId(card.id)}
-                        className={`rounded-xl border bg-white p-4 text-left transition-all cursor-pointer group hover:border-black/25 hover:shadow-[0_4px_16px_rgba(0,0,0,0.04)] ${
-                          editingCardId === card.id
-                            ? 'border-[#111111] ring-2 ring-[#FFFE54]'
-                            : 'border-black/[0.08]'
-                        }`}
+                        data-testid="manage-categories-chip"
+                        onClick={() => setEditingCardId('shop-header')}
+                        className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[8px] border border-[#D4D4D4] bg-white hover:bg-[#FAFAFA] text-[12.5px] font-medium text-[#303030] cursor-pointer transition-colors"
                       >
-                        <div className="flex items-center gap-3">
-                          {card.thumbnail ? (
-                            <img
-                              src={card.thumbnail}
-                              alt={card.title}
-                              referrerPolicy="no-referrer"
-                              className={`w-11 h-11 rounded-full border border-black/[0.08] shrink-0 ${
-                                card.id === 'footer-logo'
-                                  ? content.global.footerLogoUrl
-                                    ? 'bg-white'
-                                    : 'bg-[#01182c]'
-                                  : card.id === 'company-logo'
-                                  ? 'bg-[#01182c]'
-                                  : 'bg-[#F4F6F8]'
-                              } ${
-                                card.isLogoThumb ? 'object-contain p-1.5' : 'object-cover'
-                              }`}
-                            />
-                          ) : (
-                            <div className="w-11 h-11 rounded-full border border-black/[0.08] shrink-0 bg-[#111111] text-[#FFFE54] flex items-center justify-center text-[13px] font-bold">
-                              {card.monogram ?? card.title.charAt(0).toUpperCase()}
-                            </div>
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <h3 className="text-[14.5px] font-medium text-[#111111] truncate group-hover:text-black">
-                              {card.title}
-                            </h3>
-                            <p className="text-[12.5px] text-[#6B7280] truncate">
-                              {card.subtitle}
-                            </p>
-                          </div>
-                        </div>
-
-                        {/* Metric & Colored Status Progress Bar matching Design Lab card anatomy */}
-                        <div className="mt-4">
-                          <div className="h-[5px] w-full rounded-full bg-[#EFEFF1] overflow-hidden">
-                            <div
-                              className={`h-full rounded-full ${PROGRESS_BAR_CLASS[card.barColor]}`}
-                              style={{ width: `${card.progressPercent}%` }}
-                            />
-                          </div>
-                          <div className="mt-1.5 flex items-center justify-between text-[12px] text-[#6B7280] tabular-nums">
-                            <span>{card.metricLeft}</span>
-                            <span>{card.metricRight}</span>
-                          </div>
-                        </div>
-
-                        {/* Live Preview Line Pill */}
-                        <div className="mt-3 pt-2.5 border-t border-black/[0.05] flex items-center gap-2 text-[12.5px] text-[#4B5563]">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
-                          <span className="truncate">{card.previewLine}</span>
-                        </div>
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Categories ({content.shopPage.categories.length})</span>
                       </button>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-black/[0.08] divide-y divide-black/[0.06] overflow-hidden bg-white">
-                    {groupItems.map((card) => (
                       <button
-                        key={card.id}
                         type="button"
-                        onClick={() => setEditingCardId(card.id)}
-                        className="w-full px-4 py-3 flex items-center justify-between gap-4 hover:bg-[#FAFAFB] text-left cursor-pointer"
+                        data-testid="add-product-btn"
+                        onClick={handleAddNewProduct}
+                        className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-[8px] bg-[#1A1A1A] hover:bg-[#303030] text-white text-[12.5px] font-medium cursor-pointer transition-colors"
                       >
-                        <div className="flex items-center gap-3 min-w-0">
-                          {card.thumbnail ? (
-                            <img
-                              src={card.thumbnail}
-                              alt={card.title}
-                              referrerPolicy="no-referrer"
-                              className={`w-9 h-9 rounded-full border border-black/[0.08] shrink-0 ${
-                                card.id === 'footer-logo'
-                                  ? content.global.footerLogoUrl
-                                    ? 'bg-white'
-                                    : 'bg-[#01182c]'
-                                  : card.id === 'company-logo'
-                                  ? 'bg-[#01182c]'
-                                  : 'bg-[#F4F6F8]'
-                              } ${
-                                card.isLogoThumb ? 'object-contain p-1' : 'object-cover'
-                              }`}
-                            />
-                          ) : (
-                            <div className="w-9 h-9 rounded-full border border-black/[0.08] shrink-0 bg-[#111111] text-[#FFFE54] flex items-center justify-center text-[11px] font-bold">
-                              {card.monogram ?? card.title.charAt(0).toUpperCase()}
-                            </div>
-                          )}
-                          <div className="min-w-0">
-                            <p className="text-[13.5px] font-medium text-[#111111] truncate">
-                              {card.title}
-                            </p>
-                            <p className="text-[12px] text-[#6B7280] truncate">
-                              {card.previewLine}
-                            </p>
-                          </div>
-                        </div>
-                        <span className="px-2.5 py-1 rounded-md bg-[#F3F4F6] text-[12px] font-medium text-[#111111] shrink-0">
-                          Edit
-                        </span>
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add product</span>
                       </button>
-                    ))}
-                  </div>
-                )}
-              </section>
-            ))
-          )}
-        </div>
-      </div>
+                    </>
+                  )}
 
-      {/* Right Slide-Over Editor Drawer */}
-      {editingCardId && activeCardDescriptor && (
-        <div
-          className="fixed inset-0 z-50 flex justify-end bg-black/25 backdrop-blur-[2px]"
-          onClick={() => setEditingCardId(null)}
-        >
-          <aside
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Edit ${activeCardDescriptor.title}`}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[460px] h-full bg-white shadow-2xl border-l border-black/10 flex flex-col"
-          >
-            <div className="px-5 py-4 border-b border-black/[0.07] flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                {activeCardDescriptor.thumbnail ? (
-                  <img
-                    src={activeCardDescriptor.thumbnail}
-                    alt={activeCardDescriptor.title}
-                    referrerPolicy="no-referrer"
-                    className={`w-9 h-9 rounded-full border border-black/10 shrink-0 ${
-                      activeCardDescriptor.id === 'footer-logo'
-                        ? content.global.footerLogoUrl
-                          ? 'bg-white'
-                          : 'bg-[#01182c]'
-                        : activeCardDescriptor.id === 'company-logo'
-                        ? 'bg-[#01182c]'
-                        : 'bg-[#F4F6F8]'
-                    } ${
-                      activeCardDescriptor.isLogoThumb ? 'object-contain p-1' : 'object-cover'
-                    }`}
-                  />
-                ) : (
-                  <div className="w-9 h-9 rounded-full border border-black/10 shrink-0 bg-[#111111] text-[#FFFE54] flex items-center justify-center text-[11px] font-bold">
-                    {activeCardDescriptor.monogram ?? activeCardDescriptor.title.charAt(0).toUpperCase()}
+                  {activeModule === 'assets' && activeSubtab === 'partner-brands' && (
+                    <button
+                      type="button"
+                      data-testid="add-brand-btn"
+                      onClick={handleAddNewBrand}
+                      className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-[8px] bg-[#1A1A1A] hover:bg-[#303030] text-white text-[12.5px] font-medium cursor-pointer transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Brand</span>
+                    </button>
+                  )}
+
+                  {activeModule === 'storefront' &&
+                    activeSubtab === 'landing-copy' &&
+                    !showSearchCardsOverride && (
+                      <div className="relative">
+                        <select
+                          aria-label="Filter landing section"
+                          value={landingSubtab}
+                          onChange={(e) => setLandingSubtab(e.target.value)}
+                          className="appearance-none h-8 pl-3 pr-8 rounded-[8px] border border-[#D4D4D4] bg-white text-[12.5px] font-medium text-[#303030] cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
+                        >
+                          {LANDING_SUBTABS.map((sub) => (
+                            <option key={sub} value={sub}>
+                              {sub}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown className="w-3.5 h-3.5 text-[#616161] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      </div>
+                    )}
+
+                  <div className="inline-flex items-center rounded-[8px] border border-[#D4D4D4] bg-white p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setFieldFilter('all')}
+                      className={`px-2 py-1 rounded-[6px] text-[11.5px] font-medium cursor-pointer ${
+                        fieldFilter === 'all' ? 'bg-[#1A1A1A] text-white' : 'text-[#616161]'
+                      }`}
+                    >
+                      All
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFieldFilter('media')}
+                      className={`px-2 py-1 rounded-[6px] text-[11.5px] font-medium cursor-pointer ${
+                        fieldFilter === 'media' ? 'bg-[#1A1A1A] text-white' : 'text-[#616161]'
+                      }`}
+                    >
+                      Media
+                    </button>
                   </div>
-                )}
-                <div className="min-w-0">
-                  <p className="text-[15px] font-medium text-[#111111] truncate">
-                    {activeCardDescriptor.title}
-                  </p>
-                  <p className="text-[12px] text-[#6B7280] truncate">
-                    {activeCardDescriptor.group} • Ready to publish
-                  </p>
+
+                  <div className="flex items-center rounded-[8px] border border-[#D4D4D4] bg-white p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('cards')}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] text-[12px] font-medium transition-colors cursor-pointer ${
+                        viewMode === 'cards'
+                          ? 'bg-[#1A1A1A] text-white'
+                          : 'text-[#616161] hover:text-[#1A1A1A]'
+                      }`}
+                    >
+                      <LayoutGrid className="w-3.5 h-3.5" />
+                      <span>Cards</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('list')}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] text-[12px] font-medium transition-colors cursor-pointer ${
+                        viewMode === 'list'
+                          ? 'bg-[#1A1A1A] text-white'
+                          : 'text-[#616161] hover:text-[#1A1A1A]'
+                      }`}
+                    >
+                      <List className="w-3.5 h-3.5" />
+                      <span>List</span>
+                    </button>
+                  </div>
                 </div>
               </div>
-              <button
-                type="button"
-                aria-label="Close editor drawer"
-                onClick={() => setEditingCardId(null)}
-                className="w-8 h-8 rounded-lg hover:bg-black/5 flex items-center justify-center text-[#374151] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            <div className="flex-1 overflow-y-auto px-5 py-5">{renderDrawerContent()}</div>
+              {groupedCards.length === 0 ? (
+                <div className="py-16 text-center rounded-[12px] border border-dashed border-[#D4D4D4] bg-white">
+                  <HelpCircle className="w-8 h-8 text-[#8A8A8A] mx-auto mb-2.5" />
+                  <p className="text-[15px] font-medium text-[#1A1A1A]">
+                    No matching sections found
+                  </p>
+                  <p className="mt-1 text-[13px] text-[#616161]">
+                    Try clearing your search or switching filters.
+                  </p>
+                </div>
+              ) : (
+                <div
+                  key={`${activeModule}-${activeSubtab}-${landingSubtab}-${viewMode}`}
+                  className="space-y-6"
+                >
+                  {groupedCards.map(([groupName, groupItems]) => (
+                    <section key={groupName} aria-label={groupName}>
+                      <div className="flex items-center gap-2 mb-3">
+                        <h2 className="text-[13.5px] font-semibold text-[#1A1A1A]">
+                          {groupName}
+                        </h2>
+                        <span className="px-2 py-0.5 rounded-md bg-white border border-[#E3E3E3] text-[11px] font-medium text-[#616161] tabular-nums">
+                          {groupItems.length}
+                        </span>
+                      </div>
 
-            <div className="px-5 py-3.5 border-t border-black/[0.07] bg-[#FAFAFB] flex items-center justify-between gap-3">
-              <span className="inline-flex items-center gap-1.5 text-[12px] text-[#4B5563] font-medium">
-                <MessageSquare className="w-3.5 h-3.5 text-[#16A34A]" />
-                Preview updated — publish to save live
-              </span>
-              <button
-                type="button"
-                onClick={() => setEditingCardId(null)}
-                className="px-4 py-1.5 rounded-lg bg-[#111111] hover:bg-[#FFFE54] text-white hover:text-[#111111] text-[13px] font-medium transition-colors cursor-pointer"
-              >
-                Done
-              </button>
+                      {viewMode === 'cards' ? (
+                        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                          {groupItems.map((card, idx) => (
+                            <motion.button
+                              key={card.id}
+                              type="button"
+                              data-testid={`cms-card-${card.id}`}
+                              onClick={() => setEditingCardId(card.id)}
+                              initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              transition={
+                                prefersReducedMotion
+                                  ? { duration: 0 }
+                                  : {
+                                      duration: 0.3,
+                                      delay: Math.min(idx * 0.03, 0.25),
+                                      ease: SELVO_EASE,
+                                    }
+                              }
+                              className={`rounded-[12px] border bg-white p-4 text-left transition-all cursor-pointer shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:border-[#BDBDBD] ${
+                                editingCardId === card.id
+                                  ? 'border-[#005BD3] ring-2 ring-[#005BD3]/20'
+                                  : 'border-[#E3E3E3]'
+                              }`}
+                            >
+                              <div className="flex items-center gap-3">
+                                {card.thumbnail ? (
+                                  <img
+                                    src={card.thumbnail}
+                                    alt={card.title}
+                                    referrerPolicy="no-referrer"
+                                    className={`w-11 h-11 rounded-[10px] border border-[#E3E3E3] shrink-0 ${
+                                      card.id === 'footer-logo'
+                                        ? content.global.footerLogoUrl
+                                          ? 'bg-white'
+                                          : 'bg-[#01182c]'
+                                        : card.id === 'company-logo'
+                                        ? 'bg-[#01182c]'
+                                        : 'bg-[#F5F5F5]'
+                                    } ${card.isLogoThumb ? 'object-contain p-1.5' : 'object-cover'}`}
+                                  />
+                                ) : (
+                                  <div className="w-11 h-11 rounded-[10px] border border-[#E3E3E3] shrink-0 bg-[#1A1A1A] text-white flex items-center justify-center text-[13px] font-semibold">
+                                    {card.monogram ?? card.title.charAt(0).toUpperCase()}
+                                  </div>
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <h3 className="text-[14px] font-semibold text-[#1A1A1A] truncate">
+                                    {card.title}
+                                  </h3>
+                                  <p className="text-[12px] text-[#616161] truncate">
+                                    {card.subtitle}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="mt-3.5">
+                                <CmsAnimatedProgressBar
+                                  percent={card.progressPercent}
+                                  tone={BAR_COLOR_TO_TONE[card.barColor]}
+                                  delay={0.05 + Math.min(idx * 0.02, 0.18)}
+                                />
+                                <div className="mt-1.5 flex items-center justify-between text-[11.5px] text-[#616161] tabular-nums">
+                                  <span>{card.metricLeft}</span>
+                                  <span>{card.metricRight}</span>
+                                </div>
+                              </div>
+
+                              <div className="mt-3 pt-2.5 border-t border-[#F1F1F1] flex items-center gap-2 text-[12px] text-[#4A4A4A]">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-[#008060] shrink-0" />
+                                <span className="truncate">{card.previewLine}</span>
+                              </div>
+                            </motion.button>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="rounded-[12px] border border-[#E3E3E3] divide-y divide-[#EAEAEA] overflow-hidden bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+                          {groupItems.map((card, idx) => (
+                            <motion.button
+                              key={card.id}
+                              type="button"
+                              onClick={() => setEditingCardId(card.id)}
+                              initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              transition={
+                                prefersReducedMotion
+                                  ? { duration: 0 }
+                                  : {
+                                      duration: 0.22,
+                                      delay: Math.min(idx * 0.02, 0.2),
+                                      ease: SELVO_EASE,
+                                    }
+                              }
+                              className="w-full px-4 py-3 flex items-center justify-between gap-4 hover:bg-[#FAFAFA] transition-colors text-left cursor-pointer"
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                {card.thumbnail ? (
+                                  <img
+                                    src={card.thumbnail}
+                                    alt={card.title}
+                                    referrerPolicy="no-referrer"
+                                    className={`w-9 h-9 rounded-[8px] border border-[#E3E3E3] shrink-0 ${
+                                      card.id === 'footer-logo'
+                                        ? content.global.footerLogoUrl
+                                          ? 'bg-white'
+                                          : 'bg-[#01182c]'
+                                        : card.id === 'company-logo'
+                                        ? 'bg-[#01182c]'
+                                        : 'bg-[#F5F5F5]'
+                                    } ${card.isLogoThumb ? 'object-contain p-1' : 'object-cover'}`}
+                                  />
+                                ) : (
+                                  <div className="w-9 h-9 rounded-[8px] border border-[#E3E3E3] shrink-0 bg-[#1A1A1A] text-white flex items-center justify-center text-[11px] font-semibold">
+                                    {card.monogram ?? card.title.charAt(0).toUpperCase()}
+                                  </div>
+                                )}
+                                <div className="min-w-0">
+                                  <p className="text-[13.5px] font-medium text-[#1A1A1A] truncate">
+                                    {card.title}
+                                  </p>
+                                  <p className="text-[12px] text-[#616161] truncate">
+                                    {card.previewLine}
+                                  </p>
+                                </div>
+                              </div>
+                              <span className="px-2.5 py-1 rounded-[7px] bg-[#F5F5F5] border border-[#E3E3E3] text-[12px] font-medium text-[#1A1A1A] shrink-0">
+                                Edit
+                              </span>
+                            </motion.button>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  ))}
+                </div>
+              )}
             </div>
-          </aside>
-        </div>
-      )}
+          )}
+        </main>
+      </div>
+
+      {/* Right Slide-Over Editor Drawer (for non-product cards: Storefront, Brands, Policies, Categories) */}
+      <AnimatePresence>
+        {editingCardId && activeCardDescriptor && !editingCardId.startsWith('product:') && (
+          <motion.div
+            key="cms-drawer-backdrop"
+            initial={prefersReducedMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0 }}
+            transition={{ duration: 0.2, ease: SELVO_EASE }}
+            className="fixed inset-0 z-50 flex justify-end bg-black/25 backdrop-blur-[2px]"
+            onClick={() => setEditingCardId(null)}
+          >
+            <motion.aside
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Edit ${activeCardDescriptor.title}`}
+              initial={prefersReducedMotion ? false : { x: 36, opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { x: 36, opacity: 0 }}
+              transition={{ duration: 0.26, ease: SELVO_EASE }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[460px] h-full bg-white shadow-2xl border-l border-[#E3E3E3] flex flex-col"
+            >
+              <div className="px-5 py-4 border-b border-[#EAEAEA] flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  {activeCardDescriptor.thumbnail ? (
+                    <img
+                      src={activeCardDescriptor.thumbnail}
+                      alt={activeCardDescriptor.title}
+                      referrerPolicy="no-referrer"
+                      className={`w-9 h-9 rounded-[8px] border border-[#E3E3E3] shrink-0 ${
+                        activeCardDescriptor.id === 'footer-logo'
+                          ? content.global.footerLogoUrl
+                            ? 'bg-white'
+                            : 'bg-[#01182c]'
+                          : activeCardDescriptor.id === 'company-logo'
+                          ? 'bg-[#01182c]'
+                          : 'bg-[#F5F5F5]'
+                      } ${
+                        activeCardDescriptor.isLogoThumb ? 'object-contain p-1' : 'object-cover'
+                      }`}
+                    />
+                  ) : (
+                    <div className="w-9 h-9 rounded-[8px] border border-[#E3E3E3] shrink-0 bg-[#1A1A1A] text-white flex items-center justify-center text-[11px] font-semibold">
+                      {activeCardDescriptor.monogram ??
+                        activeCardDescriptor.title.charAt(0).toUpperCase()}
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-[15px] font-semibold text-[#1A1A1A] truncate">
+                      {activeCardDescriptor.title}
+                    </p>
+                    <p className="text-[12px] text-[#616161] truncate">
+                      {activeCardDescriptor.group} · Ready to publish
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close editor drawer"
+                  onClick={() => setEditingCardId(null)}
+                  className="w-8 h-8 rounded-[8px] hover:bg-[#F5F5F5] flex items-center justify-center text-[#303030] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-5 py-5">{renderDrawerContent()}</div>
+
+              <div className="px-5 py-3.5 border-t border-[#EAEAEA] bg-[#F7F7F7] flex items-center justify-between gap-3">
+                <span className="inline-flex items-center gap-1.5 text-[12px] text-[#4A4A4A] font-medium">
+                  <MessageSquare className="w-3.5 h-3.5 text-[#008060]" />
+                  Preview updated — publish to save live
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setEditingCardId(null)}
+                  className="px-4 py-1.5 rounded-[8px] bg-[#1A1A1A] hover:bg-[#303030] text-white text-[13px] font-medium transition-colors cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
+            </motion.aside>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

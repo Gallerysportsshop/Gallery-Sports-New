@@ -1,4 +1,5 @@
 import { FormEvent, useMemo, useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   MapPin,
   Package,
@@ -17,6 +18,7 @@ import {
   resolveProductStock,
   summarizeProductsByHub,
 } from '../data/shopData';
+import { SELVO_EASE } from './CmsMotionPrimitives';
 
 interface CmsHubsPanelProps {
   hubs?: HubLocation[];
@@ -33,6 +35,7 @@ export function CmsHubsPanel({
   onAssignProductHub,
   onEditProduct,
 }: CmsHubsPanelProps) {
+  const prefersReducedMotion = Boolean(useReducedMotion());
   const activeHubs = useMemo(
     () => (Array.isArray(hubs) && hubs.length > 0 ? hubs : DEFAULT_HUBS),
     [hubs]
@@ -101,32 +104,29 @@ export function CmsHubsPanel({
   ).length;
 
   return (
-    <div className="space-y-6 pt-2" data-testid="cms-hubs-panel">
-      {/* Header Banner */}
-      <div className="rounded-2xl border border-black/[0.08] bg-[#FAFAFB] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="max-w-[560px]">
-          <div className="flex items-center gap-2 text-[12px] font-medium text-[#01233E]">
-            <Warehouse className="w-4 h-4" />
-            <span>Admin Inventory Control</span>
-          </div>
-          <h2 className="mt-1 text-[18px] font-semibold tracking-[-0.02em] text-[#111111]">
-            Hub Locations &amp; Product Monitor
-          </h2>
-          <p className="mt-1 text-[13px] text-[#4B5563]">
-            Monitor exactly which hub holds each product and track available stock units across fulfillment centers.
+    <div className="space-y-4" data-testid="cms-hubs-panel">
+      {/* Shopify Header Row */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-[#1A1A1A] flex items-center gap-2">
+            <Warehouse className="w-4 h-4 text-[#4A4A4A]" />
+            <span>Inventory &amp; Hubs</span>
+          </h1>
+          <p className="text-[12.5px] text-[#616161]">
+            Monitor which fulfillment hub holds each product and track available stock units.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="rounded-xl bg-white border border-black/[0.07] px-3.5 py-2 text-center">
-            <p className="text-[11px] text-[#6B7280]">Active Hubs</p>
-            <p className="text-[17px] font-semibold text-[#111111] tabular-nums">
+        <div className="flex items-center gap-2.5">
+          <div className="rounded-[10px] bg-white border border-[#E3E3E3] px-3 py-1.5 text-center shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+            <p className="text-[10.5px] text-[#616161]">Active Hubs</p>
+            <p className="text-[15px] font-semibold text-[#1A1A1A] tabular-nums">
               {activeHubs.length}
             </p>
           </div>
-          <div className="rounded-xl bg-white border border-black/[0.07] px-3.5 py-2 text-center">
-            <p className="text-[11px] text-[#6B7280]">Assigned Gear</p>
-            <p className="text-[17px] font-semibold text-[#16A34A] tabular-nums">
+          <div className="rounded-[10px] bg-[#E3F5EE] border border-[#B7E1D2] px-3 py-1.5 text-center">
+            <p className="text-[10.5px] text-[#008060]">Assigned Gear</p>
+            <p className="text-[15px] font-semibold text-[#008060] tabular-nums">
               {assignedCount}/{products.length}
             </p>
           </div>
@@ -136,13 +136,13 @@ export function CmsHubsPanel({
       {/* Add Hub Form */}
       <form
         onSubmit={handleAddHub}
-        className="rounded-2xl border border-black/[0.08] bg-white p-4 sm:p-5 space-y-3"
+        className="rounded-[12px] border border-[#E3E3E3] bg-white p-4 sm:p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] space-y-3"
       >
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-[14px] font-semibold text-[#111111]">
+          <h3 className="text-[14px] font-semibold text-[#1A1A1A]">
             Add Storage / Fulfillment Hub
           </h3>
-          <span className="text-[11.5px] text-[#6B7280]">
+          <span className="text-[11.5px] text-[#616161]">
             Assign products below to monitor per-hub inventory
           </span>
         </div>
@@ -155,7 +155,7 @@ export function CmsHubsPanel({
             value={newHubName}
             onChange={(e) => setNewHubName(e.target.value)}
             required
-            className="h-9 rounded-lg border border-black/[0.1] bg-[#FAFAFB] px-3 text-[13px] text-[#111111] focus:bg-white focus:outline-none focus:ring-2 focus:ring-black/15"
+            className="h-9 rounded-[8px] border border-[#D4D4D4] bg-white px-3 text-[13px] text-[#303030] focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
           />
           <input
             type="text"
@@ -163,7 +163,7 @@ export function CmsHubsPanel({
             placeholder="City (e.g. Dhaka)"
             value={newHubCity}
             onChange={(e) => setNewHubCity(e.target.value)}
-            className="h-9 rounded-lg border border-black/[0.1] bg-[#FAFAFB] px-3 text-[13px] text-[#111111] focus:bg-white focus:outline-none focus:ring-2 focus:ring-black/15"
+            className="h-9 rounded-[8px] border border-[#D4D4D4] bg-white px-3 text-[13px] text-[#303030] focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
           />
           <input
             type="text"
@@ -171,12 +171,12 @@ export function CmsHubsPanel({
             placeholder="Dispatch Area / Note (optional)"
             value={newHubAddress}
             onChange={(e) => setNewHubAddress(e.target.value)}
-            className="h-9 rounded-lg border border-black/[0.1] bg-[#FAFAFB] px-3 text-[13px] text-[#111111] focus:bg-white focus:outline-none focus:ring-2 focus:ring-black/15"
+            className="h-9 rounded-[8px] border border-[#D4D4D4] bg-white px-3 text-[13px] text-[#303030] focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
           />
           <button
             type="submit"
             data-testid="cms-add-hub-btn"
-            className="h-9 px-4 rounded-lg bg-[#FFFE54] hover:bg-[#FFFF7A] border border-black/15 text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            className="h-9 px-4 rounded-[8px] bg-[#1A1A1A] hover:bg-[#303030] text-white text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add Hub</span>
@@ -186,16 +186,23 @@ export function CmsHubsPanel({
 
       {/* Hub Summary Filter Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-        {hubSummaries.map((summary) => {
+        {hubSummaries.map((summary, idx) => {
           const isSelected = selectedHubFilter === summary.hubId;
           return (
-            <div
+            <motion.div
               key={summary.hubId}
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0 }
+                  : { duration: 0.3, delay: idx * 0.035, ease: SELVO_EASE }
+              }
               data-testid={`cms-hub-card-${summary.hubId}`}
-              className={`rounded-2xl border p-4 transition-all ${
+              className={`rounded-[12px] border p-4 transition-colors shadow-[0_1px_2px_rgba(0,0,0,0.04)] ${
                 isSelected
-                  ? 'border-[#111111] bg-[#FFFE54]/15 ring-2 ring-[#FFFE54]'
-                  : 'border-black/[0.08] bg-white hover:border-black/20'
+                  ? 'border-[#008060] bg-[#E3F5EE]'
+                  : 'border-[#E3E3E3] bg-white hover:bg-[#FAFAFA]'
               }`}
             >
               <div className="flex items-start justify-between gap-2">
@@ -210,7 +217,7 @@ export function CmsHubsPanel({
                     <MapPin className="w-3.5 h-3.5 shrink-0" />
                     <span className="truncate">{summary.city}</span>
                   </div>
-                  <p className="mt-1 text-[14.5px] font-semibold text-[#111111] truncate">
+                  <p className="mt-1 text-[14.5px] font-semibold text-[#111827] truncate">
                     {summary.hubName}
                   </p>
                   {summary.address && (
@@ -237,17 +244,17 @@ export function CmsHubsPanel({
                 onClick={() =>
                   setSelectedHubFilter(isSelected ? 'all' : summary.hubId)
                 }
-                className="mt-3 pt-2.5 border-t border-black/[0.06] w-full flex items-center justify-between text-[12px] cursor-pointer"
+                className="mt-3 pt-2.5 border-t border-[#EAECEF] w-full flex items-center justify-between text-[12px] cursor-pointer"
               >
-                <span className="text-[#374151] font-medium tabular-nums">
+                <span className="text-[#4B5563] font-medium tabular-nums">
                   {summary.productCount} product{summary.productCount === 1 ? '' : 's'}
                 </span>
-                <span className="text-[#111111] font-semibold tabular-nums">
+                <span className="text-[#111827] font-semibold tabular-nums">
                   {summary.totalUnits} units
                   {summary.outOfStockCount > 0 ? ` · ${summary.outOfStockCount} out` : ''}
                 </span>
               </button>
-            </div>
+            </motion.div>
           );
         })}
       </div>
@@ -262,7 +269,7 @@ export function CmsHubsPanel({
             placeholder="Filter products by name, category, or hub..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full h-10 pl-9 pr-3.5 rounded-xl bg-white border border-black/[0.1] text-[13px] text-[#111111] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-black/15"
+            className="w-full h-10 pl-9 pr-3.5 rounded-xl bg-white border border-[#EAECEF] text-[13px] text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#111827]/15"
           />
         </div>
 
@@ -278,7 +285,7 @@ export function CmsHubsPanel({
             data-testid="cms-hub-filter-select"
             value={selectedHubFilter}
             onChange={(e) => setSelectedHubFilter(e.target.value)}
-            className="h-9 px-3 rounded-lg border border-black/[0.1] bg-white text-[12.5px] font-medium text-[#111111] cursor-pointer"
+            className="h-9 px-3 rounded-lg border border-[#EAECEF] bg-white text-[12.5px] font-medium text-[#111827] cursor-pointer"
           >
             <option value="all">All Hubs ({products.length})</option>
             {activeHubs.map((hub) => (
@@ -294,11 +301,11 @@ export function CmsHubsPanel({
       </div>
 
       {/* Product-by-Hub Table */}
-      <div className="rounded-2xl border border-black/[0.08] bg-white overflow-hidden">
+      <div className="rounded-[16px] border border-[#EAECEF] bg-white overflow-hidden">
         {filteredProducts.length === 0 ? (
           <div className="py-14 text-center">
             <Package className="w-8 h-8 text-[#9CA3AF] mx-auto mb-2" />
-            <p className="text-[14.5px] font-medium text-[#111111]">
+            <p className="text-[14.5px] font-medium text-[#111827]">
               No products in this hub view
             </p>
             <p className="mt-1 text-[12.5px] text-[#6B7280]">
@@ -309,7 +316,7 @@ export function CmsHubsPanel({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-[13px]">
               <thead>
-                <tr className="bg-[#FAFAFB] border-b border-black/[0.07] text-[11.5px] font-medium text-[#6B7280]">
+                <tr className="bg-[#F7F8FA] border-b border-[#EAECEF] text-[11.5px] font-medium text-[#6B7280]">
                   <th className="py-2.5 px-4">Product</th>
                   <th className="py-2.5 px-4">Category</th>
                   <th className="py-2.5 px-4">Price</th>
@@ -317,8 +324,8 @@ export function CmsHubsPanel({
                   <th className="py-2.5 px-4">Assigned Hub</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-black/[0.06]">
-                {filteredProducts.map((product) => {
+              <tbody className="divide-y divide-[#EAECEF]">
+                {filteredProducts.map((product, idx) => {
                   const inStock = isProductInStock(product);
                   const units = resolveProductStock(product) ?? 10;
                   const currentHubValue =
@@ -327,10 +334,21 @@ export function CmsHubsPanel({
                       : '';
 
                   return (
-                    <tr
+                    <motion.tr
                       key={product.id}
+                      initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={
+                        prefersReducedMotion
+                          ? { duration: 0 }
+                          : {
+                              duration: 0.22,
+                              delay: Math.min(idx, 15) * 0.02,
+                              ease: SELVO_EASE,
+                            }
+                      }
                       data-testid={`cms-hub-product-row-${product.id}`}
-                      className="hover:bg-[#FAFAFB]"
+                      className="hover:bg-[#F9FAFB] transition-colors"
                     >
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3">
@@ -338,19 +356,19 @@ export function CmsHubsPanel({
                             src={product.image}
                             alt={product.name}
                             referrerPolicy="no-referrer"
-                            className="w-9 h-9 rounded-lg object-cover border border-black/[0.07] shrink-0 bg-[#F4F6F8]"
+                            className="w-9 h-9 rounded-lg object-cover border border-[#EAECEF] shrink-0 bg-[#F7F8FA]"
                           />
                           <div className="min-w-0">
                             {onEditProduct ? (
                               <button
                                 type="button"
                                 onClick={() => onEditProduct(product.id)}
-                                className="font-medium text-[#111111] hover:underline text-left cursor-pointer"
+                                className="font-medium text-[#111827] hover:underline text-left cursor-pointer"
                               >
                                 {product.name}
                               </button>
                             ) : (
-                              <p className="font-medium text-[#111111]">{product.name}</p>
+                              <p className="font-medium text-[#111827]">{product.name}</p>
                             )}
                             <p className="text-[11.5px] text-[#6B7280]">{product.edition}</p>
                           </div>
@@ -359,20 +377,15 @@ export function CmsHubsPanel({
                       <td className="py-3 px-4 text-[#4B5563] uppercase text-[11.5px]">
                         {product.category}
                       </td>
-                      <td className="py-3 px-4 font-semibold text-[#111111] tabular-nums">
+                      <td className="py-3 px-4 font-semibold text-[#111827] tabular-nums">
                         ৳{product.price}
                       </td>
                       <td className="py-3 px-4">
                         <span
                           className={`inline-flex items-center gap-1.5 text-[12px] font-semibold tabular-nums ${
-                            inStock ? 'text-emerald-700' : 'text-red-600'
+                            inStock ? 'text-[#059669]' : 'text-red-600'
                           }`}
                         >
-                          <span
-                            className={`w-2 h-2 rounded-full ${
-                              inStock ? 'bg-emerald-500' : 'bg-red-500'
-                            }`}
-                          />
                           {inStock ? `In Stock (${units})` : 'Stock Out (0)'}
                         </span>
                       </td>
@@ -387,7 +400,7 @@ export function CmsHubsPanel({
                               e.target.value ? e.target.value : undefined
                             )
                           }
-                          className="h-8 px-2.5 rounded-lg border border-black/[0.12] bg-white text-[12.5px] font-medium text-[#111111] cursor-pointer focus:outline-none focus:ring-2 focus:ring-black/15"
+                          className="h-8 px-2.5 rounded-lg border border-[#EAECEF] bg-white text-[12.5px] font-medium text-[#111827] cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#111827]/15"
                         >
                           <option value="">Unassigned Hub</option>
                           {activeHubs.map((hub) => (
@@ -397,7 +410,7 @@ export function CmsHubsPanel({
                           ))}
                         </select>
                       </td>
-                    </tr>
+                    </motion.tr>
                   );
                 })}
               </tbody>

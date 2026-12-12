@@ -240,19 +240,19 @@ export function CmsGitHubSyncPanel({
   };
 
   return (
-    <div className="max-w-[920px] space-y-6">
+    <div className="max-w-[960px] space-y-5">
       {/* Architecture Overview Banner */}
-      <div className="rounded-2xl border border-black/[0.08] bg-[#FAFAFB] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="rounded-[12px] border border-[#E3E3E3] bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-[#16A34A]" />
-            <h2 className="text-[15px] font-medium text-[#111111]">
+            <ShieldCheck className="w-4 h-4 text-[#008060]" />
+            <h2 className="text-[15px] font-semibold text-[#1A1A1A]">
               Live Codebase Single Source of Truth
             </h2>
           </div>
-          <p className="text-[13px] text-[#4B5563] leading-[1.5]">
+          <p className="text-[13px] text-[#4A4A4A] leading-[1.5]">
             Visitors always load directly from{' '}
-            <code className="px-1.5 py-0.5 rounded bg-black/[0.05] text-[#111111] text-[12px]">
+            <code className="px-1.5 py-0.5 rounded bg-[#F5F5F5] border border-[#E3E3E3] text-[#1A1A1A] text-[12px]">
               src/data/siteData.ts
             </code>{' '}
             with zero stale browser overrides. Publish via GitHub Sync below to trigger an
@@ -263,7 +263,7 @@ export function CmsGitHubSyncPanel({
           className={`px-3 py-1 rounded-full text-[12px] font-medium whitespace-nowrap self-start sm:self-center ${
             hasUnsavedChanges
               ? 'bg-amber-100 text-amber-800 border border-amber-200'
-              : 'bg-green-50 text-green-700 border border-green-200'
+              : 'bg-[#E3F5EE] text-[#008060] border border-[#B7E1D2]'
           }`}
         >
           {hasUnsavedChanges ? 'Unpublished edits ready' : 'In sync with live code'}
@@ -273,17 +273,17 @@ export function CmsGitHubSyncPanel({
       {/* Direct GitHub Sync Settings Card */}
       <section
         aria-label="Direct GitHub Sync Settings"
-        className="rounded-2xl border border-black/[0.08] bg-white p-5 sm:p-6 space-y-5"
+        className="rounded-[12px] border border-[#E3E3E3] bg-white p-5 sm:p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)] space-y-5"
       >
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-black/[0.06] pb-4">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#EAECEF] pb-4">
           <div>
-            <h3 className="text-[16px] font-medium text-[#111111] flex items-center gap-2">
-              <GitBranch className="w-4 h-4 text-[#111111]" />
+            <h3 className="text-[16px] font-semibold text-[#111827] flex items-center gap-2">
+              <GitBranch className="w-4 h-4 text-[#111827]" />
               <span>Direct GitHub Sync (Publish to Live Site)</span>
             </h3>
             <p className="mt-1 text-[13px] text-[#6B7280]">
               Fetches the latest file SHA from GitHub REST API and commits updated{' '}
-              <code className="text-[12px] text-[#111111]">
+              <code className="text-[12px] text-[#111827]">
                 {settings.filePath || 'src/data/siteData.ts'}
               </code>{' '}
               directly to your repository.
@@ -297,7 +297,7 @@ export function CmsGitHubSyncPanel({
             <div className="flex items-center justify-between mb-1.5">
               <label
                 htmlFor="github-pat-input"
-                className="text-[12.5px] font-medium text-[#111111] flex items-center gap-1.5"
+                className="text-[12.5px] font-medium text-[#111827] flex items-center gap-1.5"
               >
                 <KeyRound className="w-3.5 h-3.5 text-[#4B5563]" />
                 <span>GitHub Personal Access Token</span>
@@ -322,10 +322,10 @@ export function CmsGitHubSyncPanel({
                 placeholder="ghp_... or github_pat_..."
                 autoComplete="off"
                 spellCheck={false}
-                className={`w-full h-10 pl-3.5 pr-10 rounded-lg border bg-white text-[13.5px] text-[#111111] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#111111]/15 ${
+                className={`w-full h-10 pl-3.5 pr-10 rounded-lg border bg-white text-[13.5px] text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#111827]/15 ${
                   publishStatus.kind === 'error' && !settings.token.trim()
                     ? 'border-red-400 ring-2 ring-red-100'
-                    : 'border-black/[0.12]'
+                    : 'border-[#EAECEF]'
                 }`}
               />
               <button
@@ -348,7 +348,7 @@ export function CmsGitHubSyncPanel({
           <div>
             <label
               htmlFor="github-repo-input"
-              className="block text-[12.5px] font-medium text-[#111111] mb-1.5"
+              className="block text-[12.5px] font-medium text-[#111827] mb-1.5"
             >
               GitHub Repository (owner/repo)
             </label>
@@ -359,10 +359,10 @@ export function CmsGitHubSyncPanel({
               onChange={(e) => updateField('repo', e.target.value)}
               placeholder="shoikotzaman-gss/gallery-sports"
               spellCheck={false}
-              className={`w-full h-10 px-3.5 rounded-lg border bg-white text-[13.5px] text-[#111111] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#111111]/15 ${
+              className={`w-full h-10 px-3.5 rounded-lg border bg-white text-[13.5px] text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#111827]/15 ${
                 publishStatus.kind === 'error' && !settings.repo.trim()
                   ? 'border-red-400 ring-2 ring-red-100'
-                  : 'border-black/[0.12]'
+                  : 'border-[#EAECEF]'
               }`}
             />
           </div>
@@ -371,7 +371,7 @@ export function CmsGitHubSyncPanel({
           <div>
             <label
               htmlFor="github-branch-input"
-              className="block text-[12.5px] font-medium text-[#111111] mb-1.5"
+              className="block text-[12.5px] font-medium text-[#111827] mb-1.5"
             >
               Target Branch
             </label>
@@ -382,7 +382,7 @@ export function CmsGitHubSyncPanel({
               onChange={(e) => updateField('branch', e.target.value)}
               placeholder="main"
               spellCheck={false}
-              className="w-full h-10 px-3.5 rounded-lg border border-black/[0.12] bg-white text-[13.5px] text-[#111111] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#111111]/15"
+              className="w-full h-10 px-3.5 rounded-lg border border-[#EAECEF] bg-white text-[13.5px] text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#111827]/15"
             />
           </div>
 
@@ -390,7 +390,7 @@ export function CmsGitHubSyncPanel({
           <div>
             <label
               htmlFor="github-filepath-input"
-              className="block text-[12.5px] font-medium text-[#111111] mb-1.5"
+              className="block text-[12.5px] font-medium text-[#111827] mb-1.5"
             >
               Target Site Data File Path
             </label>
@@ -401,7 +401,7 @@ export function CmsGitHubSyncPanel({
               onChange={(e) => updateField('filePath', e.target.value)}
               placeholder="src/data/siteData.ts"
               spellCheck={false}
-              className="w-full h-10 px-3.5 rounded-lg border border-black/[0.12] bg-white text-[13.5px] text-[#111111] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#111111]/15"
+              className="w-full h-10 px-3.5 rounded-lg border border-[#EAECEF] bg-white text-[13.5px] text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#111827]/15"
             />
           </div>
 
@@ -409,7 +409,7 @@ export function CmsGitHubSyncPanel({
           <div>
             <label
               htmlFor="github-customers-filepath-input"
-              className="block text-[12.5px] font-medium text-[#111111] mb-1.5"
+              className="block text-[12.5px] font-medium text-[#111827] mb-1.5"
             >
               Customer Database File Path
             </label>
@@ -420,7 +420,7 @@ export function CmsGitHubSyncPanel({
               onChange={(e) => updateField('customersFilePath', e.target.value)}
               placeholder={DEFAULT_CUSTOMERS_FILE_PATH}
               spellCheck={false}
-              className="w-full h-10 px-3.5 rounded-lg border border-black/[0.12] bg-white text-[13.5px] text-[#111111] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#111111]/15"
+              className="w-full h-10 px-3.5 rounded-lg border border-[#EAECEF] bg-white text-[13.5px] text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#111827]/15"
             />
           </div>
 
@@ -428,7 +428,7 @@ export function CmsGitHubSyncPanel({
           <div className="md:col-span-2">
             <label
               htmlFor="github-commit-message-input"
-              className="block text-[12.5px] font-medium text-[#111111] mb-1.5"
+              className="block text-[12.5px] font-medium text-[#111827] mb-1.5"
             >
               Commit Message
             </label>
@@ -438,7 +438,7 @@ export function CmsGitHubSyncPanel({
               value={settings.commitMessage}
               onChange={(e) => updateField('commitMessage', e.target.value)}
               placeholder="Update live site content from Admin Portal"
-              className="w-full h-10 px-3.5 rounded-lg border border-black/[0.12] bg-white text-[13.5px] text-[#111111] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#111111]/15"
+              className="w-full h-10 px-3.5 rounded-lg border border-[#EAECEF] bg-white text-[13.5px] text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#111827]/15"
             />
           </div>
         </div>
@@ -453,14 +453,14 @@ export function CmsGitHubSyncPanel({
               publishStatus.kind === 'loading'
                 ? 'bg-blue-50 border-blue-200 text-blue-900'
                 : publishStatus.kind === 'success'
-                ? 'bg-green-50 border-green-200 text-green-900'
+                ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
                 : 'bg-red-50 border-red-200 text-red-900'
             }`}
           >
             {publishStatus.kind === 'loading' ? (
               <Loader2 className="w-4 h-4 animate-spin shrink-0 mt-0.5 text-blue-700" />
             ) : publishStatus.kind === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-green-700" />
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#10B981]" />
             ) : (
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-700" />
             )}
@@ -470,10 +470,10 @@ export function CmsGitHubSyncPanel({
                 {extractSafeErrorMessage(publishStatus.message, 'Update status available.')}
               </p>
               {publishStatus.kind === 'success' && publishStatus.result && (
-                <div className="flex flex-wrap items-center gap-3 text-[12px] text-green-800/90 pt-0.5">
+                <div className="flex flex-wrap items-center gap-3 text-[12px] text-[#047857] pt-0.5">
                   {typeof publishStatus.result.commitSha === 'string' &&
                     publishStatus.result.commitSha.length > 0 && (
-                      <span className="font-mono bg-green-100 px-2 py-0.5 rounded">
+                      <span className="font-mono bg-[#D1FAE5] px-2 py-0.5 rounded">
                         SHA: {publishStatus.result.commitSha.slice(0, 7)}
                       </span>
                     )}
@@ -503,11 +503,11 @@ export function CmsGitHubSyncPanel({
               type="button"
               onClick={onCopyUpdatedCode}
               data-testid="panel-copy-code-btn"
-              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-black/[0.12] bg-white hover:bg-[#FAFAFB] text-[13px] font-medium text-[#111111] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-[#EAECEF] bg-white hover:bg-[#F9FAFB] text-[13px] font-medium text-[#111827] transition-colors cursor-pointer"
             >
               {copiedCode ? (
                 <>
-                  <Check className="w-4 h-4 text-[#16A34A]" />
+                  <Check className="w-4 h-4 text-[#10B981]" />
                   <span>Copied Code!</span>
                 </>
               ) : (
@@ -523,7 +523,7 @@ export function CmsGitHubSyncPanel({
               disabled={publishStatus.kind === 'loading'}
               onClick={onPublishToGitHub}
               data-testid="panel-publish-live-btn"
-              className="inline-flex items-center gap-2 h-10 px-5 rounded-xl bg-[#FFFE54] hover:bg-[#FFFF7A] disabled:opacity-60 disabled:cursor-not-allowed text-[#0A0A0A] text-[13.5px] font-semibold border border-black/10 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 h-9 px-4 rounded-[8px] bg-[#008060] hover:bg-[#006E52] disabled:opacity-60 disabled:cursor-not-allowed text-white text-[13px] font-semibold transition-colors cursor-pointer"
             >
               {publishStatus.kind === 'loading' ? (
                 <>
@@ -545,7 +545,7 @@ export function CmsGitHubSyncPanel({
       <section
         aria-label="Customer Database Sync"
         data-testid="customer-db-sync-section"
-        className="rounded-2xl border border-black/[0.08] bg-white p-5 sm:p-6 space-y-4"
+        className="rounded-[12px] border border-[#E3E3E3] bg-white p-5 sm:p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)] space-y-4"
       >
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-black/[0.06] pb-4">
           <div>
@@ -742,7 +742,7 @@ export function CmsGitHubSyncPanel({
       {/* Manual Code Backup Card */}
       <section
         aria-label="Manual Code Backup"
-        className="rounded-2xl border border-black/[0.08] bg-white p-5 sm:p-6 space-y-4"
+        className="rounded-[12px] border border-[#E3E3E3] bg-white p-5 sm:p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)] space-y-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>

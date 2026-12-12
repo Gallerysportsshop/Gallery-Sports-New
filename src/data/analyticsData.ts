@@ -40,6 +40,26 @@ export function formatTaka(amount: number): string {
   return `৳${safe.toLocaleString('en-US')}`;
 }
 
+export function formatOrderDateShort(
+  rawDate: string | undefined,
+  includeTime = false
+): string {
+  const trimmed = (rawDate ?? '').trim();
+  if (!trimmed) return 'Recent';
+  if (!/^\d{4}-\d{2}-\d{2}T/.test(trimmed)) {
+    return trimmed;
+  }
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) {
+    return trimmed;
+  }
+  return parsed.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    ...(includeTime ? { hour: 'numeric', minute: '2-digit' } : {}),
+  });
+}
+
 export function computeSalesAnalytics(
   orders: CustomerOrderRecord[],
   products: ShopProduct[],
@@ -70,7 +90,7 @@ export function computeSalesAnalytics(
     const orderTotal = Math.max(0, Number(order.total) || 0);
     totalRevenueTaka += orderTotal;
 
-    const dateKey = (order.placedAt || 'Recent').trim();
+    const dateKey = formatOrderDateShort(order.placedAt, false);
     const prevDate = dateMap.get(dateKey) ?? { revenue: 0, orders: 0 };
     dateMap.set(dateKey, {
       revenue: prevDate.revenue + orderTotal,

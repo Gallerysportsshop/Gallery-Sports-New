@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   AlertCircle,
   Check,
@@ -13,6 +14,11 @@ import {
   Truck,
 } from 'lucide-react';
 import {
+  type CommerceOrderFilter,
+  filterOrdersByCommerceQueue,
+} from '../data/cmsDashboardLogic';
+import { formatOrderDateShort } from '../data/analyticsData';
+import {
   CustomerOrderRecord,
   ORDER_STATUS_STEPS,
   OrderStatus,
@@ -23,10 +29,13 @@ import {
   normalizeOrderId,
 } from '../data/customerPortalData';
 import { extractSafeErrorMessage } from '../data/githubSync';
+import { SELVO_EASE } from './CmsMotionPrimitives';
 
 interface CmsOrdersPanelProps {
   adminToken?: string;
   brandName?: string;
+  queueFilter?: CommerceOrderFilter;
+  onChangeQueueFilter?: (next: CommerceOrderFilter) => void;
 }
 
 interface OrderDraftState {
@@ -37,7 +46,10 @@ interface OrderDraftState {
 export function CmsOrdersPanel({
   adminToken,
   brandName = 'Gallery Sports',
+  queueFilter = 'all',
+  onChangeQueueFilter,
 }: CmsOrdersPanelProps) {
+  const prefersReducedMotion = Boolean(useReducedMotion());
   const [orders, setOrders] = useState<CustomerOrderRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -108,8 +120,9 @@ export function CmsOrdersPanel({
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const qId = normalizeOrderId(searchQuery);
+    const queueScoped = filterOrdersByCommerceQueue(orders, queueFilter);
 
-    return orders.filter((order) => {
+    return queueScoped.filter((order) => {
       if (statusFilter !== 'all' && order.status !== statusFilter) {
         return false;
       }
@@ -124,7 +137,7 @@ export function CmsOrdersPanel({
         order.items.some((item) => item.name.toLowerCase().includes(q))
       );
     });
-  }, [orders, searchQuery, statusFilter]);
+  }, [orders, searchQuery, statusFilter, queueFilter]);
 
   const handleUpdateOrderStatus = async (
     orderId: string,
@@ -319,36 +332,82 @@ export function CmsOrdersPanel({
   const deliveredCount = orders.filter((o) => o.status === 'Delivered').length;
 
   return (
-    <div className="space-y-6 pt-2" data-testid="cms-orders-panel">
-      {/* Header Summary Card */}
-      <div className="rounded-2xl border border-black/[0.08] bg-[#FAFAFB] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="max-w-[540px]">
-          <div className="flex items-center gap-2 text-[12px] font-medium text-[#16A34A]">
-            <Truck className="w-4 h-4" />
-            <span>Live Order Delivery Sync</span>
-          </div>
-          <h2 className="mt-1 text-[18px] font-semibold tracking-[-0.02em] text-[#111111]">
-            Customer Orders &amp; Delivery Status
-          </h2>
-          <p className="mt-1 text-[13px] text-[#4B5563]">
-            Confirm customer orders to sync the 5-stage portal tracker and automatically dispatch an &ldquo;Order Received&rdquo; message to the customer&apos;s WhatsApp checkout number.
+    <div className="max-w-[1120px] mx-auto space-y-4" data-testid="cms-orders-panel">
+      {/* Shopify Orders Title Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-[#1A1A1A]">
+            Orders
+          </h1>
+          <p className="text-[12.5px] text-[#616161]">
+            Confirm checkouts, dispatch Pathao parcels, and sync live WhatsApp updates.
           </p>
-          <div className="mt-2.5 flex flex-wrap items-center gap-3">
-            <label className="inline-flex items-center gap-2 text-[12px] font-medium text-[#111111] cursor-pointer">
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {onChangeQueueFilter && (
+            <div
+              role="group"
+              aria-label="Order dispatch queue filter"
+              data-testid="top-segmented-orders"
+              className="inline-flex items-center p-0.5 rounded-[8px] bg-white border border-[#D4D4D4]"
+            >
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'pending', label: 'Pending' },
+                  { id: 'dispatched', label: 'Dispatched' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  data-testid={`order-queue-btn-${opt.id}`}
+                  onClick={() => onChangeQueueFilter(opt.id)}
+                  className={`px-2.5 py-1 rounded-[6px] text-[12px] font-medium transition-colors cursor-pointer ${
+                    queueFilter === opt.id
+                      ? 'bg-[#1A1A1A] text-white'
+                      : 'text-[#4A4A4A] hover:text-[#1A1A1A]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <button
+            type="button"
+            data-testid="cms-orders-refresh-btn"
+            onClick={() => void fetchOrders()}
+            disabled={loading}
+            className="h-8 px-3 rounded-[8px] border border-[#D4D4D4] bg-white hover:bg-[#FAFAFA] text-[12.5px] font-medium text-[#303030] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Header Summary Card */}
+      <div className="rounded-[12px] border border-[#E3E3E3] bg-white p-4 sm:p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] flex flex-wrap items-center justify-between gap-4">
+        <div className="max-w-[580px]">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <label className="inline-flex items-center gap-2 text-[12.5px] font-medium text-[#303030] cursor-pointer">
               <input
                 type="checkbox"
                 data-testid="cms-orders-whatsapp-toggle"
                 checked={autoSendWhatsApp}
                 onChange={(e) => setAutoSendWhatsApp(e.target.checked)}
-                className="w-3.5 h-3.5 accent-[#16A34A] cursor-pointer"
+                className="w-3.5 h-3.5 accent-[#008060] cursor-pointer"
               />
               <span>Auto-send WhatsApp &ldquo;Order Received&rdquo; on confirm</span>
             </label>
             <span
               data-testid="cms-whatsapp-api-badge"
-              className={`px-2 py-0.5 rounded-md text-[11px] font-medium ${
+              className={`px-2 py-0.5 rounded-[6px] text-[11px] font-medium ${
                 cloudApiConfigured
-                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                  ? 'bg-[#CDFEE1] text-[#0C5132]'
                   : 'bg-amber-50 text-amber-800 border border-amber-200'
               }`}
             >
@@ -358,10 +417,10 @@ export function CmsOrdersPanel({
             </span>
             <span
               data-testid="cms-pathao-api-badge"
-              className={`px-2 py-0.5 rounded-md text-[11px] font-medium ${
+              className={`px-2 py-0.5 rounded-[6px] text-[11px] font-medium ${
                 pathaoConfigured
-                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                  : 'bg-[#F3F4F6] text-[#4B5563] border border-black/[0.08]'
+                  ? 'bg-[#CDFEE1] text-[#0C5132]'
+                  : 'bg-[#F1F1F1] text-[#4A4A4A]'
               }`}
             >
               {pathaoConfigured
@@ -369,48 +428,38 @@ export function CmsOrdersPanel({
                 : 'Pathao Env Keys Pending'}
             </span>
           </div>
-          <p className="mt-2 text-[11.5px] text-[#6B7280]">
-            Pathao Webhook URL: <code className="font-mono text-[#111111]">/api/webhooks/pathao</code>
+          <p className="mt-2 text-[11.5px] text-[#616161]">
+            Pathao Webhook URL: <code className="font-mono text-[#1A1A1A]">/api/webhooks/pathao</code>
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="rounded-xl bg-white border border-black/[0.07] px-3.5 py-2 text-center">
-            <p className="text-[11px] text-[#6B7280]">Total</p>
-            <p className="text-[17px] font-semibold text-[#111111] tabular-nums">{orders.length}</p>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="rounded-[10px] bg-[#F7F7F7] border border-[#E3E3E3] px-3.5 py-1.5 text-center">
+            <p className="text-[11px] text-[#616161]">Total</p>
+            <p className="text-[16px] font-semibold text-[#1A1A1A] tabular-nums">{orders.length}</p>
           </div>
-          <div className="rounded-xl bg-white border border-black/[0.07] px-3.5 py-2 text-center">
-            <p className="text-[11px] text-[#6B7280]">Active</p>
-            <p className="text-[17px] font-semibold text-[#2563EB] tabular-nums">{inProgressCount}</p>
+          <div className="rounded-[10px] bg-[#F7F7F7] border border-[#E3E3E3] px-3.5 py-1.5 text-center">
+            <p className="text-[11px] text-[#616161]">Active</p>
+            <p className="text-[16px] font-semibold text-[#1A1A1A] tabular-nums">{inProgressCount}</p>
           </div>
-          <div className="rounded-xl bg-white border border-black/[0.07] px-3.5 py-2 text-center">
-            <p className="text-[11px] text-[#6B7280]">Delivered</p>
-            <p className="text-[17px] font-semibold text-[#16A34A] tabular-nums">{deliveredCount}</p>
+          <div className="rounded-[10px] bg-[#E3F5EE] border border-[#A7F3D0] px-3.5 py-1.5 text-center">
+            <p className="text-[11px] text-[#0C5132]">Delivered</p>
+            <p className="text-[16px] font-semibold text-[#008060] tabular-nums">{deliveredCount}</p>
           </div>
-          <button
-            type="button"
-            data-testid="cms-orders-refresh-btn"
-            onClick={() => void fetchOrders()}
-            disabled={loading}
-            className="h-9 px-3.5 rounded-lg border border-black/[0.1] bg-white hover:bg-[#F3F4F6] text-[12.5px] font-medium text-[#111111] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </button>
         </div>
       </div>
 
       {/* Search by Order ID & Status Filters */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-[420px]">
-          <Search className="w-4 h-4 text-[#9CA3AF] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-[#8A8A8A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             data-testid="cms-orders-search"
             placeholder="Locate by Order ID (e.g. PDL-1042), email, or phone..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full h-10 pl-9 pr-3.5 rounded-xl bg-white border border-black/[0.1] text-[13px] text-[#111111] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-black/15"
+            className="w-full h-9 pl-9 pr-3.5 rounded-[8px] bg-white border border-[#D4D4D4] text-[13px] text-[#303030] placeholder:text-[#8A8A8A] focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
           />
         </div>
 
@@ -418,10 +467,10 @@ export function CmsOrdersPanel({
           <button
             type="button"
             onClick={() => setStatusFilter('all')}
-            className={`h-8 px-3 rounded-lg text-[12px] font-medium transition-colors cursor-pointer ${
+            className={`h-8 px-3 rounded-[8px] text-[12px] font-medium transition-colors cursor-pointer ${
               statusFilter === 'all'
-                ? 'bg-[#111111] text-white'
-                : 'bg-[#F3F4F6] text-[#4B5563] hover:text-[#111111]'
+                ? 'bg-[#1A1A1A] text-white'
+                : 'bg-white border border-[#D4D4D4] text-[#4A4A4A] hover:text-[#1A1A1A]'
             }`}
           >
             All ({orders.length})
@@ -433,10 +482,10 @@ export function CmsOrdersPanel({
                 key={stage}
                 type="button"
                 onClick={() => setStatusFilter(stage)}
-                className={`h-8 px-3 rounded-lg text-[12px] font-medium transition-colors cursor-pointer ${
+                className={`h-8 px-3 rounded-[8px] text-[12px] font-medium transition-colors cursor-pointer ${
                   statusFilter === stage
-                    ? 'bg-[#FFFE54] text-[#0A0A0A] border border-black/15'
-                    : 'bg-[#F3F4F6] text-[#4B5563] hover:text-[#111111]'
+                    ? 'bg-[#008060] text-white'
+                    : 'bg-white border border-[#D4D4D4] text-[#4A4A4A] hover:text-[#1A1A1A]'
                 }`}
               >
                 {formatOrderStageLabel(stage)} ({count})
@@ -450,7 +499,7 @@ export function CmsOrdersPanel({
       {loadError && (
         <div
           role="alert"
-          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-800 flex items-center gap-2"
+          className="rounded-[14px] border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-800 flex items-center gap-2"
         >
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{loadError}</span>
@@ -459,23 +508,23 @@ export function CmsOrdersPanel({
 
       {/* Orders List */}
       {loading && orders.length === 0 ? (
-        <div className="py-16 text-center rounded-2xl border border-black/[0.08] bg-white">
-          <Loader2 className="w-6 h-6 animate-spin text-[#6B7280] mx-auto" />
-          <p className="mt-2.5 text-[13.5px] text-[#6B7280]">Loading customer orders...</p>
+        <div className="py-16 text-center rounded-[12px] border border-[#E3E3E3] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+          <Loader2 className="w-6 h-6 animate-spin text-[#616161] mx-auto" />
+          <p className="mt-2.5 text-[13.5px] text-[#616161]">Loading customer orders...</p>
         </div>
       ) : filteredOrders.length === 0 ? (
-        <div className="py-16 text-center rounded-2xl border border-dashed border-black/15 bg-white">
-          <Package className="w-8 h-8 text-[#9CA3AF] mx-auto mb-2.5" />
-          <p className="text-[15px] font-medium text-[#111111]">
+        <div className="py-16 text-center rounded-[12px] border border-dashed border-[#D4D4D4] bg-white">
+          <Package className="w-8 h-8 text-[#8A8A8A] mx-auto mb-2.5" />
+          <p className="text-[15px] font-medium text-[#1A1A1A]">
             No matching orders found
           </p>
-          <p className="mt-1 text-[13px] text-[#6B7280]">
+          <p className="mt-1 text-[13px] text-[#616161]">
             Try searching a different Order ID or clearing the stage filter.
           </p>
         </div>
       ) : (
-        <div className="space-y-4">
-          {filteredOrders.map((order) => {
+        <div className="space-y-3.5">
+          {filteredOrders.map((order, idx) => {
             const orderId = normalizeOrderId(order.orderId);
             const draft = drafts[orderId] ?? {
               status: order.status,
@@ -492,10 +541,21 @@ export function CmsOrdersPanel({
                 order.status === 'Out For Delivery');
 
             return (
-              <article
+              <motion.article
                 key={orderId}
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={
+                  prefersReducedMotion
+                    ? { duration: 0 }
+                    : {
+                        duration: 0.28,
+                        delay: Math.min(idx, 12) * 0.02,
+                        ease: SELVO_EASE,
+                      }
+                }
                 data-testid={`cms-order-row-${orderId}`}
-                className="rounded-2xl border border-black/[0.08] bg-white p-5 space-y-4 shadow-[0_1px_3px_rgba(0,0,0,0.03)]"
+                className="rounded-[12px] border border-[#E3E3E3] bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] space-y-4 hover:bg-[#FAFAFA]/40 transition-colors"
               >
                 <div className="flex flex-wrap items-start justify-between gap-4 pb-3.5 border-b border-black/[0.06]">
                   <div>
@@ -518,7 +578,9 @@ export function CmsOrdersPanel({
                           Pathao: {order.pathao.consignmentId} · {order.pathao.courierStatusLabel}
                         </span>
                       )}
-                      <span className="text-[12px] text-[#6B7280]">{order.placedAt}</span>
+                      <span className="text-[12px] text-[#6B7280]">
+                        {formatOrderDateShort(order.placedAt, true)}
+                      </span>
                     </div>
 
                     <p className="mt-1.5 text-[13px] text-[#374151]">
@@ -676,7 +738,7 @@ export function CmsOrdersPanel({
                       data-testid={`cms-order-save-${orderId}`}
                       disabled={isSaving || isDispatchingPathao}
                       onClick={() => void handleUpdateOrderStatus(orderId)}
-                      className="h-9 px-4 rounded-lg bg-[#FFFE54] hover:bg-[#FFFF7A] border border-black/15 text-[#0A0A0A] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                      className="h-9 px-4 rounded-lg bg-[#10B981] hover:bg-[#059669] text-white text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
                     >
                       {isSaving ? (
                         <>
@@ -699,23 +761,23 @@ export function CmsOrdersPanel({
                     className={`rounded-xl border p-3.5 space-y-2.5 ${
                       isPathaoExceptionStatus(order.pathao.courierStatus)
                         ? 'bg-red-50/70 border-red-200'
-                        : 'bg-sky-50/70 border-sky-200'
+                        : 'bg-[#ECFDF5]/60 border-[#A7F3D0]'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2 text-[12.5px] font-semibold text-[#111111]">
-                        <Truck className="w-4 h-4 text-[#0284C7] shrink-0" />
+                      <div className="flex flex-wrap items-center gap-2 text-[12.5px] font-semibold text-[#111827]">
+                        <Truck className="w-4 h-4 text-[#059669] shrink-0" />
                         <span>
                           Pathao Consignment:{' '}
-                          <code className="font-mono text-[12px] bg-white px-1.5 py-0.5 rounded border border-black/10">
+                          <code className="font-mono text-[12px] bg-white px-1.5 py-0.5 rounded border border-[#EAECEF]">
                             {order.pathao.consignmentId}
                           </code>
                         </span>
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-medium ${
                             isPathaoExceptionStatus(order.pathao.courierStatus)
                               ? 'bg-red-600 text-white'
-                              : 'bg-[#111111] text-[#FFFE54]'
+                              : 'bg-[#111827] text-white'
                           }`}
                         >
                           {order.pathao.courierStatusLabel} ({order.pathao.courierStatus})
@@ -734,10 +796,10 @@ export function CmsOrdersPanel({
 
                     {order.pathao.events.length > 0 && (
                       <ul className="space-y-1 text-[11.5px] text-[#374151]">
-                        {order.pathao.events.slice(0, 4).map((evt, idx) => (
-                          <li key={`${evt.status}-${evt.timestamp}-${idx}`} className="flex flex-wrap items-center justify-between gap-2">
+                        {order.pathao.events.slice(0, 4).map((evt, evtIdx) => (
+                          <li key={`${evt.status}-${evt.timestamp}-${evtIdx}`} className="flex flex-wrap items-center justify-between gap-2">
                             <span>
-                              <strong className="font-medium text-[#111111]">{evt.status}</strong>
+                              <strong className="font-medium text-[#111827]">{evt.status}</strong>
                               {evt.note ? ` — ${evt.note}` : ''}
                             </span>
                             <span className="text-[#6B7280] tabular-nums">
@@ -761,12 +823,12 @@ export function CmsOrdersPanel({
                     className={`rounded-xl border p-3.5 space-y-2 ${
                       order.whatsappNotification.status === 'failed'
                         ? 'bg-red-50/70 border-red-200'
-                        : 'bg-emerald-50/70 border-emerald-200'
+                        : 'bg-[#ECFDF5]/70 border-[#A7F3D0]'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[#111111]">
-                        <MessageCircle className="w-4 h-4 text-[#16A34A] shrink-0" />
+                      <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[#111827]">
+                        <MessageCircle className="w-4 h-4 text-[#059669] shrink-0" />
                         <span>
                           WhatsApp &ldquo;Order Received&rdquo; ·{' '}
                           {order.whatsappNotification.recipientDigits
@@ -774,11 +836,11 @@ export function CmsOrdersPanel({
                             : 'No phone'}
                         </span>
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-medium ${
                             order.whatsappNotification.status === 'sent'
-                              ? 'bg-emerald-600 text-white'
+                              ? 'bg-[#10B981] text-white'
                               : order.whatsappNotification.status === 'manual'
-                              ? 'bg-[#FFFE54] text-[#0A0A0A] border border-black/15'
+                              ? 'bg-[#111827] text-white'
                               : 'bg-red-600 text-white'
                           }`}
                         >
@@ -796,7 +858,7 @@ export function CmsOrdersPanel({
                           target="_blank"
                           rel="noopener noreferrer"
                           data-testid={`cms-order-whatsapp-link-${orderId}`}
-                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-[12px] font-medium transition-colors"
+                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#10B981] hover:bg-[#059669] text-white text-[12px] font-medium transition-colors"
                         >
                           <span>Open WhatsApp Business</span>
                           <ExternalLink className="w-3 h-3" />
@@ -810,7 +872,7 @@ export function CmsOrdersPanel({
                       </p>
                     )}
 
-                    <pre className="whitespace-pre-wrap rounded-lg bg-white/90 border border-black/[0.06] px-3 py-2 text-[11.5px] leading-[1.45] text-[#1F2937] font-sans">
+                    <pre className="whitespace-pre-wrap rounded-lg bg-white/90 border border-[#EAECEF] px-3 py-2 text-[11.5px] leading-[1.45] text-[#1F2937] font-sans">
                       {order.whatsappNotification.messageText}
                     </pre>
                   </div>
@@ -822,7 +884,7 @@ export function CmsOrdersPanel({
                     data-testid={`cms-order-feedback-${orderId}`}
                     className={`rounded-lg px-3 py-2 text-[12px] font-medium flex items-center gap-1.5 ${
                       feedback.kind === 'success'
-                        ? 'bg-green-50 text-green-800 border border-green-200'
+                        ? 'bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0]'
                         : 'bg-red-50 text-red-800 border border-red-200'
                     }`}
                   >
@@ -834,7 +896,7 @@ export function CmsOrdersPanel({
                     <span>{feedback.message}</span>
                   </div>
                 )}
-              </article>
+              </motion.article>
             );
           })}
         </div>

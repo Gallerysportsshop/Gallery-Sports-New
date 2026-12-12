@@ -1092,7 +1092,7 @@ test('WhatsApp Team Kits URL, product stock status helpers, and featured product
   assert.equal(isProductInStock(merged.shopPage.products[1]), false);
 });
 
-import { computeSalesAnalytics, formatTaka } from './analyticsData';
+import { computeSalesAnalytics, formatOrderDateShort, formatTaka } from './analyticsData';
 import {
   DEFAULT_HUBS,
   sanitizeMediaUrl,
@@ -2007,7 +2007,205 @@ test('Express routes verify Pathao webhook handshake (202 + secret header), reje
   }
 });
 
+import {
+  ADMIN_PROFILES,
+  CMS_MODULES,
+  appendRecentSearch,
+  computeOverviewKpis,
+  filterGlobalSearchItems,
+  filterOrdersByCommerceQueue,
+  filterOrdersByTimeframe,
+  getModuleDefinition,
+  resolveBreadcrumbTrail,
+  resolveCardPlacement,
+  resolveGreetingForAdmin,
+  resolveInitialAdminProfile,
+} from './cmsDashboardLogic';
 
+test('cmsDashboardLogic organizes 5 consolidated modules, dynamic breadcrumbs, and admin greetings', () => {
+  assert.equal(CMS_MODULES.length, 5);
+  assert.deepEqual(
+    CMS_MODULES.map((m) => m.id),
+    ['overview', 'commerce', 'storefront', 'assets', 'system']
+  );
 
+  assert.equal(getModuleDefinition('commerce').defaultSubtab, 'orders');
+  assert.ok(
+    getModuleDefinition('commerce').subtabs.some((s) => s.id === 'customers')
+  );
+  assert.deepEqual(resolveBreadcrumbTrail('commerce', 'orders'), {
+    moduleLabel: 'Commerce & Orders',
+    subtabLabel: 'Customer Orders',
+  });
+  assert.deepEqual(resolveBreadcrumbTrail('commerce', 'customers'), {
+    moduleLabel: 'Commerce & Orders',
+    subtabLabel: 'Customers',
+  });
+  assert.deepEqual(
+    resolveBreadcrumbTrail('assets', 'partner-brands', { brandCount: 8, mediaCount: 46 }),
+    {
+      moduleLabel: 'Brand & Media Hub',
+      subtabLabel: 'Partner Brands (8)',
+    }
+  );
+  assert.deepEqual(
+    resolveBreadcrumbTrail('assets', 'media-library', { brandCount: 8, mediaCount: 46 }),
+    {
+      moduleLabel: 'Brand & Media Hub',
+      subtabLabel: 'Media Library (46)',
+    }
+  );
 
+  assert.equal(resolveInitialAdminProfile('iftekharalamifti2213@gmail.com').id, 'iftekhar');
+  assert.equal(resolveInitialAdminProfile('shoikotzaman@gmail.com').id, 'whahed');
+  assert.equal(ADMIN_PROFILES.length, 2);
 
+  const morningWhahed = resolveGreetingForAdmin(
+    'Whaheduzzaman Shoikot',
+    new Date('2026-12-12T09:15:00')
+  );
+  assert.equal(morningWhahed.greeting, 'Good morning, Whahed');
+
+  const eveningIftekhar = resolveGreetingForAdmin(
+    'iftekhar@gallerysports.club',
+    new Date('2026-12-12T19:30:00')
+  );
+  assert.equal(eveningIftekhar.greeting, 'Good evening, Iftekhar');
+});
+
+test('cmsDashboardLogic filters orders by timeframe/queue, computes KPIs, maps card placement, and filters global search', () => {
+  const refNow = new Date('2026-12-12T12:00:00');
+  const orders = [
+    {
+      ...DEMO_SEED_ORDERS[0],
+      orderId: 'GS-TODAY',
+      status: 'Order Placed' as const,
+      total: 1200,
+      placedAt: 'Dec 12, 2026',
+      updatedAt: '2026-12-12T08:00:00',
+      pathao: undefined,
+    },
+    {
+      ...DEMO_SEED_ORDERS[0],
+      orderId: 'GS-WEEK',
+      status: 'In Transit' as const,
+      total: 2400,
+      placedAt: 'Dec 08, 2026',
+      updatedAt: '2026-12-08T10:00:00',
+      pathao: {
+        consignmentId: 'DA26082501',
+        merchantOrderId: 'GS-WEEK',
+        courierStatus: 'In_Transit',
+        courierStatusLabel: 'In Transit',
+        dispatchedAt: '2026-12-08T09:00:00',
+        updatedAt: '2026-12-08T10:00:00',
+        events: [],
+      },
+    },
+    {
+      ...DEMO_SEED_ORDERS[0],
+      orderId: 'GS-MONTH',
+      status: 'Delivered' as const,
+      total: 3000,
+      placedAt: 'Nov 20, 2026',
+      updatedAt: '2026-11-20T10:00:00',
+    },
+  ];
+
+  assert.deepEqual(
+    filterOrdersByTimeframe(orders, 'today', refNow).map((o) => o.orderId),
+    ['GS-TODAY']
+  );
+  assert.deepEqual(
+    filterOrdersByTimeframe(orders, '7d', refNow).map((o) => o.orderId),
+    ['GS-TODAY', 'GS-WEEK']
+  );
+  assert.deepEqual(
+    filterOrdersByTimeframe(orders, '30d', refNow).map((o) => o.orderId),
+    ['GS-TODAY', 'GS-WEEK', 'GS-MONTH']
+  );
+
+  assert.deepEqual(
+    filterOrdersByCommerceQueue(orders, 'pending').map((o) => o.orderId),
+    ['GS-TODAY']
+  );
+  assert.deepEqual(
+    filterOrdersByCommerceQueue(orders, 'dispatched').map((o) => o.orderId),
+    ['GS-WEEK', 'GS-MONTH']
+  );
+
+  const kpis = computeOverviewKpis(orders, SHOP_PRODUCTS, DEFAULT_HUBS);
+  assert.equal(kpis.totalOrders, 3);
+  assert.equal(kpis.pendingPathaoCount, 1);
+  assert.equal(kpis.inTransitCount, 1);
+  assert.equal(kpis.deliveredCount, 1);
+  assert.equal(kpis.totalRevenueTaka, 6600);
+  assert.equal(kpis.activeProductsCount, SHOP_PRODUCTS.length);
+
+  assert.deepEqual(resolveCardPlacement('company-logo', 'global'), {
+    module: 'assets',
+    subtab: 'site-logos',
+  });
+  assert.deepEqual(resolveCardPlacement('brand:nike', 'brands'), {
+    module: 'assets',
+    subtab: 'partner-brands',
+  });
+  assert.deepEqual(resolveCardPlacement('product:jersey-1', 'shop'), {
+    module: 'commerce',
+    subtab: 'catalog',
+  });
+  assert.deepEqual(resolveCardPlacement('announcement-marquee', 'global'), {
+    module: 'storefront',
+    subtab: 'header-offer',
+  });
+  assert.deepEqual(resolveCardPlacement('hero-main', 'landing'), {
+    module: 'storefront',
+    subtab: 'landing-copy',
+  });
+  assert.deepEqual(resolveCardPlacement('policy:privacy-policy', 'policies'), {
+    module: 'storefront',
+    subtab: 'about-policies',
+  });
+
+  const searchItems = [
+    {
+      id: 'p1',
+      scope: 'products' as const,
+      title: 'Match Pro Jersey',
+      subtitle: 'JERSEY · ৳58',
+      module: 'commerce' as const,
+      subtab: 'catalog' as const,
+      cardId: 'product:p1',
+    },
+    {
+      id: 'o1',
+      scope: 'orders' as const,
+      title: 'All Customer Orders',
+      subtitle: 'Pathao & WhatsApp order queue',
+      module: 'commerce' as const,
+      subtab: 'orders' as const,
+    },
+    {
+      id: 'c1',
+      scope: 'content' as const,
+      title: 'Hero Headline & Background',
+      subtitle: 'Landing Fold #1',
+      module: 'storefront' as const,
+      subtab: 'landing-copy' as const,
+      cardId: 'hero-main',
+    },
+  ];
+  assert.equal(filterGlobalSearchItems(searchItems, 'jersey', 'all').length, 1);
+  assert.equal(filterGlobalSearchItems(searchItems, '', 'orders').length, 1);
+  assert.equal(filterGlobalSearchItems(searchItems, 'jersey', 'content').length, 0);
+
+  const history = appendRecentSearch(['inventory', 'Jersey'], 'jersey', 4);
+  assert.deepEqual(history, ['jersey', 'inventory']);
+
+  assert.equal(formatOrderDateShort('', false), 'Recent');
+  assert.equal(formatOrderDateShort('Dec 08, 2026', false), 'Dec 08, 2026');
+  const formattedIso = formatOrderDateShort('2026-12-12T10:30:00.000Z', false);
+  assert.ok(!formattedIso.includes('T') && formattedIso.includes('Dec'));
+  const formattedIsoWithTime = formatOrderDateShort('2026-12-12T10:30:00.000Z', true);
+  assert.ok(!formattedIsoWithTime.includes('T') && formattedIsoWithTime.includes(':'));
+});
