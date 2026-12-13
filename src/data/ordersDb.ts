@@ -45,7 +45,7 @@ export const ORDERS_DB: CustomerOrderRecord[] = [
     "subtotal": 94,
     "shipping": 0,
     "total": 94,
-    "updatedAt": "2026-12-12 19:46:27",
+    "updatedAt": "2026-12-13T09:41:28.681Z",
     "whatsappNotification": {
       "status": "manual",
       "mode": "whatsapp-link",
@@ -77,6 +77,16 @@ export const ORDERS_DB: CustomerOrderRecord[] = [
           "note": "Order Created"
         }
       ]
-    }
+    },
+    "archived": true,
+    "activityLog": [
+      {
+        "id": "act-1797154888681-95ay",
+        "timestamp": "2026-12-13T09:41:28.681Z",
+        "actor": "Studio Admin",
+        "message": "Order archived",
+        "tone": "neutral"
+      }
+    ]
   }
 ];
