@@ -46,6 +46,7 @@ export const DEFAULT_HUBS: HubLocation[] = [
 export interface ShopProduct {
   id: string;
   name: string;
+  sku?: string;
   category: ShopCategoryId;
   edition: string;
   price: number;
@@ -60,6 +61,7 @@ export interface ShopProduct {
   stock?: number;
   featured?: boolean;
   hubId?: string;
+  hubStock?: Record<string, number>;
 }
 
 export interface CartItem {
@@ -473,16 +475,40 @@ export function summarizeProductsByHub(
   hubs: HubLocation[] = DEFAULT_HUBS
 ): HubInventorySummary[] {
   const knownIds = new Set(hubs.map((h) => h.id));
+
+  const hasExplicitHubStock = (product: ShopProduct): boolean =>
+    Boolean(product.hubStock && Object.keys(product.hubStock).length > 0);
+
+  const getProductUnitsInKnownHub = (product: ShopProduct, hubId: string): number => {
+    if (hasExplicitHubStock(product)) {
+      const val = product.hubStock?.[hubId];
+      return typeof val === 'number' && Number.isFinite(val) && val >= 0 ? Math.floor(val) : 0;
+    }
+    if (product.hubId === hubId) {
+      return resolveProductStock(product) ?? 10;
+    }
+    return 0;
+  };
+
   const summaries: HubInventorySummary[] = hubs.map((hub) => {
-    const hubProducts = products.filter((p) => p.hubId === hub.id);
-    const totalUnits = hubProducts.reduce((sum, p) => {
-      const s = resolveProductStock(p);
-      return sum + (s ?? 10);
-    }, 0);
-    const outOfStockCount = hubProducts.filter((p) => !isProductInStock(p)).length;
+    const hubProducts = products.filter((p) => {
+      if (hasExplicitHubStock(p)) {
+        const qty = getProductUnitsInKnownHub(p, hub.id);
+        return qty > 0 || p.hubId === hub.id;
+      }
+      return p.hubId === hub.id;
+    });
+
+    const totalUnits = hubProducts.reduce(
+      (sum, p) => sum + getProductUnitsInKnownHub(p, hub.id),
+      0
+    );
+    const outOfStockCount = hubProducts.filter(
+      (p) => getProductUnitsInKnownHub(p, hub.id) <= 0
+    ).length;
     const lowStockCount = hubProducts.filter((p) => {
-      const s = resolveProductStock(p);
-      return s !== null && s > 0 && s <= 3;
+      const units = getProductUnitsInKnownHub(p, hub.id);
+      return units > 0 && units <= 3;
     }).length;
 
     return {
@@ -499,21 +525,37 @@ export function summarizeProductsByHub(
     };
   });
 
-  const unassignedProducts = products.filter(
-    (p) => !p.hubId || !knownIds.has(p.hubId)
-  );
+  const unassignedProducts = products.filter((p) => {
+    if (hasExplicitHubStock(p)) {
+      const unassignedEntries = Object.entries(p.hubStock ?? {}).filter(
+        ([hId, qty]) => !knownIds.has(hId) && Number(qty) > 0
+      );
+      if (unassignedEntries.length > 0) return true;
+      const knownTotal = hubs.reduce((sum, h) => sum + getProductUnitsInKnownHub(p, h.id), 0);
+      return knownTotal === 0 && (!p.hubId || !knownIds.has(p.hubId));
+    }
+    return !p.hubId || !knownIds.has(p.hubId);
+  });
+
   if (unassignedProducts.length > 0) {
-    const totalUnits = unassignedProducts.reduce((sum, p) => {
-      const s = resolveProductStock(p);
-      return sum + (s ?? 10);
-    }, 0);
-    const outOfStockCount = unassignedProducts.filter(
-      (p) => !isProductInStock(p)
-    ).length;
+    const getUnassignedUnits = (p: ShopProduct): number => {
+      if (hasExplicitHubStock(p)) {
+        return Object.entries(p.hubStock ?? {}).reduce((sum, [hId, qty]) => {
+          if (knownIds.has(hId)) return sum;
+          const clean = Number.isFinite(Number(qty)) && Number(qty) > 0 ? Math.floor(Number(qty)) : 0;
+          return sum + clean;
+        }, 0);
+      }
+      return resolveProductStock(p) ?? 10;
+    };
+
+    const totalUnits = unassignedProducts.reduce((sum, p) => sum + getUnassignedUnits(p), 0);
+    const outOfStockCount = unassignedProducts.filter((p) => getUnassignedUnits(p) <= 0).length;
     const lowStockCount = unassignedProducts.filter((p) => {
-      const s = resolveProductStock(p);
-      return s !== null && s > 0 && s <= 3;
+      const units = getUnassignedUnits(p);
+      return units > 0 && units <= 3;
     }).length;
+
     summaries.push({
       hubId: 'unassigned',
       hubName: 'Unassigned Hub',

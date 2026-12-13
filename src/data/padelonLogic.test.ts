@@ -2010,16 +2010,21 @@ test('Express routes verify Pathao webhook handshake (202 + secret header), reje
 import {
   ADMIN_PROFILES,
   CMS_MODULES,
+  DEFAULT_SIDEBAR_EXPANDED_GROUPS,
   appendRecentSearch,
   computeOverviewKpis,
+  computeProductTableMetrics,
   filterGlobalSearchItems,
   filterOrdersByCommerceQueue,
   filterOrdersByTimeframe,
+  filterProductsForTable,
   getModuleDefinition,
   resolveBreadcrumbTrail,
   resolveCardPlacement,
   resolveGreetingForAdmin,
   resolveInitialAdminProfile,
+  resolveSidebarGroupForRoute,
+  toggleSidebarGroupExpanded,
 } from './cmsDashboardLogic';
 
 test('cmsDashboardLogic organizes 5 consolidated modules, dynamic breadcrumbs, and admin greetings', () => {
@@ -2209,3 +2214,306 @@ test('cmsDashboardLogic filters orders by timeframe/queue, computes KPIs, maps c
   const formattedIsoWithTime = formatOrderDateShort('2026-12-12T10:30:00.000Z', true);
   assert.ok(!formattedIsoWithTime.includes('T') && formattedIsoWithTime.includes(':'));
 });
+
+test('sidebar +/- group toggle helpers and ShopifyProductsTable metrics/filtering work cleanly', () => {
+  assert.equal(resolveSidebarGroupForRoute('commerce', 'orders'), 'orders');
+  assert.equal(resolveSidebarGroupForRoute('commerce', 'catalog'), 'products');
+  assert.equal(resolveSidebarGroupForRoute('commerce', 'hubs'), 'products');
+  assert.equal(resolveSidebarGroupForRoute('storefront', 'landing-copy'), 'content');
+  assert.equal(resolveSidebarGroupForRoute('assets', 'site-logos'), 'content');
+  assert.equal(resolveSidebarGroupForRoute('overview', 'summary'), null);
+  assert.equal(resolveSidebarGroupForRoute('commerce', 'customers'), null);
+
+  let expanded = DEFAULT_SIDEBAR_EXPANDED_GROUPS;
+  assert.equal(expanded.orders, false);
+  expanded = toggleSidebarGroupExpanded(expanded, 'orders');
+  assert.equal(expanded.orders, true);
+  assert.equal(expanded.products, false);
+  expanded = toggleSidebarGroupExpanded(expanded, 'orders');
+  assert.equal(expanded.orders, false);
+
+  const sampleProducts = [
+    { ...SHOP_PRODUCTS[0], price: 100, stock: 5, featured: true },
+    { ...SHOP_PRODUCTS[1], price: 200, stock: 0, featured: false },
+    { ...SHOP_PRODUCTS[3], price: 50, stock: 4, featured: true },
+  ];
+  const metrics = computeProductTableMetrics(sampleProducts);
+  assert.equal(metrics.totalProducts, 3);
+  assert.equal(metrics.inStockCount, 2);
+  assert.equal(metrics.outOfStockCount, 1);
+  assert.equal(metrics.featuredCount, 2);
+  assert.equal(metrics.totalInventoryUnits, 9);
+  assert.equal(metrics.estimatedStockValueTaka, 700);
+
+  assert.equal(filterProductsForTable(sampleProducts, { status: 'active' }).length, 2);
+  assert.equal(filterProductsForTable(sampleProducts, { status: 'out-of-stock' }).length, 1);
+  assert.equal(filterProductsForTable(sampleProducts, { status: 'featured' }).length, 2);
+  assert.equal(filterProductsForTable(sampleProducts, { category: 'jersey' }).length, 2);
+  assert.equal(
+    filterProductsForTable(sampleProducts, { query: 'overgrip' }).map((p) => p.id)[0],
+    SHOP_PRODUCTS[3].id
+  );
+});
+
+import {
+  applyInventoryTransferCompletion,
+  applyPurchaseOrderReceive,
+  computePendingOutboundUnitsByProduct,
+  computePurchaseOrderTotal,
+  getHubUnitsForProduct,
+  getTotalUnitsForProduct,
+  nextPurchaseOrderNumber,
+  nextTransferNumber,
+  resolveProductSku,
+  updateSingleHubStockForProduct,
+  updateTotalStockForProduct,
+  validatePurchaseOrderInput,
+  validateTransferInput,
+} from './inventoryWorkflowLogic';
+
+test('Products navigation includes exact 4 subtabs and maps all 4 to products sidebar group', () => {
+  const commerce = getModuleDefinition('commerce');
+  const productSubtabs = commerce.subtabs.filter((s) =>
+    ['catalog', 'hubs', 'purchase-orders', 'transfers'].includes(s.id)
+  );
+  assert.deepEqual(
+    productSubtabs.map((s) => s.label),
+    ['All Product', 'Inventory and Hubs', 'Purchase Order', 'Transfer Product']
+  );
+
+  assert.equal(resolveSidebarGroupForRoute('commerce', 'catalog'), 'products');
+  assert.equal(resolveSidebarGroupForRoute('commerce', 'hubs'), 'products');
+  assert.equal(resolveSidebarGroupForRoute('commerce', 'purchase-orders'), 'products');
+  assert.equal(resolveSidebarGroupForRoute('commerce', 'transfers'), 'products');
+
+  assert.deepEqual(resolveBreadcrumbTrail('commerce', 'catalog'), {
+    moduleLabel: 'Commerce & Orders',
+    subtabLabel: 'All Product',
+  });
+  assert.deepEqual(resolveBreadcrumbTrail('commerce', 'hubs'), {
+    moduleLabel: 'Commerce & Orders',
+    subtabLabel: 'Inventory and Hubs',
+  });
+  assert.deepEqual(resolveBreadcrumbTrail('commerce', 'purchase-orders'), {
+    moduleLabel: 'Commerce & Orders',
+    subtabLabel: 'Purchase Order',
+  });
+  assert.deepEqual(resolveBreadcrumbTrail('commerce', 'transfers'), {
+    moduleLabel: 'Commerce & Orders',
+    subtabLabel: 'Transfer Product',
+  });
+});
+
+test('Multi-hub stock helpers, Purchase Order receiving, and Hub/Vendor transfers synchronize hub and main inventory accurately', () => {
+  const baseProd = {
+    ...SHOP_PRODUCTS[0],
+    hubId: 'dhaka-central',
+    stock: 10,
+    sku: undefined,
+    hubStock: undefined,
+  };
+  assert.ok(resolveProductSku(baseProd).startsWith('GS-'));
+  assert.notEqual(
+    resolveProductSku({ id: 'custom-product-1796310424484', name: 'Speedo T-Shirt' }),
+    resolveProductSku({ id: 'custom-product-1796310423800', name: 'Speedo Leggings' })
+  );
+  assert.equal(getHubUnitsForProduct(baseProd, 'dhaka-central', DEFAULT_HUBS), 10);
+  assert.equal(getTotalUnitsForProduct(baseProd, DEFAULT_HUBS), 10);
+
+  // Editing another hub's stock updates multi-hub distribution & main total stock
+  const multiHubProd = updateSingleHubStockForProduct(baseProd, 'uttara-hub', 5, DEFAULT_HUBS);
+  assert.equal(multiHubProd.stock, 15);
+  assert.equal(getHubUnitsForProduct(multiHubProd, 'dhaka-central', DEFAULT_HUBS), 10);
+  assert.equal(getHubUnitsForProduct(multiHubProd, 'uttara-hub', DEFAULT_HUBS), 5);
+  assert.equal(getTotalUnitsForProduct(multiHubProd, DEFAULT_HUBS), 15);
+
+  const hubSummaries = summarizeProductsByHub([multiHubProd], DEFAULT_HUBS);
+  assert.equal(hubSummaries.find((h) => h.hubId === 'dhaka-central')?.totalUnits, 10);
+  assert.equal(hubSummaries.find((h) => h.hubId === 'uttara-hub')?.totalUnits, 5);
+
+  // Adjusting total stock keeps hubStock synced cleanly
+  const loweredProd = updateTotalStockForProduct(multiHubProd, 8, DEFAULT_HUBS);
+  assert.equal(loweredProd.stock, 8);
+  assert.equal(getTotalUnitsForProduct(loweredProd, DEFAULT_HUBS), 8);
+
+  // Purchase Order workflow: validation, total cost, and Receive Inventory updating destination hub & total stock
+  assert.equal(nextPurchaseOrderNumber([]), '#PO-1001');
+  assert.equal(nextPurchaseOrderNumber([{ poNumber: '#PO-1004' }]), '#PO-1005');
+
+  const poValidation = validatePurchaseOrderInput({
+    vendorName: 'Padel Tech BD',
+    destinationHubId: 'uttara-hub',
+    purchaseDate: '2026-12-12',
+    expectedArrival: '2026-12-16',
+    items: [{ productId: multiHubProd.id, unitCost: 240, orderedQty: 6 }],
+  });
+  assert.equal(poValidation.valid, true);
+  assert.equal(computePurchaseOrderTotal([{ unitCost: 240, orderedQty: 6 }]), 1440);
+
+  const poRecord = {
+    id: 'po-1',
+    poNumber: '#PO-1001',
+    vendorName: 'Padel Tech BD',
+    destinationHubId: 'uttara-hub',
+    purchaseDate: '2026-12-12',
+    expectedArrival: '2026-12-16',
+    status: 'Ordered' as const,
+    items: [
+      {
+        productId: multiHubProd.id,
+        productName: multiHubProd.name,
+        sku: resolveProductSku(multiHubProd),
+        unitCost: 240,
+        orderedQty: 6,
+        receivedQty: 0,
+      },
+    ],
+    totalCost: 1440,
+    createdAt: '2026-12-12T10:00:00Z',
+  };
+
+  // Partial receive (+2 units to Jatrabari)
+  const partialRes = applyPurchaseOrderReceive({
+    purchaseOrders: [poRecord],
+    products: [multiHubProd],
+    hubs: DEFAULT_HUBS,
+    poId: 'po-1',
+    receivedQtyByProductId: { [multiHubProd.id]: 2 },
+  });
+  assert.equal(partialRes.ok, true);
+  assert.equal(partialRes.purchaseOrders[0].status, 'Partial');
+  assert.equal(getHubUnitsForProduct(partialRes.products[0], 'uttara-hub', DEFAULT_HUBS), 7);
+  assert.equal(partialRes.products[0].stock, 17);
+
+  // Full receive (+4 remaining units to Jatrabari -> total 11 in Jatrabari, 21 overall)
+  const fullRes = applyPurchaseOrderReceive({
+    purchaseOrders: partialRes.purchaseOrders,
+    products: partialRes.products,
+    hubs: DEFAULT_HUBS,
+    poId: 'po-1',
+  });
+  assert.equal(fullRes.ok, true);
+  assert.equal(fullRes.purchaseOrders[0].status, 'Received');
+  assert.equal(getHubUnitsForProduct(fullRes.products[0], 'uttara-hub', DEFAULT_HUBS), 11);
+  assert.equal(fullRes.products[0].stock, 21);
+
+  // Transfer workflow: validation blocks same-hub or exceeding origin stock
+  assert.equal(nextTransferNumber([]), '#TR-1001');
+  const badSameHub = validateTransferInput({
+    transferType: 'hub-to-hub',
+    originHubId: 'uttara-hub',
+    destinationHubId: 'uttara-hub',
+    items: [{ productId: multiHubProd.id, quantity: 2 }],
+    products: fullRes.products,
+    hubs: DEFAULT_HUBS,
+  });
+  assert.equal(badSameHub.valid, false);
+
+  const badExceed = validateTransferInput({
+    transferType: 'hub-to-hub',
+    originHubId: 'uttara-hub',
+    destinationHubId: 'dhaka-central',
+    items: [{ productId: multiHubProd.id, quantity: 99 }],
+    products: fullRes.products,
+    hubs: DEFAULT_HUBS,
+  });
+  assert.equal(badExceed.valid, false);
+
+  const hubTransfer = {
+    id: 'tr-1',
+    transferNumber: '#TR-1001',
+    transferType: 'hub-to-hub' as const,
+    originHubId: 'uttara-hub',
+    destinationHubId: 'dhaka-central',
+    transferDate: '2026-12-12',
+    status: 'Pending' as const,
+    items: [
+      {
+        productId: multiHubProd.id,
+        productName: multiHubProd.name,
+        sku: resolveProductSku(multiHubProd),
+        quantity: 4,
+      },
+    ],
+    createdAt: '2026-12-12T11:00:00Z',
+  };
+
+  // Pending outbound transfer reserves units for Available calculation
+  assert.deepEqual(computePendingOutboundUnitsByProduct([hubTransfer]), {
+    [multiHubProd.id]: 4,
+  });
+
+  // Completing Hub-to-Hub moves 4 units from Jatrabari (11->7) to Dhaka Central (10->14), keeping total 21
+  const completedHubTransfer = applyInventoryTransferCompletion({
+    transfers: [hubTransfer],
+    products: fullRes.products,
+    hubs: DEFAULT_HUBS,
+    transferId: 'tr-1',
+  });
+  assert.equal(completedHubTransfer.ok, true);
+  assert.equal(completedHubTransfer.transfers[0].status, 'Completed');
+  assert.equal(
+    getHubUnitsForProduct(completedHubTransfer.products[0], 'uttara-hub', DEFAULT_HUBS),
+    7
+  );
+  assert.equal(
+    getHubUnitsForProduct(completedHubTransfer.products[0], 'dhaka-central', DEFAULT_HUBS),
+    14
+  );
+  assert.equal(completedHubTransfer.products[0].stock, 21);
+
+  // Return-to-Vendor transfer deducts from origin hub AND main inventory
+  const returnTransfer = {
+    id: 'tr-2',
+    transferNumber: '#TR-1002',
+    transferType: 'return-to-vendor' as const,
+    originHubId: 'dhaka-central',
+    vendorName: 'Padel Tech BD',
+    transferDate: '2026-12-12',
+    status: 'In Transit' as const,
+    items: [
+      {
+        productId: multiHubProd.id,
+        productName: multiHubProd.name,
+        sku: resolveProductSku(multiHubProd),
+        quantity: 3,
+      },
+    ],
+    createdAt: '2026-12-12T12:00:00Z',
+  };
+
+  const completedReturn = applyInventoryTransferCompletion({
+    transfers: [returnTransfer],
+    products: completedHubTransfer.products,
+    hubs: DEFAULT_HUBS,
+    transferId: 'tr-2',
+  });
+  assert.equal(completedReturn.ok, true);
+  assert.equal(completedReturn.transfers[0].status, 'Returned');
+  assert.equal(
+    getHubUnitsForProduct(completedReturn.products[0], 'dhaka-central', DEFAULT_HUBS),
+    11
+  );
+  assert.equal(completedReturn.products[0].stock, 18);
+
+  // mergeSiteContent & generateSiteDataFileContent persist purchaseOrders, inventoryTransfers, sku, and hubStock
+  const merged = mergeSiteContent({
+    shopPage: {
+      ...DEFAULT_SITE_CONTENT.shopPage,
+      products: completedReturn.products,
+      purchaseOrders: fullRes.purchaseOrders,
+      inventoryTransfers: [completedHubTransfer.transfers[0], completedReturn.transfers[0]],
+    },
+  });
+  assert.equal(merged.shopPage.purchaseOrders?.length, 1);
+  assert.equal(merged.shopPage.inventoryTransfers?.length, 2);
+  assert.equal(merged.shopPage.products[0].stock, 18);
+
+  const generated = generateSiteDataFileContent(merged);
+  assert.ok(generated.includes('#PO-1001'));
+  assert.ok(generated.includes('#TR-1001'));
+  assert.ok(generated.includes('#TR-1002'));
+  assert.ok(generated.includes('hubStock'));
+});
+
+

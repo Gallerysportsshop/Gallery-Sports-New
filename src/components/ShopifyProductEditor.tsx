@@ -26,6 +26,7 @@ import {
   resolveProductPrice,
   resolveProductStock,
 } from '../data/shopData';
+import { resolveProductSku } from '../data/inventoryWorkflowLogic';
 
 interface ShopifyProductEditorProps {
   product: ShopProduct;
@@ -614,13 +615,32 @@ export function ShopifyProductEditor({
               </span>
             </div>
 
-            <div className="border-t border-[#F0F0F0] pt-3 space-y-2.5">
-              <p className="text-[12.5px] font-medium text-[#303030]">Quantity</p>
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <span className="text-[13px] text-[#616161]">
-                  {hubs.find((h) => h.id === product.hubId)?.name ?? 'Shop location (All Hubs)'}
-                </span>
-                <div className="w-full sm:w-36">
+            <div className="border-t border-[#F0F0F0] pt-3 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor={`product-sku-${product.id}`}
+                    className="block text-[12px] font-medium text-[#303030] mb-1"
+                  >
+                    SKU (Stock Keeping Unit)
+                  </label>
+                  <input
+                    id={`product-sku-${product.id}`}
+                    data-testid="cms-product-sku-input"
+                    type="text"
+                    value={product.sku ?? resolveProductSku(product)}
+                    onChange={(e) => onPatchProduct({ sku: e.target.value })}
+                    placeholder={resolveProductSku(product)}
+                    className="w-full h-9 px-3 rounded-[8px] border border-[#8A8A8A]/60 bg-white text-[13px] font-mono text-[#303030] focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor={`product-stock-${product.id}`}
+                    className="block text-[12px] font-medium text-[#303030] mb-1"
+                  >
+                    Total Quantity ({hubs.find((h) => h.id === product.hubId)?.name ?? 'All Hubs'})
+                  </label>
                   <input
                     id={`product-stock-${product.id}`}
                     data-testid="cms-product-stock-input"

@@ -9,6 +9,10 @@ import type {
 } from './padelonData';
 import type { HubLocation, ShopCategoryMeta, ShopProduct } from './shopData';
 import { DEFAULT_HUBS } from './shopData';
+import type {
+  InventoryTransferRecord,
+  PurchaseOrderRecord,
+} from './inventoryWorkflowLogic';
 import type { PolicyPageItem } from './policyData';
 import { DEFAULT_POLICIES, normalizePoliciesList } from './policyData';
 import { SITE_DATA } from './siteData';
@@ -221,6 +225,8 @@ export interface SiteContent {
     categories: ShopCategoryMeta[];
     products: ShopProduct[];
     hubs?: HubLocation[];
+    purchaseOrders?: PurchaseOrderRecord[];
+    inventoryTransfers?: InventoryTransferRecord[];
   };
   contactPage: ContactPageContent;
   policies?: PolicyPageItem[];
@@ -471,6 +477,16 @@ export function mergeSiteContent(raw: unknown): SiteContent {
           : DEFAULT_SITE_CONTENT.shopPage.hubs && DEFAULT_SITE_CONTENT.shopPage.hubs.length > 0
           ? DEFAULT_SITE_CONTENT.shopPage.hubs
           : DEFAULT_HUBS,
+      purchaseOrders: Array.isArray(input.shopPage?.purchaseOrders)
+        ? input.shopPage.purchaseOrders
+        : Array.isArray(DEFAULT_SITE_CONTENT.shopPage.purchaseOrders)
+        ? DEFAULT_SITE_CONTENT.shopPage.purchaseOrders
+        : [],
+      inventoryTransfers: Array.isArray(input.shopPage?.inventoryTransfers)
+        ? input.shopPage.inventoryTransfers
+        : Array.isArray(DEFAULT_SITE_CONTENT.shopPage.inventoryTransfers)
+        ? DEFAULT_SITE_CONTENT.shopPage.inventoryTransfers
+        : [],
     },
     contactPage: {
       ...DEFAULT_SITE_CONTENT.contactPage,
@@ -621,9 +637,19 @@ export function deleteHubFromContent(
   if (filtered.length === hubs.length) {
     return { hubs, products };
   }
-  const updatedProducts = products.map((p) =>
-    p.hubId === hubId ? { ...p, hubId: undefined } : p
-  );
+  const updatedProducts = products.map((p) => {
+    const nextHubId = p.hubId === hubId ? undefined : p.hubId;
+    if (!p.hubStock) {
+      return p.hubId === hubId ? { ...p, hubId: nextHubId } : p;
+    }
+    const nextHubStock = { ...p.hubStock };
+    delete nextHubStock[hubId];
+    return {
+      ...p,
+      hubId: nextHubId,
+      hubStock: nextHubStock,
+    };
+  });
   return {
     hubs: filtered,
     products: updatedProducts,

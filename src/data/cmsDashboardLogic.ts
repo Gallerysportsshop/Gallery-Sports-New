@@ -10,7 +10,13 @@ export type CmsModuleId =
   | 'system';
 
 export type OverviewSubtab = 'summary' | 'analytics';
-export type CommerceSubtab = 'orders' | 'catalog' | 'hubs' | 'customers';
+export type CommerceSubtab =
+  | 'orders'
+  | 'catalog'
+  | 'hubs'
+  | 'purchase-orders'
+  | 'transfers'
+  | 'customers';
 export type StorefrontSubtab = 'header-offer' | 'landing-copy' | 'about-policies';
 export type AssetsSubtab = 'site-logos' | 'partner-brands' | 'media-library';
 export type SystemSubtab = 'github-webhook' | 'backup-security';
@@ -91,8 +97,10 @@ export const CMS_MODULES: readonly CmsModuleDefinition[] = [
     defaultSubtab: 'orders',
     subtabs: [
       { id: 'orders', label: 'Customer Orders' },
-      { id: 'catalog', label: 'Shop Catalog' },
-      { id: 'hubs', label: 'Hub Monitor' },
+      { id: 'catalog', label: 'All Product' },
+      { id: 'hubs', label: 'Inventory and Hubs' },
+      { id: 'purchase-orders', label: 'Purchase Order' },
+      { id: 'transfers', label: 'Transfer Product' },
       { id: 'customers', label: 'Customers' },
     ],
   },
@@ -396,4 +404,120 @@ export function appendRecentSearch(
   );
   return [clean, ...deduped].slice(0, Math.max(1, maxItems));
 }
+
+export type SidebarExpandableGroup = 'orders' | 'products' | 'content';
+
+export type SidebarExpandedGroups = Record<SidebarExpandableGroup, boolean>;
+
+export const DEFAULT_SIDEBAR_EXPANDED_GROUPS: SidebarExpandedGroups = {
+  orders: false,
+  products: false,
+  content: false,
+};
+
+export function resolveSidebarGroupForRoute(
+  moduleId: CmsModuleId,
+  subtabId: CmsSubtabId
+): SidebarExpandableGroup | null {
+  if (moduleId === 'commerce' && subtabId === 'orders') {
+    return 'orders';
+  }
+  if (
+    moduleId === 'commerce' &&
+    (subtabId === 'catalog' ||
+      subtabId === 'hubs' ||
+      subtabId === 'purchase-orders' ||
+      subtabId === 'transfers')
+  ) {
+    return 'products';
+  }
+  if (moduleId === 'storefront' || moduleId === 'assets') {
+    return 'content';
+  }
+  return null;
+}
+
+export function toggleSidebarGroupExpanded(
+  current: SidebarExpandedGroups,
+  group: SidebarExpandableGroup
+): SidebarExpandedGroups {
+  return {
+    ...current,
+    [group]: !current[group],
+  };
+}
+
+export type ProductTableStatusFilter = 'all' | 'active' | 'out-of-stock' | 'featured';
+
+export interface ProductTableMetrics {
+  totalProducts: number;
+  inStockCount: number;
+  outOfStockCount: number;
+  featuredCount: number;
+  totalInventoryUnits: number;
+  estimatedStockValueTaka: number;
+}
+
+export function computeProductTableMetrics(
+  products: readonly ShopProduct[]
+): ProductTableMetrics {
+  let inStockCount = 0;
+  let outOfStockCount = 0;
+  let featuredCount = 0;
+  let totalInventoryUnits = 0;
+  let estimatedStockValueTaka = 0;
+
+  for (const product of products) {
+    if (isProductInStock(product)) {
+      inStockCount += 1;
+    } else {
+      outOfStockCount += 1;
+    }
+    if (product.featured) {
+      featuredCount += 1;
+    }
+    const units = typeof product.stock === 'number' && Number.isFinite(product.stock)
+      ? Math.max(0, Math.floor(product.stock))
+      : 10;
+    totalInventoryUnits += units;
+    estimatedStockValueTaka += Math.max(0, Number(product.price) || 0) * units;
+  }
+
+  return {
+    totalProducts: products.length,
+    inStockCount,
+    outOfStockCount,
+    featuredCount,
+    totalInventoryUnits,
+    estimatedStockValueTaka: Math.round(estimatedStockValueTaka),
+  };
+}
+
+export function filterProductsForTable(
+  products: readonly ShopProduct[],
+  options: {
+    status?: ProductTableStatusFilter;
+    category?: string;
+    query?: string;
+  }
+): ShopProduct[] {
+  const status = options.status ?? 'all';
+  const category = options.category ?? 'all';
+  const q = (options.query ?? '').trim().toLowerCase();
+
+  return products.filter((product) => {
+    if (status === 'active' && !isProductInStock(product)) return false;
+    if (status === 'out-of-stock' && isProductInStock(product)) return false;
+    if (status === 'featured' && !product.featured) return false;
+
+    if (category !== 'all' && product.category !== category) return false;
+
+    if (q) {
+      const hay = `${product.name} ${product.edition} ${product.category} ${product.variants.join(' ')}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
 
