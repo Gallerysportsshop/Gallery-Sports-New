@@ -12,9 +12,17 @@ import {
   normalizePathaoCourierStatus,
   type CoreShopCategoryId as ShopCategoryId,
   type CustomerOrderRecord,
+  type OrderActivityEntry,
+  type OrderChannel,
+  type OrderDeliveryMethod,
+  type OrderFulfillmentStatus,
+  type OrderLabelInfo,
+  type OrderPaymentStatus,
   type OrderStatus,
   type PathaoTrackingEvent,
   type PathaoTrackingInfo,
+  type ShippingCarrierName,
+  type ShippingLabelStatus,
   type WhatsAppNotificationRecord,
 } from '../data/orderStatusCore.ts';
 
@@ -164,6 +172,98 @@ export async function syncOrdersToGitHubIfConfigured(
   }
 }
 
+function sanitizeChannelInput(raw: unknown): OrderChannel | undefined {
+  if (
+    raw === 'Online Store' ||
+    raw === 'WhatsApp' ||
+    raw === 'Facebook' ||
+    raw === 'Phone Call'
+  ) {
+    return raw;
+  }
+  return undefined;
+}
+
+function sanitizePaymentStatusInput(raw: unknown): OrderPaymentStatus | undefined {
+  if (raw === 'Paid' || raw === 'Pending' || raw === 'Refunded') {
+    return raw;
+  }
+  return undefined;
+}
+
+function sanitizeFulfillmentStatusInput(raw: unknown): OrderFulfillmentStatus | undefined {
+  if (
+    raw === 'Unfulfilled' ||
+    raw === 'Fulfilled' ||
+    raw === 'Partial' ||
+    raw === 'Restocked'
+  ) {
+    return raw;
+  }
+  return undefined;
+}
+
+function sanitizeDeliveryMethodInput(raw: unknown): OrderDeliveryMethod | undefined {
+  if (
+    raw === 'Pathao Express' ||
+    raw === 'Inside Dhaka' ||
+    raw === 'Outside Dhaka' ||
+    raw === 'Hub Pickup'
+  ) {
+    return raw;
+  }
+  return undefined;
+}
+
+function sanitizeLabelInfoInput(raw: unknown): OrderLabelInfo | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const labelId = typeof obj.labelId === 'string' ? obj.labelId.trim().slice(0, 40) : '';
+  const trackingNumber =
+    typeof obj.trackingNumber === 'string' ? obj.trackingNumber.trim().slice(0, 80) : '';
+  if (!labelId || !trackingNumber) return undefined;
+
+  const carrier: ShippingCarrierName =
+    obj.carrier === 'Steadfast Standard' || obj.carrier === 'RedX Standard'
+      ? obj.carrier
+      : 'Pathao Parcel';
+  const status: ShippingLabelStatus =
+    obj.status === 'In transit' || obj.status === 'Delivered' || obj.status === 'Voided'
+      ? obj.status
+      : 'Ready to print';
+
+  return {
+    labelId,
+    carrier,
+    trackingNumber,
+    status,
+    cost: Math.max(0, Number(obj.cost) || 0),
+    createdAt:
+      typeof obj.createdAt === 'string' && obj.createdAt.trim()
+        ? obj.createdAt.trim().slice(0, 64)
+        : new Date().toISOString(),
+    ...(typeof obj.printedAt === 'string' && obj.printedAt.trim()
+      ? { printedAt: obj.printedAt.trim().slice(0, 64) }
+      : {}),
+  };
+}
+
+export interface OrderDetailsPatch {
+  paymentStatus?: OrderPaymentStatus;
+  fulfillmentStatus?: OrderFulfillmentStatus;
+  deliveryMethod?: OrderDeliveryMethod;
+  channel?: OrderChannel;
+  address?: string;
+  city?: string;
+  phone?: string;
+  notes?: string;
+  tags?: string[];
+  archived?: boolean;
+  labelInfo?: OrderLabelInfo;
+  activityNote?: string;
+  activityActor?: string;
+}
+
 export function sanitizeNewOrderPayload(raw: unknown): CustomerOrderRecord | null {
   if (!raw || typeof raw !== 'object') return null;
   const payload = raw as Record<string, unknown>;
@@ -209,8 +309,30 @@ export function sanitizeNewOrderPayload(raw: unknown): CustomerOrderRecord | nul
 
   const subtotal = Math.max(0, Number(payload.subtotal) || 0);
   const shipping = Math.max(0, Number(payload.shipping) || 0);
-  const total = Math.max(0, Number(payload.total) || subtotal + shipping);
+  const discountAmount = Math.max(0, Number(payload.discountAmount) || 0);
+  const total = Math.max(0, Number(payload.total) || Math.max(0, subtotal - discountAmount + shipping));
   const { stageDates, estimatedDelivery } = buildInitialStageDates();
+  const channel = sanitizeChannelInput(payload.channel);
+  const paymentStatus = sanitizePaymentStatusInput(payload.paymentStatus);
+  const fulfillmentStatus = sanitizeFulfillmentStatusInput(payload.fulfillmentStatus);
+  const deliveryMethod = sanitizeDeliveryMethodInput(payload.deliveryMethod);
+  const labelInfo = sanitizeLabelInfoInput(payload.labelInfo);
+  const notes =
+    typeof payload.notes === 'string' && payload.notes.trim()
+      ? payload.notes.trim().slice(0, 500)
+      : undefined;
+  const discountLabel =
+    typeof payload.discountLabel === 'string' && payload.discountLabel.trim()
+      ? payload.discountLabel.trim().slice(0, 80)
+      : undefined;
+  const tags = Array.isArray(payload.tags)
+    ? payload.tags
+        .filter((t): t is string => typeof t === 'string')
+        .map((t) => t.trim().slice(0, 40))
+        .filter(Boolean)
+        .slice(0, 20)
+    : undefined;
+  const nowIso = new Date().toISOString();
 
   return {
     orderId: rawOrderId,
@@ -228,7 +350,26 @@ export function sanitizeNewOrderPayload(raw: unknown): CustomerOrderRecord | nul
     status: 'Order Placed',
     stageDates,
     estimatedDelivery,
-    updatedAt: new Date().toISOString(),
+    updatedAt: nowIso,
+    ...(channel ? { channel } : {}),
+    ...(paymentStatus ? { paymentStatus } : {}),
+    ...(fulfillmentStatus ? { fulfillmentStatus } : {}),
+    ...(deliveryMethod ? { deliveryMethod } : {}),
+    ...(discountAmount > 0 ? { discountAmount } : {}),
+    ...(discountLabel ? { discountLabel } : {}),
+    ...(notes ? { notes } : {}),
+    ...(tags && tags.length > 0 ? { tags } : {}),
+    ...(typeof payload.archived === 'boolean' ? { archived: payload.archived } : {}),
+    ...(labelInfo ? { labelInfo } : {}),
+    activityLog: [
+      {
+        id: `created-${rawOrderId}`,
+        timestamp: nowIso,
+        actor: channel || 'Online Store',
+        message: `Order #${rawOrderId} created for ${customerName}.`,
+        tone: 'neutral',
+      },
+    ],
   };
 }
 
@@ -435,9 +576,30 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
       events: [nextEvent, ...existingEvents].slice(0, 30),
     };
 
+    const digits = existing.orderId.replace(/[^0-9]/g, '') || '4090';
+    const nextLabelInfo: OrderLabelInfo = existing.labelInfo ?? {
+      labelId: `#LBL-${digits.slice(-4)}`,
+      carrier: 'Pathao Parcel',
+      trackingNumber: dispatch.consignmentId.trim(),
+      status: 'In transit',
+      cost:
+        typeof dispatch.deliveryFee === 'number' && Number.isFinite(dispatch.deliveryFee)
+          ? dispatch.deliveryFee
+          : 60,
+      createdAt: nowIso,
+    };
+
     const nextOrder: CustomerOrderRecord = {
       ...updatedBase,
+      fulfillmentStatus: 'Fulfilled',
+      deliveryMethod: 'Pathao Express',
       pathao: pathaoInfo,
+      labelInfo: {
+        ...nextLabelInfo,
+        carrier: 'Pathao Parcel',
+        trackingNumber: dispatch.consignmentId.trim(),
+        status: 'In transit',
+      },
       updatedAt: nowIso,
     };
 
@@ -455,6 +617,84 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
       githubSynced: syncRes.synced,
       githubError: syncRes.error,
     };
+  };
+
+  const updateOrderDetails = (
+    orderId: string,
+    rawPatch: Record<string, unknown>
+  ): CustomerOrderRecord | null => {
+    const targetId = normalizeOrderId(orderId);
+    const index = orders.findIndex((o) => normalizeOrderId(o.orderId) === targetId);
+    if (index < 0) return null;
+
+    const existing = orders[index];
+    const nowIso = new Date().toISOString();
+    const nextOrder: CustomerOrderRecord = { ...existing, updatedAt: nowIso };
+
+    const paymentStatus = sanitizePaymentStatusInput(rawPatch.paymentStatus);
+    if (paymentStatus) {
+      nextOrder.paymentStatus = paymentStatus;
+    }
+    const fulfillmentStatus = sanitizeFulfillmentStatusInput(rawPatch.fulfillmentStatus);
+    if (fulfillmentStatus) {
+      nextOrder.fulfillmentStatus = fulfillmentStatus;
+    }
+    const deliveryMethod = sanitizeDeliveryMethodInput(rawPatch.deliveryMethod);
+    if (deliveryMethod) {
+      nextOrder.deliveryMethod = deliveryMethod;
+    }
+    const channel = sanitizeChannelInput(rawPatch.channel);
+    if (channel) {
+      nextOrder.channel = channel;
+    }
+    if (typeof rawPatch.address === 'string' && rawPatch.address.trim()) {
+      nextOrder.address = rawPatch.address.trim().slice(0, 240);
+    }
+    if (typeof rawPatch.city === 'string' && rawPatch.city.trim()) {
+      nextOrder.city = rawPatch.city.trim().slice(0, 80);
+    }
+    if (typeof rawPatch.phone === 'string') {
+      nextOrder.phone = rawPatch.phone.trim().slice(0, 40);
+    }
+    if (typeof rawPatch.notes === 'string') {
+      nextOrder.notes = rawPatch.notes.trim().slice(0, 500);
+    }
+    if (Array.isArray(rawPatch.tags)) {
+      nextOrder.tags = rawPatch.tags
+        .filter((t): t is string => typeof t === 'string')
+        .map((t) => t.trim().slice(0, 40))
+        .filter(Boolean)
+        .slice(0, 20);
+    }
+    if (typeof rawPatch.archived === 'boolean') {
+      nextOrder.archived = rawPatch.archived;
+    }
+    const labelInfo = sanitizeLabelInfoInput(rawPatch.labelInfo);
+    if (labelInfo) {
+      nextOrder.labelInfo = labelInfo;
+    }
+
+    if (typeof rawPatch.activityNote === 'string' && rawPatch.activityNote.trim()) {
+      const entry: OrderActivityEntry = {
+        id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: nowIso,
+        actor:
+          typeof rawPatch.activityActor === 'string' && rawPatch.activityActor.trim()
+            ? rawPatch.activityActor.trim().slice(0, 60)
+            : 'Studio Admin',
+        message: rawPatch.activityNote.trim().slice(0, 240),
+        tone: 'neutral',
+      };
+      nextOrder.activityLog = [entry, ...(existing.activityLog ?? [])].slice(0, 40);
+    }
+
+    orders = [
+      ...orders.slice(0, index),
+      nextOrder,
+      ...orders.slice(index + 1),
+    ];
+    persist();
+    return nextOrder;
   };
 
   const applyPathaoWebhookUpdate = async (
@@ -541,8 +781,26 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
       events: dedupedEvents,
     };
 
+    const nextLabelStatus: ShippingLabelStatus | undefined =
+      nextMainStatus === 'Delivered'
+        ? 'Delivered'
+        : nextMainStatus === 'In Transit' || nextMainStatus === 'Out For Delivery'
+        ? 'In transit'
+        : undefined;
+
     const nextOrder: CustomerOrderRecord = {
       ...updatedBase,
+      ...(nextMainStatus === 'Delivered'
+        ? { fulfillmentStatus: 'Fulfilled' as const }
+        : {}),
+      ...(updatedBase.labelInfo && nextLabelStatus && updatedBase.labelInfo.status !== 'Voided'
+        ? {
+            labelInfo: {
+              ...updatedBase.labelInfo,
+              status: nextLabelStatus,
+            },
+          }
+        : {}),
       pathao: nextPathao,
       updatedAt: nowIso,
     };
@@ -570,6 +828,7 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
     findByConsignmentId,
     findByCustomerIdentity,
     updateOrderStatus,
+    updateOrderDetails,
     attachPathaoDispatch,
     applyPathaoWebhookUpdate,
     syncToGitHub,

@@ -400,6 +400,33 @@ export function registerApiRoutes(
     });
   });
 
+  app.patch('/api/admin/orders/:orderId/details', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verified = authService.verifyBearerToken(req.headers.authorization);
+    if (!verified.valid) {
+      res.status(401).json({ error: 'Admin authentication required.' });
+      return;
+    }
+
+    const updated = orderStore.updateOrderDetails(
+      req.params.orderId,
+      (req.body ?? {}) as Record<string, unknown>
+    );
+    if (!updated) {
+      res.status(404).json({ error: 'Order ID not found.' });
+      return;
+    }
+
+    const syncRes = await orderStore.syncToGitHub(
+      `Update order details #${updated.orderId}`
+    );
+
+    res.json({
+      order: updated,
+      githubSynced: syncRes.synced,
+    });
+  });
+
   // Protected Admin Portal -> Pathao Courier Dispatch ("Send to Pathao")
   app.post('/api/admin/orders/:orderId/pathao', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');

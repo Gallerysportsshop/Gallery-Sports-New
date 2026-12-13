@@ -2040,11 +2040,15 @@ test('cmsDashboardLogic organizes 5 consolidated modules, dynamic breadcrumbs, a
   );
   assert.deepEqual(resolveBreadcrumbTrail('commerce', 'orders'), {
     moduleLabel: 'Commerce & Orders',
-    subtabLabel: 'Customer Orders',
+    subtabLabel: 'All Orders',
   });
   assert.deepEqual(resolveBreadcrumbTrail('commerce', 'customers'), {
     moduleLabel: 'Commerce & Orders',
-    subtabLabel: 'Customers',
+    subtabLabel: 'Customer Info',
+  });
+  assert.deepEqual(resolveBreadcrumbTrail('commerce', 'team-roles'), {
+    moduleLabel: 'Commerce & Orders',
+    subtabLabel: 'Team & Roles',
   });
   assert.deepEqual(
     resolveBreadcrumbTrail('assets', 'partner-brands', { brandCount: 8, mediaCount: 46 }),
@@ -2222,7 +2226,8 @@ test('sidebar +/- group toggle helpers and ShopifyProductsTable metrics/filterin
   assert.equal(resolveSidebarGroupForRoute('storefront', 'landing-copy'), 'content');
   assert.equal(resolveSidebarGroupForRoute('assets', 'site-logos'), 'content');
   assert.equal(resolveSidebarGroupForRoute('overview', 'summary'), null);
-  assert.equal(resolveSidebarGroupForRoute('commerce', 'customers'), null);
+  assert.equal(resolveSidebarGroupForRoute('commerce', 'customers'), 'people');
+  assert.equal(resolveSidebarGroupForRoute('system', 'github-webhook'), null);
 
   let expanded = DEFAULT_SIDEBAR_EXPANDED_GROUPS;
   assert.equal(expanded.orders, false);
@@ -2515,5 +2520,296 @@ test('Multi-hub stock helpers, Purchase Order receiving, and Hub/Vendor transfer
   assert.ok(generated.includes('#TR-1002'));
   assert.ok(generated.includes('hubStock'));
 });
+
+import {
+  DEFAULT_DRAFT_ORDERS,
+  DEFAULT_SHIPPING_SETTINGS,
+  buildBulkLabelInfoForOrder,
+  buildOrderPayloadFromDraft,
+  buildOrderTabCounts,
+  calculateDraftTotals,
+  computeDraftKpis,
+  computeOrdersKpiSummary,
+  computeShippingLabelKpis,
+  createDeterministicBarcodeBars,
+  createDeterministicQrMatrix,
+  deductHubStockForOrderItems,
+  deriveShippingLabelsFromOrders,
+  filterAndSortOrders,
+  filterDraftOrders,
+  filterShippingLabels,
+  nextDraftNumber,
+  nextLiveOrderId,
+} from './ordersWorkflowLogic';
+
+test('Orders sidebar navigation exposes exact 3 subtabs and maps them to orders group without altering Products', () => {
+  const commerce = getModuleDefinition('commerce');
+  const orderSubtabs = commerce.subtabs.filter((s) =>
+    ['orders', 'drafts', 'shipping-labels'].includes(s.id)
+  );
+  assert.deepEqual(
+    orderSubtabs.map((s) => s.label),
+    ['All Orders', 'Drafts', 'Shipping labels']
+  );
+
+  const productSubtabs = commerce.subtabs.filter((s) =>
+    ['catalog', 'hubs', 'purchase-orders', 'transfers'].includes(s.id)
+  );
+  assert.deepEqual(
+    productSubtabs.map((s) => s.label),
+    ['All Product', 'Inventory and Hubs', 'Purchase Order', 'Transfer Product']
+  );
+
+  assert.equal(resolveSidebarGroupForRoute('commerce', 'orders'), 'orders');
+  assert.equal(resolveSidebarGroupForRoute('commerce', 'drafts'), 'orders');
+  assert.equal(resolveSidebarGroupForRoute('commerce', 'shipping-labels'), 'orders');
+});
+
+test('Orders KPI computation, tab counts, channel filtering, and sorting work accurately in BDT', () => {
+  const now = new Date('2026-12-13T10:00:00Z');
+  const sampleOrders = [
+    {
+      ...DEMO_SEED_ORDERS[0],
+      orderId: 'PDL-1048',
+      placedAt: '2026-12-13T08:00:00Z',
+      updatedAt: '2026-12-13T08:00:00Z',
+      channel: 'WhatsApp' as const,
+      paymentStatus: 'Paid' as const,
+      fulfillmentStatus: 'Unfulfilled' as const,
+      total: 3200,
+    },
+    {
+      ...DEMO_SEED_ORDERS[0],
+      orderId: 'PDL-1047',
+      placedAt: '2026-12-12T08:00:00Z',
+      updatedAt: '2026-12-12T08:00:00Z',
+      channel: 'Facebook' as const,
+      paymentStatus: 'Pending' as const,
+      fulfillmentStatus: 'Fulfilled' as const,
+      status: 'Delivered' as const,
+      total: 1450,
+    },
+    {
+      ...DEMO_SEED_ORDERS[0],
+      orderId: 'PDL-1046',
+      placedAt: '2026-12-10T08:00:00Z',
+      updatedAt: '2026-12-10T08:00:00Z',
+      channel: 'Online Store' as const,
+      archived: true,
+      total: 900,
+    },
+  ];
+
+  const kpis = computeOrdersKpiSummary(sampleOrders, now);
+  assert.equal(kpis.ordersTodayCount, 1);
+  assert.equal(kpis.unfulfilledCount, 1);
+  assert.equal(kpis.delivered7dCount, 1);
+
+  const counts = buildOrderTabCounts(sampleOrders);
+  assert.equal(counts.all, 3);
+  assert.equal(counts.unfulfilled, 1);
+  assert.equal(counts.unpaid, 1);
+  assert.equal(counts.archived, 1);
+
+  const whatsappOnly = filterAndSortOrders(sampleOrders, {
+    channel: 'WhatsApp',
+    sortBy: 'total-desc',
+  });
+  assert.equal(whatsappOnly.length, 1);
+  assert.equal(whatsappOnly[0].orderId, 'PDL-1048');
+});
+
+test('Draft order totals, live conversion, and hub stock deduction synchronize cleanly', () => {
+  assert.equal(nextDraftNumber(DEFAULT_DRAFT_ORDERS), '#D109');
+  assert.equal(nextLiveOrderId(DEMO_SEED_ORDERS), 'PDL-1043');
+
+  const totals = calculateDraftTotals({
+    items: [
+      { price: 1650, quantity: 2 },
+      { price: 450, quantity: 1 },
+    ],
+    discountAmount: 250,
+    shippingCost: 80,
+  });
+  assert.equal(totals.subtotal, 3750);
+  assert.equal(totals.total, 3580);
+
+  const draftKpis = computeDraftKpis(DEFAULT_DRAFT_ORDERS);
+  assert.equal(draftKpis.openDraftsCount, 4);
+  assert.equal(draftKpis.invoicesSentCount, 2);
+  assert.equal(filterDraftOrders(DEFAULT_DRAFT_ORDERS, { query: 'Nadia' }).length, 1);
+
+  const payload = buildOrderPayloadFromDraft(DEFAULT_DRAFT_ORDERS[0], {
+    orderId: 'PDL-1099',
+    markAsPaid: true,
+    products: SHOP_PRODUCTS,
+  });
+  assert.equal(payload.orderId, 'PDL-1099');
+  assert.equal(payload.paymentStatus, 'Paid');
+  assert.equal(payload.channel, 'WhatsApp');
+
+  // Deduct stock across hubs on order creation
+  const seededProducts = [
+    updateSingleHubStockForProduct(
+      { ...SHOP_PRODUCTS[0], hubId: 'dhaka-central', stock: 10 },
+      'uttara-hub',
+      4,
+      DEFAULT_HUBS
+    ),
+  ];
+  const deducted = deductHubStockForOrderItems({
+    products: seededProducts,
+    items: [{ productId: SHOP_PRODUCTS[0].id, quantity: 12 }],
+    hubs: DEFAULT_HUBS,
+  });
+  assert.equal(getHubUnitsForProduct(deducted[0], 'dhaka-central', DEFAULT_HUBS), 0);
+  assert.equal(getHubUnitsForProduct(deducted[0], 'uttara-hub', DEFAULT_HUBS), 2);
+  assert.equal(deducted[0].stock, 2);
+});
+
+test('Shipping labels derivation, bulk generation, filtering, and deterministic barcode/QR helpers work accurately', () => {
+  const baseOrder = DEMO_SEED_ORDERS[0];
+  const labelInfo = buildBulkLabelInfoForOrder(
+    baseOrder,
+    'Pathao Parcel',
+    DEFAULT_SHIPPING_SETTINGS,
+    0
+  );
+  assert.equal(labelInfo.labelId, '#LBL-1042');
+  assert.equal(labelInfo.status, 'Ready to print');
+  assert.equal(labelInfo.cost, DEFAULT_SHIPPING_SETTINGS.insideDhakaRate);
+
+  const orderWithLabel = { ...baseOrder, labelInfo };
+  const derived = deriveShippingLabelsFromOrders([orderWithLabel]);
+  assert.equal(derived.length, 1);
+  assert.equal(derived[0].service, 'Pathao Parcel');
+
+  const labelKpis = computeShippingLabelKpis(derived);
+  assert.equal(labelKpis.created30dCount, 1);
+  assert.equal(labelKpis.readyToPrintCount, 1);
+
+  assert.equal(
+    filterShippingLabels(derived, { tab: 'ready-to-print', carrier: 'Pathao Parcel' }).length,
+    1
+  );
+  assert.equal(filterShippingLabels(derived, { tab: 'voided' }).length, 0);
+
+  const bars = createDeterministicBarcodeBars(labelInfo.trackingNumber);
+  const qr = createDeterministicQrMatrix(labelInfo.trackingNumber, 15);
+  assert.ok(bars.length > 20);
+  assert.equal(qr.length, 15);
+  assert.equal(qr[0].length, 15);
+});
+
+import {
+  DEFAULT_MANAGER_PERMISSIONS,
+  buildManualCustomerRecord,
+  filterCustomerDirectory,
+  formatCoOwnerSubtitle,
+  mergeUnifiedCustomerDirectory,
+  resolveEffectiveAreaPermission,
+  resolveFirstAccessibleRouteForRole,
+  resolveVisibleManagerPreviewItems,
+  validateManualCustomerInput,
+} from './peopleRoleLogic';
+
+test('peopleRoleLogic merges order-captured and manual customers cleanly, validates manual inputs, and filters directory', () => {
+  const invalidNoContact = validateManualCustomerInput({
+    firstName: 'Olivia',
+    lastName: 'Bennett',
+    email: '',
+    phone: '',
+  });
+  assert.equal(invalidNoContact.valid, false);
+
+  const validManual = validateManualCustomerInput({
+    firstName: 'Maya',
+    lastName: 'Chen',
+    email: 'maya.chen@example.com',
+    phone: '',
+  });
+  assert.equal(validManual.valid, true);
+
+  const manualRecord = buildManualCustomerRecord({
+    firstName: 'Maya',
+    lastName: 'Chen',
+    email: 'maya.chen@example.com',
+    phone: '+8801711000222',
+    address: 'Banani, Dhaka',
+    note: 'Prefers carbon rackets',
+    nowIso: '2026-12-10T10:00:00.000Z',
+  });
+
+  const directory = mergeUnifiedCustomerDirectory({
+    orders: [DEMO_SEED_ORDERS[0]],
+    registeredCustomers: [],
+    manualCustomers: [manualRecord],
+    notesByKey: {
+      [`email:${DEMO_SEED_ORDERS[0].email.toLowerCase()}`]: 'VIP player',
+    },
+  });
+
+  assert.equal(directory.length, 2);
+  const fromOrder = directory.find((c) => c.source === 'From order');
+  const fromManual = directory.find((c) => c.source === 'Manual');
+  assert.ok(fromOrder);
+  assert.ok(fromManual);
+  assert.equal(fromOrder.orderCount, 1);
+  assert.equal(fromOrder.note, 'VIP player');
+  assert.equal(fromManual.fullName, 'Maya Chen');
+
+  assert.equal(filterCustomerDirectory(directory, { sourceFilter: 'orders' }).length, 1);
+  assert.equal(filterCustomerDirectory(directory, { sourceFilter: 'manual' }).length, 1);
+  assert.equal(filterCustomerDirectory(directory, { query: 'maya' }).length, 1);
+});
+
+test('peopleRoleLogic updates Manager preview items dynamically and enforces owner-only locked areas', () => {
+  const defaultPreview = resolveVisibleManagerPreviewItems(DEFAULT_MANAGER_PERMISSIONS);
+  assert.deepEqual(
+    defaultPreview.map((item) => [item.label, item.badgeLabel]),
+    [
+      ['Home', 'View only'],
+      ['Orders', 'Edit'],
+      ['Products', 'Edit'],
+      ['Customer Info', 'View only'],
+    ]
+  );
+
+  // Team & Roles and Settings & billing are ALWAYS owner-only even for Manager
+  assert.equal(
+    resolveEffectiveAreaPermission('manager', DEFAULT_MANAGER_PERMISSIONS, 'team-roles'),
+    'hidden'
+  );
+  assert.equal(
+    resolveEffectiveAreaPermission('manager', DEFAULT_MANAGER_PERMISSIONS, 'settings-billing'),
+    'hidden'
+  );
+  assert.equal(
+    resolveEffectiveAreaPermission('owner', DEFAULT_MANAGER_PERMISSIONS, 'team-roles'),
+    'edit'
+  );
+
+  // Custom permission where Home & Orders are hidden -> fallback route lands on Products
+  const customPerms = {
+    ...DEFAULT_MANAGER_PERMISSIONS,
+    home: 'hidden' as const,
+    orders: 'hidden' as const,
+  };
+  const fallback = resolveFirstAccessibleRouteForRole('manager', customPerms);
+  assert.deepEqual(fallback, { module: 'commerce', subtab: 'catalog' });
+
+  assert.equal(
+    formatCoOwnerSubtitle({ name: '', email: '', phone: '' }),
+    'Name and email not provided'
+  );
+  assert.equal(
+    formatCoOwnerSubtitle({ name: 'Iftekhar Alam', email: 'iftekhar@gallerysports.club', phone: '' }),
+    'Iftekhar Alam · iftekhar@gallerysports.club'
+  );
+  assert.equal(resolveSidebarGroupForRoute('commerce', 'team-roles'), 'people');
+  assert.equal(resolveSidebarGroupForRoute('commerce', 'customers'), 'people');
+});
+
+
 
 

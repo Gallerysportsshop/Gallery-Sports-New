@@ -13,8 +13,17 @@ import type {
   InventoryTransferRecord,
   PurchaseOrderRecord,
 } from './inventoryWorkflowLogic';
+import type {
+  DraftOrderRecord,
+  ShippingLabelSettings,
+} from './ordersWorkflowLogic';
+import {
+  DEFAULT_DRAFT_ORDERS,
+  DEFAULT_SHIPPING_SETTINGS,
+} from './ordersWorkflowLogic';
 import type { PolicyPageItem } from './policyData';
 import { DEFAULT_POLICIES, normalizePoliciesList } from './policyData';
+import { mergePeopleContent, type PeopleContentConfig } from './peopleRoleLogic';
 import { SITE_DATA } from './siteData';
 
 export interface HeroContent {
@@ -227,9 +236,12 @@ export interface SiteContent {
     hubs?: HubLocation[];
     purchaseOrders?: PurchaseOrderRecord[];
     inventoryTransfers?: InventoryTransferRecord[];
+    draftOrders?: DraftOrderRecord[];
+    shippingSettings?: ShippingLabelSettings;
   };
   contactPage: ContactPageContent;
   policies?: PolicyPageItem[];
+  people?: PeopleContentConfig;
 }
 
 export const DEFAULT_SITE_CONTENT: SiteContent = SITE_DATA;
@@ -487,6 +499,17 @@ export function mergeSiteContent(raw: unknown): SiteContent {
         : Array.isArray(DEFAULT_SITE_CONTENT.shopPage.inventoryTransfers)
         ? DEFAULT_SITE_CONTENT.shopPage.inventoryTransfers
         : [],
+      draftOrders: Array.isArray(input.shopPage?.draftOrders)
+        ? input.shopPage.draftOrders
+        : Array.isArray(DEFAULT_SITE_CONTENT.shopPage.draftOrders)
+        ? DEFAULT_SITE_CONTENT.shopPage.draftOrders
+        : DEFAULT_DRAFT_ORDERS,
+      shippingSettings: input.shopPage?.shippingSettings
+        ? {
+            ...DEFAULT_SHIPPING_SETTINGS,
+            ...input.shopPage.shippingSettings,
+          }
+        : DEFAULT_SITE_CONTENT.shopPage.shippingSettings ?? DEFAULT_SHIPPING_SETTINGS,
     },
     contactPage: {
       ...DEFAULT_SITE_CONTENT.contactPage,
@@ -498,6 +521,7 @@ export function mergeSiteContent(raw: unknown): SiteContent {
         ? DEFAULT_SITE_CONTENT.policies
         : DEFAULT_POLICIES
     ),
+    people: mergePeopleContent(input.people ?? DEFAULT_SITE_CONTENT.people),
   };
 }
 

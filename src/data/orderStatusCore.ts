@@ -68,6 +68,44 @@ export interface PathaoTrackingInfo {
   events: PathaoTrackingEvent[];
 }
 
+export type OrderChannel = 'Online Store' | 'WhatsApp' | 'Facebook' | 'Phone Call';
+export type OrderPaymentStatus = 'Paid' | 'Pending' | 'Refunded';
+export type OrderFulfillmentStatus = 'Unfulfilled' | 'Fulfilled' | 'Partial' | 'Restocked';
+export type OrderDeliveryMethod =
+  | 'Pathao Express'
+  | 'Inside Dhaka'
+  | 'Outside Dhaka'
+  | 'Hub Pickup';
+
+export type ShippingCarrierName =
+  | 'Pathao Parcel'
+  | 'Steadfast Standard'
+  | 'RedX Standard';
+
+export type ShippingLabelStatus =
+  | 'Ready to print'
+  | 'In transit'
+  | 'Delivered'
+  | 'Voided';
+
+export interface OrderLabelInfo {
+  labelId: string;
+  carrier: ShippingCarrierName;
+  trackingNumber: string;
+  status: ShippingLabelStatus;
+  cost: number;
+  createdAt: string;
+  printedAt?: string;
+}
+
+export interface OrderActivityEntry {
+  id: string;
+  timestamp: string;
+  actor: string;
+  message: string;
+  tone?: 'neutral' | 'success' | 'warning' | 'danger';
+}
+
 export interface CustomerOrderRecord extends CoreOrderConfirmation {
   phone?: string;
   status: OrderStatus;
@@ -76,6 +114,17 @@ export interface CustomerOrderRecord extends CoreOrderConfirmation {
   updatedAt?: string;
   whatsappNotification?: WhatsAppNotificationRecord;
   pathao?: PathaoTrackingInfo;
+  channel?: OrderChannel;
+  paymentStatus?: OrderPaymentStatus;
+  fulfillmentStatus?: OrderFulfillmentStatus;
+  deliveryMethod?: OrderDeliveryMethod;
+  discountAmount?: number;
+  discountLabel?: string;
+  notes?: string;
+  tags?: string[];
+  archived?: boolean;
+  labelInfo?: OrderLabelInfo;
+  activityLog?: OrderActivityEntry[];
 }
 
 export function formatOrderDayLabel(date: Date): string {

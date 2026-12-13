@@ -12,11 +12,14 @@ export type CmsModuleId =
 export type OverviewSubtab = 'summary' | 'analytics';
 export type CommerceSubtab =
   | 'orders'
+  | 'drafts'
+  | 'shipping-labels'
   | 'catalog'
   | 'hubs'
   | 'purchase-orders'
   | 'transfers'
-  | 'customers';
+  | 'customers'
+  | 'team-roles';
 export type StorefrontSubtab = 'header-offer' | 'landing-copy' | 'about-policies';
 export type AssetsSubtab = 'site-logos' | 'partner-brands' | 'media-library';
 export type SystemSubtab = 'github-webhook' | 'backup-security';
@@ -96,12 +99,15 @@ export const CMS_MODULES: readonly CmsModuleDefinition[] = [
     description: 'Dispatch Pathao parcels, sync WhatsApp confirmations, and manage inventory.',
     defaultSubtab: 'orders',
     subtabs: [
-      { id: 'orders', label: 'Customer Orders' },
+      { id: 'orders', label: 'All Orders' },
+      { id: 'drafts', label: 'Drafts' },
+      { id: 'shipping-labels', label: 'Shipping labels' },
       { id: 'catalog', label: 'All Product' },
       { id: 'hubs', label: 'Inventory and Hubs' },
       { id: 'purchase-orders', label: 'Purchase Order' },
       { id: 'transfers', label: 'Transfer Product' },
-      { id: 'customers', label: 'Customers' },
+      { id: 'customers', label: 'Customer Info' },
+      { id: 'team-roles', label: 'Team & Roles' },
     ],
   },
   {
@@ -405,13 +411,14 @@ export function appendRecentSearch(
   return [clean, ...deduped].slice(0, Math.max(1, maxItems));
 }
 
-export type SidebarExpandableGroup = 'orders' | 'products' | 'content';
+export type SidebarExpandableGroup = 'orders' | 'products' | 'people' | 'content';
 
 export type SidebarExpandedGroups = Record<SidebarExpandableGroup, boolean>;
 
 export const DEFAULT_SIDEBAR_EXPANDED_GROUPS: SidebarExpandedGroups = {
   orders: false,
   products: false,
+  people: false,
   content: false,
 };
 
@@ -419,7 +426,10 @@ export function resolveSidebarGroupForRoute(
   moduleId: CmsModuleId,
   subtabId: CmsSubtabId
 ): SidebarExpandableGroup | null {
-  if (moduleId === 'commerce' && subtabId === 'orders') {
+  if (
+    moduleId === 'commerce' &&
+    (subtabId === 'orders' || subtabId === 'drafts' || subtabId === 'shipping-labels')
+  ) {
     return 'orders';
   }
   if (
@@ -430,6 +440,12 @@ export function resolveSidebarGroupForRoute(
       subtabId === 'transfers')
   ) {
     return 'products';
+  }
+  if (
+    moduleId === 'commerce' &&
+    (subtabId === 'customers' || subtabId === 'team-roles')
+  ) {
+    return 'people';
   }
   if (moduleId === 'storefront' || moduleId === 'assets') {
     return 'content';

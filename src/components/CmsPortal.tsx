@@ -64,7 +64,6 @@ import {
   CMS_MODULES,
   CmsModuleId,
   CmsSubtabId,
-  CommerceOrderFilter,
   DEFAULT_SIDEBAR_EXPANDED_GROUPS,
   GlobalSearchItem,
   OverviewSubtab,
@@ -81,6 +80,16 @@ import {
   resolveSidebarGroupForRoute,
   toggleSidebarGroupExpanded,
 } from '../data/cmsDashboardLogic';
+import type { CustomerOrderRecord } from '../data/orderStatusCore';
+import {
+  DEFAULT_SHIPPING_SETTINGS,
+  type DraftOrderRecord,
+  type ShippingLabelSettings,
+  buildOrderPayloadFromDraft,
+  deductHubStockForOrderItems,
+  nextLiveOrderId,
+  resolveEffectiveDraftOrders,
+} from '../data/ordersWorkflowLogic';
 import type { StoredCustomerAccount } from '../data/customersDb';
 import {
   GitHubSyncSettings,
@@ -122,15 +131,26 @@ import {
   ProgressTone,
   SELVO_EASE,
 } from './CmsMotionPrimitives';
+import { CmsCreateOrderEditor } from './CmsCreateOrderEditor';
+import { CmsDraftOrdersPanel } from './CmsDraftOrdersPanel';
 import { CmsOrdersPanel } from './CmsOrdersPanel';
 import { CmsOverviewPanel } from './CmsOverviewPanel';
 import { CmsPolicyEditorDrawer } from './CmsPolicyEditorDrawer';
 import { CmsPurchaseOrdersPanel } from './CmsPurchaseOrdersPanel';
+import { CmsShippingLabelsPanel } from './CmsShippingLabelsPanel';
 import { CmsSystemPanel } from './CmsSystemPanel';
+import { CmsTeamRolesPanel } from './CmsTeamRolesPanel';
 import { CmsTransfersPanel } from './CmsTransfersPanel';
 import { ShopifyProductEditor } from './ShopifyProductEditor';
 import { ShopifyProductsTable } from './ShopifyProductsTable';
 import { updateTotalStockForProduct } from '../data/inventoryWorkflowLogic';
+import {
+  type AdminRoleType,
+  mergePeopleContent,
+  resolveEffectiveAreaPermission,
+  resolveFirstAccessibleRouteForRole,
+  resolvePermissionScopeForRoute,
+} from '../data/peopleRoleLogic';
 
 type LegacyPageScope =
   | 'landing'
@@ -210,10 +230,16 @@ export function CmsPortal({
   const [activeModule, setActiveModule] = useState<CmsModuleId>('overview');
   const [activeSubtab, setActiveSubtab] = useState<CmsSubtabId>('summary');
   const [timeframe, setTimeframe] = useState<TimeframeFilter>('30d');
-  const [orderQueueFilter, setOrderQueueFilter] = useState<CommerceOrderFilter>('all');
+  const [createOrderMode, setCreateOrderMode] = useState<{
+    active: boolean;
+    draftId?: string | null;
+  }>({ active: false, draftId: null });
+  const [initialOrderDetailId, setInitialOrderDetailId] = useState<string | null>(null);
+  const [cachedOrders, setCachedOrders] = useState<CustomerOrderRecord[]>([]);
   const [adminProfile, setAdminProfile] = useState<AdminProfileOption>(() =>
     resolveInitialAdminProfile(adminEmail)
   );
+  const [activeRole, setActiveRole] = useState<AdminRoleType>('owner');
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [bellMenuOpen, setBellMenuOpen] = useState(false);
   const [searchModalOpen, setSearchModalOpen] = useState(false);
@@ -265,6 +291,27 @@ export function CmsPortal({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
+  const peopleConfig = useMemo(
+    () => mergePeopleContent(content.people),
+    [content.people]
+  );
+
+  const activeRouteScope = resolvePermissionScopeForRoute(activeModule, activeSubtab);
+  const effectiveAreaPermission = resolveEffectiveAreaPermission(
+    activeRole,
+    peopleConfig.managerPermissions,
+    activeRouteScope
+  );
+  const isReadOnlyAccess =
+    activeRole === 'manager' && effectiveAreaPermission === 'view';
+
+  const safeUpdateContent: typeof updateContent = (updater) => {
+    if (activeRole === 'manager' && effectiveAreaPermission !== 'edit') {
+      return;
+    }
+    updateContent(updater);
+  };
+
   useEffect(() => {
     if (adminEmail) {
       setAdminProfile(resolveInitialAdminProfile(adminEmail));
@@ -295,12 +342,22 @@ export function CmsPortal({
   const navigateTo = (mod: CmsModuleId, sub?: CmsSubtabId) => {
     const def = getModuleDefinition(mod);
     const targetSub = sub ?? def.defaultSubtab;
+    const scope = resolvePermissionScopeForRoute(mod, targetSub);
+    if (
+      activeRole === 'manager' &&
+      resolveEffectiveAreaPermission('manager', peopleConfig.managerPermissions, scope) === 'hidden'
+    ) {
+      return;
+    }
     const targetGroup = resolveSidebarGroupForRoute(mod, targetSub);
     setActiveModule(mod);
     setActiveSubtab(targetSub);
+    setCreateOrderMode({ active: false, draftId: null });
+    setInitialOrderDetailId(null);
     setExpandedSidebarGroups({
       orders: targetGroup === 'orders',
       products: targetGroup === 'products',
+      people: targetGroup === 'people',
       content: targetGroup === 'content',
     });
     setLandingSubtab('All Sections');
@@ -310,6 +367,152 @@ export function CmsPortal({
     setMobileSidebarOpen(false);
     setProfileMenuOpen(false);
     setBellMenuOpen(false);
+  };
+
+  const handleSwitchActiveRole = (nextRole: AdminRoleType) => {
+    setActiveRole(nextRole);
+    setProfileMenuOpen(false);
+    setBellMenuOpen(false);
+    if (nextRole === 'owner') {
+      setAdminProfile(ADMIN_PROFILES[0]);
+      return;
+    }
+    setAdminProfile(ADMIN_PROFILES[1]);
+    const currentScope = resolvePermissionScopeForRoute(activeModule, activeSubtab);
+    const currentLevel = resolveEffectiveAreaPermission(
+      'manager',
+      peopleConfig.managerPermissions,
+      currentScope
+    );
+    if (currentLevel === 'hidden') {
+      const fallback = resolveFirstAccessibleRouteForRole(
+        'manager',
+        peopleConfig.managerPermissions
+      );
+      if (fallback) {
+        const targetGroup = resolveSidebarGroupForRoute(fallback.module, fallback.subtab);
+        setActiveModule(fallback.module);
+        setActiveSubtab(fallback.subtab);
+        setEditingCardId(null);
+        setCreateOrderMode({ active: false, draftId: null });
+        setExpandedSidebarGroups({
+          orders: targetGroup === 'orders',
+          products: targetGroup === 'products',
+          people: targetGroup === 'people',
+          content: targetGroup === 'content',
+        });
+      } else {
+        setEditingCardId(null);
+      }
+    }
+  };
+
+  const effectiveDraftOrders = useMemo(
+    () => resolveEffectiveDraftOrders(content.shopPage.draftOrders),
+    [content.shopPage.draftOrders]
+  );
+
+  const effectiveShippingSettings: ShippingLabelSettings =
+    content.shopPage.shippingSettings ?? DEFAULT_SHIPPING_SETTINGS;
+
+  const handleSaveDraftOrder = (nextDraft: DraftOrderRecord) => {
+    updateContent((prev) => {
+      const current = resolveEffectiveDraftOrders(prev.shopPage.draftOrders);
+      const exists = current.some((d) => d.id === nextDraft.id);
+      const updatedList = exists
+        ? current.map((d) => (d.id === nextDraft.id ? nextDraft : d))
+        : [nextDraft, ...current];
+      return {
+        ...prev,
+        shopPage: {
+          ...prev.shopPage,
+          draftOrders: updatedList,
+        },
+      };
+    });
+  };
+
+  const handleConvertDraftToOrder = async (params: {
+    draft: DraftOrderRecord;
+    markAsPaid: boolean;
+  }): Promise<{ ok: boolean; orderId?: string; error?: string }> => {
+    let ordersForId = cachedOrders;
+    if (ordersForId.length === 0 && adminToken) {
+      try {
+        const res = await fetch('/api/admin/orders', {
+          headers: { Authorization: `Bearer ${adminToken}` },
+          cache: 'no-store',
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          orders?: CustomerOrderRecord[];
+        };
+        if (res.ok && Array.isArray(data.orders)) {
+          ordersForId = data.orders;
+          setCachedOrders(data.orders);
+        }
+      } catch {
+        // Use fallback sequence cleanly
+      }
+    }
+
+    const orderId = nextLiveOrderId(ordersForId);
+    const payload = buildOrderPayloadFromDraft(params.draft, {
+      orderId,
+      markAsPaid: params.markAsPaid,
+      products: content.shopPage.products,
+    });
+
+    try {
+      const res = await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        order?: CustomerOrderRecord;
+        error?: unknown;
+      };
+      if (!res.ok || !data.order) {
+        return {
+          ok: false,
+          error: extractSafeErrorMessage(data?.error, 'Failed to create customer order.'),
+        };
+      }
+
+      setCachedOrders((prev) => [data.order!, ...prev]);
+      updateContent((prev) => {
+        const currentDrafts = resolveEffectiveDraftOrders(prev.shopPage.draftOrders);
+        const completedDraft: DraftOrderRecord = {
+          ...params.draft,
+          status: 'Completed',
+          updatedAt: new Date().toISOString(),
+          convertedOrderId: data.order!.orderId,
+        };
+        const hasDraft = currentDrafts.some((d) => d.id === completedDraft.id);
+        const nextDrafts = hasDraft
+          ? currentDrafts.map((d) => (d.id === completedDraft.id ? completedDraft : d))
+          : [completedDraft, ...currentDrafts];
+
+        return {
+          ...prev,
+          shopPage: {
+            ...prev.shopPage,
+            products: deductHubStockForOrderItems({
+              products: prev.shopPage.products,
+              items: params.draft.items,
+              hubs: prev.shopPage.hubs,
+            }),
+            draftOrders: nextDrafts,
+          },
+        };
+      });
+
+      navigateTo('commerce', 'orders');
+      setInitialOrderDetailId(data.order.orderId);
+      return { ok: true, orderId: data.order.orderId };
+    } catch {
+      return { ok: false, error: 'Network error while creating customer order.' };
+    }
   };
 
   useEffect(() => {
@@ -3722,10 +3925,26 @@ export function CmsPortal({
       {
         id: 'nav-orders-all',
         scope: 'orders',
-        title: 'All Customer Orders',
-        subtitle: 'Pathao Courier dispatch & WhatsApp order queue',
+        title: 'All Orders',
+        subtitle: 'Orders & Fulfillment, Pathao Courier dispatch & status sync',
         module: 'commerce',
         subtab: 'orders',
+      },
+      {
+        id: 'nav-orders-drafts',
+        scope: 'orders',
+        title: 'Drafts',
+        subtitle: 'WhatsApp, phone & manual invoice draft orders',
+        module: 'commerce',
+        subtab: 'drafts',
+      },
+      {
+        id: 'nav-orders-labels',
+        scope: 'orders',
+        title: 'Shipping labels',
+        subtitle: 'Bulk label generation, tracking numbers & 4x6 / A4 printing',
+        module: 'commerce',
+        subtab: 'shipping-labels',
       },
       {
         id: 'nav-inventory-hubs',
@@ -3754,10 +3973,18 @@ export function CmsPortal({
       {
         id: 'nav-customers-dir',
         scope: 'customers',
-        title: 'Registered Customer Directory',
-        subtitle: 'Signed-up portal accounts & GitHub DB sync',
+        title: 'Customer Info',
+        subtitle: 'Customers captured from orders & manual directory',
         module: 'commerce',
         subtab: 'customers',
+      },
+      {
+        id: 'nav-team-roles',
+        scope: 'customers',
+        title: 'Team & Roles',
+        subtitle: 'Store owner & Co-owner Manager permission matrix',
+        module: 'commerce',
+        subtab: 'team-roles',
       },
       {
         id: 'nav-analytics-page',
@@ -3793,8 +4020,15 @@ export function CmsPortal({
       };
     });
 
-    return [...quickItems, ...cardItems];
-  }, [allCards]);
+    return [...quickItems, ...cardItems].filter(
+      (item) =>
+        resolveEffectiveAreaPermission(
+          activeRole,
+          peopleConfig.managerPermissions,
+          resolvePermissionScopeForRoute(item.module, item.subtab)
+        ) !== 'hidden'
+    );
+  }, [allCards, activeRole, peopleConfig.managerPermissions]);
 
   const globalSearchResults = useMemo(
     () => filterGlobalSearchItems(globalSearchPool, globalSearchQuery, searchScope).slice(0, 12),
@@ -3818,7 +4052,11 @@ export function CmsPortal({
       ? content.global.brandName.trim()
       : 'Gallery Sports';
 
-  const isOrdersActive = activeModule === 'commerce' && activeSubtab === 'orders';
+  const isOrdersActive =
+    activeModule === 'commerce' &&
+    (activeSubtab === 'orders' ||
+      activeSubtab === 'drafts' ||
+      activeSubtab === 'shipping-labels');
   const isProductsActive =
     Boolean(activeProductForEditor) ||
     (activeModule === 'commerce' &&
@@ -3826,11 +4064,46 @@ export function CmsPortal({
         activeSubtab === 'hubs' ||
         activeSubtab === 'purchase-orders' ||
         activeSubtab === 'transfers'));
-  const isCustomersActive = activeModule === 'commerce' && activeSubtab === 'customers';
+  const isPeopleActive =
+    activeModule === 'commerce' &&
+    (activeSubtab === 'customers' || activeSubtab === 'team-roles');
   const isContentActive = activeModule === 'storefront' || activeModule === 'assets';
   const isAnalyticsActive = activeModule === 'overview' && activeSubtab === 'analytics';
   const isHomeActive = activeModule === 'overview' && activeSubtab === 'summary';
   const isSettingsActive = activeModule === 'system';
+
+  const canViewHome =
+    resolveEffectiveAreaPermission(activeRole, peopleConfig.managerPermissions, 'home') !==
+    'hidden';
+  const canViewOrders =
+    resolveEffectiveAreaPermission(activeRole, peopleConfig.managerPermissions, 'orders') !==
+    'hidden';
+  const canViewProducts =
+    resolveEffectiveAreaPermission(activeRole, peopleConfig.managerPermissions, 'products') !==
+    'hidden';
+  const canViewCustomerInfo =
+    resolveEffectiveAreaPermission(
+      activeRole,
+      peopleConfig.managerPermissions,
+      'customer-info'
+    ) !== 'hidden';
+  const canViewPeopleGroup = activeRole === 'owner' || canViewCustomerInfo;
+  const canViewContent =
+    resolveEffectiveAreaPermission(activeRole, peopleConfig.managerPermissions, 'content') !==
+    'hidden';
+  const canViewAnalytics =
+    resolveEffectiveAreaPermission(
+      activeRole,
+      peopleConfig.managerPermissions,
+      'analytics'
+    ) !== 'hidden';
+  const canViewSalesChannels =
+    resolveEffectiveAreaPermission(
+      activeRole,
+      peopleConfig.managerPermissions,
+      'sales-channels'
+    ) !== 'hidden';
+  const isOwnerRole = activeRole === 'owner';
 
   const adminHeaderLogoSrc =
     content.global.faviconUrl?.trim() ||
@@ -3942,170 +4215,174 @@ export function CmsPortal({
           </button>
         </div>
 
-        {/* Right: Publish CTA + Bell Tools Popover + My Store [WS] Switcher */}
+        {/* Right: Publish CTA + Bell Tools Popover + Admin Role Switcher */}
         <div className="flex items-center gap-2 shrink-0 relative">
-          <button
-            type="button"
-            data-testid="publish-live-site-btn"
-            disabled={publishStatus.kind === 'loading'}
-            onClick={handlePublishToLiveSite}
-            className="inline-flex items-center gap-1.5 h-[32px] px-3 rounded-[8px] bg-[#008060] hover:bg-[#006E52] disabled:opacity-60 disabled:cursor-not-allowed text-white text-[12.5px] font-medium transition-colors whitespace-nowrap cursor-pointer"
-          >
-            {publishStatus.kind === 'loading' ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span className="hidden sm:inline">Publishing...</span>
-              </>
-            ) : (
-              <>
-                <Rocket className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Publish to Live Site</span>
-              </>
-            )}
-          </button>
-
-          {/* Notification & Studio Utilities Bell Button */}
-          <div className="relative">
+          {isOwnerRole && (
             <button
               type="button"
-              data-testid="shopify-bell-menu-btn"
-              aria-label="Studio notifications and quick backup actions"
-              onClick={() => {
-                setBellMenuOpen((v) => !v);
-                setProfileMenuOpen(false);
-              }}
-              className="w-[34px] h-[34px] rounded-[9px] bg-[#303030] hover:bg-[#3D3D3D] text-[#E3E3E3] flex items-center justify-center relative transition-colors cursor-pointer"
+              data-testid="publish-live-site-btn"
+              disabled={publishStatus.kind === 'loading'}
+              onClick={handlePublishToLiveSite}
+              className="inline-flex items-center gap-1.5 h-[32px] px-3 rounded-[8px] bg-[#008060] hover:bg-[#006E52] disabled:opacity-60 disabled:cursor-not-allowed text-white text-[12.5px] font-medium transition-colors whitespace-nowrap cursor-pointer"
             >
-              <Bell className="w-4 h-4" />
-              {(hasUnsavedChanges || publishStatus.kind === 'error') && (
-                <span
-                  aria-hidden="true"
-                  className={`w-2 h-2 rounded-full absolute top-1.5 right-1.5 ${
-                    publishStatus.kind === 'error' ? 'bg-red-400' : 'bg-[#28E074]'
-                  }`}
-                />
+              {publishStatus.kind === 'loading' ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span className="hidden sm:inline">Publishing...</span>
+                </>
+              ) : (
+                <>
+                  <Rocket className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Publish to Live Site</span>
+                </>
               )}
             </button>
+          )}
 
-            <AnimatePresence>
-              {bellMenuOpen && (
-                <motion.div
-                  initial={prefersReducedMotion ? false : { opacity: 0, y: 6, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 4, scale: 0.98 }}
-                  transition={{ duration: 0.18, ease: SELVO_EASE }}
-                  data-testid="shopify-bell-popover"
-                  className="absolute right-0 top-[calc(100%+8px)] w-[290px] rounded-[12px] border border-[#E3E3E3] bg-white text-[#1A1A1A] shadow-[0_14px_34px_rgba(0,0,0,0.2)] p-2 z-50 space-y-1"
-                >
-                  <div className="px-2.5 py-2 border-b border-[#EAEAEA]">
-                    <p className="text-[12.5px] font-semibold text-[#1A1A1A]">
-                      {hasUnsavedChanges ? 'Unpublished draft edits ready' : 'Storefront in sync'}
-                    </p>
-                    <p className="text-[11.5px] text-[#616161]">
-                      {hasUnsavedChanges
-                        ? 'Publish to GitHub or export a backup snapshot.'
-                        : 'Live site matches current workspace state.'}
-                    </p>
-                  </div>
+          {/* Notification & Studio Utilities Bell Button (Owner only) */}
+          {isOwnerRole && (
+            <div className="relative">
+              <button
+                type="button"
+                data-testid="shopify-bell-menu-btn"
+                aria-label="Studio notifications and quick backup actions"
+                onClick={() => {
+                  setBellMenuOpen((v) => !v);
+                  setProfileMenuOpen(false);
+                }}
+                className="w-[34px] h-[34px] rounded-[9px] bg-[#303030] hover:bg-[#3D3D3D] text-[#E3E3E3] flex items-center justify-center relative transition-colors cursor-pointer"
+              >
+                <Bell className="w-4 h-4" />
+                {(hasUnsavedChanges || publishStatus.kind === 'error') && (
+                  <span
+                    aria-hidden="true"
+                    className={`w-2 h-2 rounded-full absolute top-1.5 right-1.5 ${
+                      publishStatus.kind === 'error' ? 'bg-red-400' : 'bg-[#28E074]'
+                    }`}
+                  />
+                )}
+              </button>
 
-                  {importStatus && (
-                    <div className="mx-1 px-2.5 py-1.5 rounded-[8px] bg-[#E3F5EE] text-[#008060] text-[11.5px] font-medium">
-                      {importStatus}
+              <AnimatePresence>
+                {bellMenuOpen && (
+                  <motion.div
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 6, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 4, scale: 0.98 }}
+                    transition={{ duration: 0.18, ease: SELVO_EASE }}
+                    data-testid="shopify-bell-popover"
+                    className="absolute right-0 top-[calc(100%+8px)] w-[290px] rounded-[12px] border border-[#E3E3E3] bg-white text-[#1A1A1A] shadow-[0_14px_34px_rgba(0,0,0,0.2)] p-2 z-50 space-y-1"
+                  >
+                    <div className="px-2.5 py-2 border-b border-[#EAEAEA]">
+                      <p className="text-[12.5px] font-semibold text-[#1A1A1A]">
+                        {hasUnsavedChanges ? 'Unpublished draft edits ready' : 'Storefront in sync'}
+                      </p>
+                      <p className="text-[11.5px] text-[#616161]">
+                        {hasUnsavedChanges
+                          ? 'Publish to GitHub or export a backup snapshot.'
+                          : 'Live site matches current workspace state.'}
+                      </p>
                     </div>
-                  )}
 
-                  <button
-                    type="button"
-                    data-testid="copy-updated-code-btn"
-                    onClick={() => void handleCopyUpdatedCode()}
-                    className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] text-[12.5px] font-medium text-[#303030] hover:bg-[#F5F5F5] cursor-pointer text-left"
-                  >
-                    <span className="flex items-center gap-2">
-                      {copiedCode ? (
-                        <Check className="w-3.5 h-3.5 text-[#008060]" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5 text-[#616161]" />
-                      )}
-                      <span>{copiedCode ? 'Copied siteData.ts!' : 'Copy Updated Code'}</span>
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleExportJson();
-                      setBellMenuOpen(false);
-                    }}
-                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-[8px] text-[12.5px] font-medium text-[#303030] hover:bg-[#F5F5F5] cursor-pointer text-left"
-                  >
-                    <FileText className="w-3.5 h-3.5 text-[#616161]" />
-                    <span>Export Backup (.json)</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      importInputRef.current?.click();
-                      setBellMenuOpen(false);
-                    }}
-                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-[8px] text-[12.5px] font-medium text-[#303030] hover:bg-[#F5F5F5] cursor-pointer text-left"
-                  >
-                    <Activity className="w-3.5 h-3.5 text-[#616161]" />
-                    <span>Import Backup (.json)</span>
-                  </button>
-
-                  {confirmReset ? (
-                    <div className="p-2 rounded-[8px] bg-red-50 border border-red-200 flex items-center justify-between gap-2">
-                      <span className="text-[11.5px] text-red-700 font-medium">Revert edits?</span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            resetContent();
-                            setConfirmReset(false);
-                            setEditingCardId(null);
-                            setBellMenuOpen(false);
-                          }}
-                          className="px-2 py-0.5 rounded bg-red-600 text-white text-[11px] font-medium cursor-pointer"
-                        >
-                          Confirm
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmReset(false)}
-                          className="px-2 py-0.5 rounded bg-white text-[#303030] text-[11px] cursor-pointer"
-                        >
-                          Cancel
-                        </button>
+                    {importStatus && (
+                      <div className="mx-1 px-2.5 py-1.5 rounded-[8px] bg-[#E3F5EE] text-[#008060] text-[11.5px] font-medium">
+                        {importStatus}
                       </div>
+                    )}
+
+                    <button
+                      type="button"
+                      data-testid="copy-updated-code-btn"
+                      onClick={() => void handleCopyUpdatedCode()}
+                      className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] text-[12.5px] font-medium text-[#303030] hover:bg-[#F5F5F5] cursor-pointer text-left"
+                    >
+                      <span className="flex items-center gap-2">
+                        {copiedCode ? (
+                          <Check className="w-3.5 h-3.5 text-[#008060]" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5 text-[#616161]" />
+                        )}
+                        <span>{copiedCode ? 'Copied siteData.ts!' : 'Copy Updated Code'}</span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleExportJson();
+                        setBellMenuOpen(false);
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-[8px] text-[12.5px] font-medium text-[#303030] hover:bg-[#F5F5F5] cursor-pointer text-left"
+                    >
+                      <FileText className="w-3.5 h-3.5 text-[#616161]" />
+                      <span>Export Backup (.json)</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        importInputRef.current?.click();
+                        setBellMenuOpen(false);
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-[8px] text-[12.5px] font-medium text-[#303030] hover:bg-[#F5F5F5] cursor-pointer text-left"
+                    >
+                      <Activity className="w-3.5 h-3.5 text-[#616161]" />
+                      <span>Import Backup (.json)</span>
+                    </button>
+
+                    {confirmReset ? (
+                      <div className="p-2 rounded-[8px] bg-red-50 border border-red-200 flex items-center justify-between gap-2">
+                        <span className="text-[11.5px] text-red-700 font-medium">Revert edits?</span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              resetContent();
+                              setConfirmReset(false);
+                              setEditingCardId(null);
+                              setBellMenuOpen(false);
+                            }}
+                            className="px-2 py-0.5 rounded bg-red-600 text-white text-[11px] font-medium cursor-pointer"
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmReset(false)}
+                            className="px-2 py-0.5 rounded bg-white text-[#303030] text-[11px] cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmReset(true)}
+                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-[8px] text-[12.5px] font-medium text-[#4A4A4A] hover:bg-red-50 hover:text-red-700 cursor-pointer text-left"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Revert Unsaved Changes</span>
+                      </button>
+                    )}
+
+                    <div className="border-t border-[#EAEAEA] pt-1">
+                      <button
+                        type="button"
+                        onClick={onBackToSite}
+                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-[8px] text-[12.5px] font-medium text-[#005BD3] hover:bg-[#F0F6FF] cursor-pointer text-left"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Preview Live Storefront</span>
+                      </button>
                     </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmReset(true)}
-                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-[8px] text-[12.5px] font-medium text-[#4A4A4A] hover:bg-red-50 hover:text-red-700 cursor-pointer text-left"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Revert Unsaved Changes</span>
-                    </button>
-                  )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          )}
 
-                  <div className="border-t border-[#EAEAEA] pt-1">
-                    <button
-                      type="button"
-                      onClick={onBackToSite}
-                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-[8px] text-[12.5px] font-medium text-[#005BD3] hover:bg-[#F0F6FF] cursor-pointer text-left"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>Preview Live Storefront</span>
-                    </button>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-
-          {/* Store / Admin Profile Switcher Pill (Matches "My Store [MS]") */}
+          {/* Store / Admin Role Switcher Pill (Shoikot Store Owner vs Co-owner Manager) */}
           <div className="relative">
             <button
               type="button"
@@ -4116,11 +4393,19 @@ export function CmsPortal({
               }}
               className="h-[34px] pl-2.5 pr-1.5 rounded-[9px] bg-[#303030] hover:bg-[#3D3D3D] flex items-center gap-2 text-left transition-colors cursor-pointer"
             >
-              <span className="hidden md:inline text-[12.5px] font-medium text-white truncate max-w-[120px]">
-                {safeBrandLabel}®
+              <span className="hidden md:inline text-[12.5px] font-medium text-white truncate max-w-[140px]">
+                {activeRole === 'manager'
+                  ? peopleConfig.coOwner.name.trim() || 'Co-owner (Manager)'
+                  : `${safeBrandLabel}®`}
               </span>
-              <span className="px-1.5 py-0.5 rounded-[6px] bg-[#28E074] text-[#052E16] text-[11px] font-bold leading-none">
-                {adminProfile.initials}
+              <span
+                className={`px-1.5 py-0.5 rounded-[6px] text-[11px] font-bold leading-none ${
+                  activeRole === 'manager'
+                    ? 'bg-[#E8F2FF] text-[#005BD3]'
+                    : 'bg-[#28E074] text-[#052E16]'
+                }`}
+              >
+                {activeRole === 'manager' ? 'MG' : adminProfile.initials}
               </span>
             </button>
 
@@ -4132,43 +4417,65 @@ export function CmsPortal({
                   exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 4, scale: 0.98 }}
                   transition={{ duration: 0.18, ease: SELVO_EASE }}
                   data-testid="admin-profile-popover"
-                  className="absolute right-0 top-[calc(100%+8px)] w-[270px] rounded-[12px] border border-[#E3E3E3] bg-white text-[#1A1A1A] p-1.5 shadow-[0_14px_34px_rgba(0,0,0,0.2)] z-50"
+                  className="absolute right-0 top-[calc(100%+8px)] w-[275px] rounded-[12px] border border-[#E3E3E3] bg-white text-[#1A1A1A] p-1.5 shadow-[0_14px_34px_rgba(0,0,0,0.2)] z-50"
                 >
                   <p className="px-2.5 py-1.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#8A8A8A]">
-                    Switch Studio Admin
+                    Active Admin Role
                   </p>
-                  {ADMIN_PROFILES.map((profile) => {
-                    const selected = profile.id === adminProfile.id;
-                    return (
-                      <button
-                        key={profile.id}
-                        type="button"
-                        data-testid={`admin-profile-option-${profile.id}`}
-                        onClick={() => {
-                          setAdminProfile(profile);
-                          setProfileMenuOpen(false);
-                        }}
-                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] text-left transition-colors cursor-pointer ${
-                          selected ? 'bg-[#F5F5F5]' : 'hover:bg-[#FAFAFA]'
-                        }`}
-                      >
-                        <span className="flex items-center gap-2.5 min-w-0">
-                          <span className="w-7 h-7 rounded-[7px] bg-[#28E074] text-[#052E16] text-[10.5px] font-bold flex items-center justify-center shrink-0">
-                            {profile.initials}
-                          </span>
-                          <span className="min-w-0">
-                            <span className="block text-[12.5px] font-medium text-[#1A1A1A] truncate">
-                              {profile.fullName}
-                            </span>
-                            <span className="block text-[10.5px] text-[#616161] truncate">
-                              {profile.role}
-                            </span>
-                          </span>
+
+                  {/* Store Owner (Shoikot) */}
+                  <button
+                    type="button"
+                    data-testid="admin-role-option-owner"
+                    onClick={() => handleSwitchActiveRole('owner')}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] text-left transition-colors cursor-pointer ${
+                      activeRole === 'owner' ? 'bg-[#F5F5F5]' : 'hover:bg-[#FAFAFA]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-7 h-7 rounded-[7px] bg-[#28E074] text-[#052E16] text-[10.5px] font-bold flex items-center justify-center shrink-0">
+                        WS
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-[12.5px] font-medium text-[#1A1A1A] truncate">
+                          Shoikot
                         </span>
-                        {selected && <Check className="w-3.5 h-3.5 text-[#008060] shrink-0" />}
-                      </button>
-                    );
-                  })}
+                        <span className="block text-[10.5px] text-[#616161] truncate">
+                          Store owner · Full access
+                        </span>
+                      </span>
+                    </span>
+                    {activeRole === 'owner' && (
+                      <Check className="w-3.5 h-3.5 text-[#008060] shrink-0" />
+                    )}
+                  </button>
+
+                  {/* Co-owner (Manager) */}
+                  <button
+                    type="button"
+                    data-testid="admin-role-option-manager"
+                    onClick={() => handleSwitchActiveRole('manager')}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] text-left transition-colors cursor-pointer ${
+                      activeRole === 'manager' ? 'bg-[#F5F5F5]' : 'hover:bg-[#FAFAFA]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-7 h-7 rounded-[7px] bg-[#E8F2FF] text-[#005BD3] text-[10.5px] font-bold flex items-center justify-center shrink-0">
+                        MG
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-[12.5px] font-medium text-[#1A1A1A] truncate">
+                          {peopleConfig.coOwner.name.trim() || 'Co-owner'}
+                        </span>
+                        <span className="block text-[10.5px] text-[#616161] truncate">
+                          Manager · Custom access
+                        </span>
+                      </span>
+                    </span>
+                    {activeRole === 'manager' && (
+                      <Check className="w-3.5 h-3.5 text-[#008060] shrink-0" />
+                    )}
+                  </button>
 
                   <div className="my-1 border-t border-[#EAEAEA]" />
 
@@ -4181,14 +4488,27 @@ export function CmsPortal({
                     <span>Preview Live Storefront</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => navigateTo('system', 'github-webhook')}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[8px] text-[12.5px] font-medium text-[#303030] hover:bg-[#F5F5F5] cursor-pointer"
-                  >
-                    <Settings className="w-3.5 h-3.5 text-[#616161]" />
-                    <span>GitHub &amp; Webhook Settings</span>
-                  </button>
+                  {isOwnerRole && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => navigateTo('commerce', 'team-roles')}
+                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[8px] text-[12.5px] font-medium text-[#303030] hover:bg-[#F5F5F5] cursor-pointer"
+                      >
+                        <Users className="w-3.5 h-3.5 text-[#616161]" />
+                        <span>Team &amp; Roles</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => navigateTo('system', 'github-webhook')}
+                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[8px] text-[12.5px] font-medium text-[#303030] hover:bg-[#F5F5F5] cursor-pointer"
+                      >
+                        <Settings className="w-3.5 h-3.5 text-[#616161]" />
+                        <span>GitHub &amp; Webhook Settings</span>
+                      </button>
+                    </>
+                  )}
 
                   {onLockPortal && (
                     <button
@@ -4373,514 +4693,630 @@ export function CmsPortal({
         >
           <nav className="space-y-0.5">
             {/* Home */}
-            <button
-              type="button"
-              data-testid="sidebar-module-overview"
-              title={sidebarCollapsed ? 'Home' : undefined}
-              aria-label="Home"
-              onClick={() => navigateTo('overview', 'summary')}
-              className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] transition-colors cursor-pointer ${
-                sidebarCollapsed ? 'md:justify-center md:px-0' : ''
-              } ${
-                isHomeActive
-                  ? 'bg-white text-[#1A1A1A] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                  : 'text-[#303030] font-medium hover:bg-black/[0.05]'
-              }`}
-            >
-              <Home className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
-              <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
-                Home
-              </span>
-            </button>
+            {canViewHome && (
+              <button
+                type="button"
+                data-testid="sidebar-module-overview"
+                title={sidebarCollapsed ? 'Home' : undefined}
+                aria-label="Home"
+                onClick={() => navigateTo('overview', 'summary')}
+                className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] transition-colors cursor-pointer ${
+                  sidebarCollapsed ? 'md:justify-center md:px-0' : ''
+                } ${
+                  isHomeActive
+                    ? 'bg-white text-[#1A1A1A] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                    : 'text-[#303030] font-medium hover:bg-black/[0.05]'
+                }`}
+              >
+                <Home className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
+                <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
+                  Home
+                </span>
+              </button>
+            )}
 
             {/* Orders with explicit + / - submenu toggle */}
-            <div>
-              <div
-                className={`w-full flex items-center rounded-[8px] transition-colors ${
-                  sidebarCollapsed ? 'md:justify-center' : ''
-                } ${
-                  isOrdersActive
-                    ? 'bg-white text-[#1A1A1A] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                    : 'text-[#303030] hover:bg-black/[0.05]'
-                }`}
-              >
-                <button
-                  type="button"
-                  data-testid="sidebar-module-commerce"
-                  title={sidebarCollapsed ? 'Orders' : undefined}
-                  aria-label="Orders"
-                  onClick={() => {
-                    setOrderQueueFilter('all');
-                    navigateTo('commerce', 'orders');
-                  }}
-                  className={`flex-1 min-w-0 flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] cursor-pointer text-left ${
-                    sidebarCollapsed ? 'md:justify-center md:px-0' : ''
-                  } ${isOrdersActive ? 'font-semibold' : 'font-medium'}`}
-                >
-                  <Package className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
-                  <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
-                    Orders
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="sidebar-toggle-orders"
-                  aria-expanded={expandedSidebarGroups.orders}
-                  aria-label={
-                    expandedSidebarGroups.orders
-                      ? 'Minimize Orders submenu'
-                      : 'Expand Orders submenu'
-                  }
-                  title={expandedSidebarGroups.orders ? 'Minimize Orders' : 'Expand Orders'}
-                  onClick={() =>
-                    setExpandedSidebarGroups((prev) =>
-                      toggleSidebarGroupExpanded(prev, 'orders')
-                    )
-                  }
-                  className={`${
-                    sidebarCollapsed ? 'md:hidden ' : ''
-                  }mr-1 w-6 h-6 rounded-[6px] flex items-center justify-center text-[#616161] hover:text-[#1A1A1A] hover:bg-black/[0.06] shrink-0 cursor-pointer transition-colors`}
-                >
-                  {expandedSidebarGroups.orders ? (
-                    <Minus className="w-3.5 h-3.5" />
-                  ) : (
-                    <Plus className="w-3.5 h-3.5" />
-                  )}
-                </button>
-              </div>
-
-              {expandedSidebarGroups.orders && (
+            {canViewOrders && (
+              <div>
                 <div
-                  data-testid="sidebar-submenu-orders"
-                  className={`${
-                    sidebarCollapsed ? 'md:hidden ' : ''
-                  }mt-0.5 pl-8 pr-1 space-y-0.5`}
-                >
-                  {(
-                    [
-                      { id: 'all', label: 'All Orders' },
-                      { id: 'pending', label: 'Pending Dispatch' },
-                      { id: 'dispatched', label: 'Dispatched / Shipping' },
-                    ] as const
-                  ).map((child) => (
-                    <button
-                      key={child.id}
-                      type="button"
-                      onClick={() => {
-                        navigateTo('commerce', 'orders');
-                        setOrderQueueFilter(child.id);
-                      }}
-                      className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                        isOrdersActive && orderQueueFilter === child.id
-                          ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
-                          : 'text-[#616161] hover:text-[#1A1A1A]'
-                      }`}
-                    >
-                      {child.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Products with explicit + / - submenu toggle */}
-            <div>
-              <div
-                className={`w-full flex items-center rounded-[8px] transition-colors ${
-                  sidebarCollapsed ? 'md:justify-center' : ''
-                } ${
-                  isProductsActive
-                    ? 'bg-white text-[#1A1A1A] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                    : 'text-[#303030] hover:bg-black/[0.05]'
-                }`}
-              >
-                <button
-                  type="button"
-                  data-testid="sidebar-nav-products"
-                  title={sidebarCollapsed ? 'Products' : undefined}
-                  aria-label="Products"
-                  onClick={() => navigateTo('commerce', 'catalog')}
-                  className={`flex-1 min-w-0 flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] cursor-pointer text-left ${
-                    sidebarCollapsed ? 'md:justify-center md:px-0' : ''
-                  } ${isProductsActive ? 'font-semibold' : 'font-medium'}`}
-                >
-                  <Tag className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
-                  <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
-                    Products
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="sidebar-toggle-products"
-                  aria-expanded={expandedSidebarGroups.products}
-                  aria-label={
-                    expandedSidebarGroups.products
-                      ? 'Minimize Products submenu'
-                      : 'Expand Products submenu'
-                  }
-                  title={
-                    expandedSidebarGroups.products ? 'Minimize Products' : 'Expand Products'
-                  }
-                  onClick={() =>
-                    setExpandedSidebarGroups((prev) =>
-                      toggleSidebarGroupExpanded(prev, 'products')
-                    )
-                  }
-                  className={`${
-                    sidebarCollapsed ? 'md:hidden ' : ''
-                  }mr-1 w-6 h-6 rounded-[6px] flex items-center justify-center text-[#616161] hover:text-[#1A1A1A] hover:bg-black/[0.06] shrink-0 cursor-pointer transition-colors`}
-                >
-                  {expandedSidebarGroups.products ? (
-                    <Minus className="w-3.5 h-3.5" />
-                  ) : (
-                    <Plus className="w-3.5 h-3.5" />
-                  )}
-                </button>
-              </div>
-
-              {expandedSidebarGroups.products && (
-                <div
-                  data-testid="sidebar-submenu-products"
-                  className={`${
-                    sidebarCollapsed ? 'md:hidden ' : ''
-                  }mt-0.5 pl-8 pr-1 space-y-0.5`}
+                  className={`w-full flex items-center rounded-[8px] transition-colors ${
+                    sidebarCollapsed ? 'md:justify-center' : ''
+                  } ${
+                    isOrdersActive
+                      ? 'bg-white text-[#1A1A1A] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                      : 'text-[#303030] hover:bg-black/[0.05]'
+                  }`}
                 >
                   <button
                     type="button"
-                    data-testid="sidebar-nav-all-product"
-                    onClick={() => {
-                      navigateTo('commerce', 'catalog');
-                      setEditingCardId(null);
-                      setLastAddedProductId(null);
-                    }}
-                    className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                      activeModule === 'commerce' &&
-                      (activeSubtab === 'catalog' || Boolean(activeProductForEditor))
-                        ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
-                        : 'text-[#616161] hover:text-[#1A1A1A]'
-                    }`}
+                    data-testid="sidebar-module-commerce"
+                    title={sidebarCollapsed ? 'Orders' : undefined}
+                    aria-label="Orders"
+                    onClick={() => navigateTo('commerce', 'orders')}
+                    className={`flex-1 min-w-0 flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] cursor-pointer text-left ${
+                      sidebarCollapsed ? 'md:justify-center md:px-0' : ''
+                    } ${isOrdersActive ? 'font-semibold' : 'font-medium'}`}
                   >
-                    All Product
+                    <Package className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
+                    <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
+                      Orders
+                    </span>
                   </button>
                   <button
                     type="button"
-                    data-testid="sidebar-nav-inventory"
-                    onClick={() => navigateTo('commerce', 'hubs')}
-                    className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                      activeModule === 'commerce' &&
-                      activeSubtab === 'hubs' &&
-                      !activeProductForEditor
-                        ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
-                        : 'text-[#616161] hover:text-[#1A1A1A]'
-                    }`}
-                  >
-                    Inventory and Hubs
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="sidebar-nav-purchase-orders"
-                    onClick={() => navigateTo('commerce', 'purchase-orders')}
-                    className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                      activeModule === 'commerce' &&
-                      activeSubtab === 'purchase-orders' &&
-                      !activeProductForEditor
-                        ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
-                        : 'text-[#616161] hover:text-[#1A1A1A]'
-                    }`}
-                  >
-                    Purchase Order
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="sidebar-nav-transfers"
-                    onClick={() => navigateTo('commerce', 'transfers')}
-                    className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                      activeModule === 'commerce' &&
-                      activeSubtab === 'transfers' &&
-                      !activeProductForEditor
-                        ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
-                        : 'text-[#616161] hover:text-[#1A1A1A]'
-                    }`}
-                  >
-                    Transfer Product
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Customers */}
-            <button
-              type="button"
-              data-testid="sidebar-nav-customers"
-              title={sidebarCollapsed ? 'Customers' : undefined}
-              aria-label="Customers"
-              onClick={() => navigateTo('commerce', 'customers')}
-              className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] transition-colors cursor-pointer ${
-                sidebarCollapsed ? 'md:justify-center md:px-0' : ''
-              } ${
-                isCustomersActive
-                  ? 'bg-white text-[#1A1A1A] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                  : 'text-[#303030] font-medium hover:bg-black/[0.05]'
-              }`}
-            >
-              <Users className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
-              <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
-                Customers
-              </span>
-            </button>
-
-            {/* Content (Storefront + Assets) with explicit + / - submenu toggle */}
-            <div>
-              <div
-                className={`w-full flex items-center rounded-[8px] transition-colors ${
-                  sidebarCollapsed ? 'md:justify-center' : ''
-                } ${
-                  isContentActive
-                    ? 'bg-white text-[#1A1A1A] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                    : 'text-[#303030] hover:bg-black/[0.05]'
-                }`}
-              >
-                <button
-                  type="button"
-                  data-testid="sidebar-module-storefront"
-                  title={sidebarCollapsed ? `Content (${mediaCount})` : undefined}
-                  aria-label="Content"
-                  onClick={() => navigateTo('storefront', 'landing-copy')}
-                  className={`flex-1 min-w-0 flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] cursor-pointer text-left ${
-                    sidebarCollapsed ? 'md:justify-center md:px-0' : ''
-                  } ${isContentActive ? 'font-semibold' : 'font-medium'}`}
-                >
-                  <ImageIcon className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
-                  <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
-                    Content
-                  </span>
-                </button>
-                <div
-                  className={`${
-                    sidebarCollapsed ? 'md:hidden ' : ''
-                  }flex items-center gap-1 pr-1 shrink-0`}
-                >
-                  <span className="px-1.5 py-0.5 rounded bg-black/[0.06] text-[10.5px] font-medium text-[#4A4A4A] tabular-nums">
-                    {mediaCount}
-                  </span>
-                  <button
-                    type="button"
-                    data-testid="sidebar-toggle-content"
-                    aria-expanded={expandedSidebarGroups.content}
+                    data-testid="sidebar-toggle-orders"
+                    aria-expanded={expandedSidebarGroups.orders}
                     aria-label={
-                      expandedSidebarGroups.content
-                        ? 'Minimize Content submenu'
-                        : 'Expand Content submenu'
+                      expandedSidebarGroups.orders
+                        ? 'Minimize Orders submenu'
+                        : 'Expand Orders submenu'
                     }
-                    title={
-                      expandedSidebarGroups.content ? 'Minimize Content' : 'Expand Content'
-                    }
+                    title={expandedSidebarGroups.orders ? 'Minimize Orders' : 'Expand Orders'}
                     onClick={() =>
                       setExpandedSidebarGroups((prev) =>
-                        toggleSidebarGroupExpanded(prev, 'content')
+                        toggleSidebarGroupExpanded(prev, 'orders')
                       )
                     }
-                    className="w-6 h-6 rounded-[6px] flex items-center justify-center text-[#616161] hover:text-[#1A1A1A] hover:bg-black/[0.06] cursor-pointer transition-colors"
+                    className={`${
+                      sidebarCollapsed ? 'md:hidden ' : ''
+                    }mr-1 w-6 h-6 rounded-[6px] flex items-center justify-center text-[#616161] hover:text-[#1A1A1A] hover:bg-black/[0.06] shrink-0 cursor-pointer transition-colors`}
                   >
-                    {expandedSidebarGroups.content ? (
+                    {expandedSidebarGroups.orders ? (
                       <Minus className="w-3.5 h-3.5" />
                     ) : (
                       <Plus className="w-3.5 h-3.5" />
                     )}
                   </button>
                 </div>
-              </div>
 
-              {expandedSidebarGroups.content && (
-                <div
-                  data-testid="sidebar-submenu-content"
-                  className={`${
-                    sidebarCollapsed ? 'md:hidden ' : ''
-                  }mt-0.5 pl-8 pr-1 space-y-0.5`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => navigateTo('storefront', 'header-offer')}
-                    className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                      activeModule === 'storefront' && activeSubtab === 'header-offer'
-                        ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
-                        : 'text-[#616161] hover:text-[#1A1A1A]'
-                    }`}
-                  >
-                    Header &amp; Offer Bar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigateTo('storefront', 'landing-copy')}
-                    className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                      activeModule === 'storefront' && activeSubtab === 'landing-copy'
-                        ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
-                        : 'text-[#616161] hover:text-[#1A1A1A]'
-                    }`}
-                  >
-                    Landing Page Copy
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigateTo('storefront', 'about-policies')}
-                    className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                      activeModule === 'storefront' && activeSubtab === 'about-policies'
-                        ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
-                        : 'text-[#616161] hover:text-[#1A1A1A]'
-                    }`}
-                  >
-                    About &amp; Policies
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="sidebar-module-assets"
-                    onClick={() => navigateTo('assets', 'site-logos')}
-                    className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                      activeModule === 'assets' && activeSubtab === 'site-logos'
-                        ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
-                        : 'text-[#616161] hover:text-[#1A1A1A]'
-                    }`}
-                  >
-                    Site &amp; Footer Logos
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigateTo('assets', 'partner-brands')}
-                    className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                      activeModule === 'assets' && activeSubtab === 'partner-brands'
-                        ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
-                        : 'text-[#616161] hover:text-[#1A1A1A]'
-                    }`}
-                  >
-                    Partner Brands ({brandCount})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigateTo('assets', 'media-library')}
-                    className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                      activeModule === 'assets' && activeSubtab === 'media-library'
-                        ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
-                        : 'text-[#616161] hover:text-[#1A1A1A]'
-                    }`}
-                  >
-                    Media Library
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Analytics */}
-            <button
-              type="button"
-              data-testid="sidebar-nav-analytics"
-              title={sidebarCollapsed ? 'Analytics' : undefined}
-              aria-label="Analytics"
-              onClick={() => navigateTo('overview', 'analytics')}
-              className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] transition-colors cursor-pointer ${
-                sidebarCollapsed ? 'md:justify-center md:px-0' : ''
-              } ${
-                isAnalyticsActive
-                  ? 'bg-white text-[#1A1A1A] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                  : 'text-[#303030] font-medium hover:bg-black/[0.05]'
-              }`}
-            >
-              <LineChart className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
-              <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
-                Analytics
-              </span>
-            </button>
-
-            {/* Sales channels section (Matches Shopify sidebar) */}
-            <div className="pt-4">
-              {sidebarCollapsed && (
-                <div className="hidden md:block mb-2 border-t border-[#DCDCDC]" />
-              )}
-              <div
-                className={`${
-                  sidebarCollapsed ? 'md:hidden ' : ''
-                }px-2.5 py-1 flex items-center justify-between text-[11.5px] font-medium text-[#616161]`}
-              >
-                <span>Sales channels</span>
-                <ChevronRight className="w-3.5 h-3.5 text-[#8A8A8A]" />
-              </div>
-              <div className="mt-0.5 space-y-0.5">
-                <button
-                  type="button"
-                  title={sidebarCollapsed ? 'Online Store' : undefined}
-                  aria-label="Online Store"
-                  onClick={onBackToSite}
-                  className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] font-medium text-[#303030] hover:bg-black/[0.05] transition-colors cursor-pointer ${
-                    sidebarCollapsed ? 'md:justify-center md:px-0' : ''
-                  }`}
-                >
-                  <Store className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
-                  <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
-                    Online Store
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  title={sidebarCollapsed ? 'Pathao Courier' : undefined}
-                  aria-label="Pathao Courier"
-                  onClick={() => navigateTo('commerce', 'orders')}
-                  className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] font-medium text-[#303030] hover:bg-black/[0.05] transition-colors cursor-pointer ${
-                    sidebarCollapsed ? 'md:justify-center md:px-0' : ''
-                  }`}
-                >
-                  <Truck className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
-                  <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
-                    Pathao Courier
-                  </span>
-                </button>
-              </div>
-            </div>
-          </nav>
-
-          {/* Pinned Bottom Settings */}
-          <div className="pt-4 mt-4 border-t border-[#DCDCDC]">
-            <button
-              type="button"
-              data-testid="sidebar-github-sync"
-              title={sidebarCollapsed ? 'Settings' : undefined}
-              aria-label="Settings"
-              onClick={() => navigateTo('system', 'github-webhook')}
-              className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[8px] text-[13px] transition-colors cursor-pointer relative ${
-                sidebarCollapsed ? 'md:justify-center md:px-0' : ''
-              } ${
-                isSettingsActive
-                  ? 'bg-white text-[#1A1A1A] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                  : 'text-[#303030] font-medium hover:bg-black/[0.05]'
-              }`}
-            >
-              <span className="flex items-center gap-2.5 min-w-0">
-                <Settings className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
-                <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
-                  Settings
-                </span>
-              </span>
-              {hasUnsavedChanges && (
-                <>
-                  <span
+                {expandedSidebarGroups.orders && (
+                  <div
+                    data-testid="sidebar-submenu-orders"
                     className={`${
                       sidebarCollapsed ? 'md:hidden ' : ''
-                    }px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-semibold leading-none`}
+                    }mt-0.5 pl-8 pr-1 space-y-0.5`}
                   >
-                    Draft
+                    {(
+                      [
+                        { id: 'orders', label: 'All Orders' },
+                        { id: 'drafts', label: 'Drafts' },
+                        { id: 'shipping-labels', label: 'Shipping labels' },
+                      ] as const
+                    ).map((child) => (
+                      <button
+                        key={child.id}
+                        type="button"
+                        data-testid={`sidebar-subtab-${child.id}`}
+                        onClick={() => navigateTo('commerce', child.id)}
+                        className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                          activeModule === 'commerce' && activeSubtab === child.id
+                            ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
+                            : 'text-[#616161] hover:text-[#1A1A1A]'
+                        }`}
+                      >
+                        {child.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Products with explicit + / - submenu toggle */}
+            {canViewProducts && (
+              <div>
+                <div
+                  className={`w-full flex items-center rounded-[8px] transition-colors ${
+                    sidebarCollapsed ? 'md:justify-center' : ''
+                  } ${
+                    isProductsActive
+                      ? 'bg-white text-[#1A1A1A] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                      : 'text-[#303030] hover:bg-black/[0.05]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    data-testid="sidebar-nav-products"
+                    title={sidebarCollapsed ? 'Products' : undefined}
+                    aria-label="Products"
+                    onClick={() => navigateTo('commerce', 'catalog')}
+                    className={`flex-1 min-w-0 flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] cursor-pointer text-left ${
+                      sidebarCollapsed ? 'md:justify-center md:px-0' : ''
+                    } ${isProductsActive ? 'font-semibold' : 'font-medium'}`}
+                  >
+                    <Tag className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
+                    <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
+                      Products
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="sidebar-toggle-products"
+                    aria-expanded={expandedSidebarGroups.products}
+                    aria-label={
+                      expandedSidebarGroups.products
+                        ? 'Minimize Products submenu'
+                        : 'Expand Products submenu'
+                    }
+                    title={
+                      expandedSidebarGroups.products ? 'Minimize Products' : 'Expand Products'
+                    }
+                    onClick={() =>
+                      setExpandedSidebarGroups((prev) =>
+                        toggleSidebarGroupExpanded(prev, 'products')
+                      )
+                    }
+                    className={`${
+                      sidebarCollapsed ? 'md:hidden ' : ''
+                    }mr-1 w-6 h-6 rounded-[6px] flex items-center justify-center text-[#616161] hover:text-[#1A1A1A] hover:bg-black/[0.06] shrink-0 cursor-pointer transition-colors`}
+                  >
+                    {expandedSidebarGroups.products ? (
+                      <Minus className="w-3.5 h-3.5" />
+                    ) : (
+                      <Plus className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+
+                {expandedSidebarGroups.products && (
+                  <div
+                    data-testid="sidebar-submenu-products"
+                    className={`${
+                      sidebarCollapsed ? 'md:hidden ' : ''
+                    }mt-0.5 pl-8 pr-1 space-y-0.5`}
+                  >
+                    <button
+                      type="button"
+                      data-testid="sidebar-nav-all-product"
+                      onClick={() => {
+                        navigateTo('commerce', 'catalog');
+                        setEditingCardId(null);
+                        setLastAddedProductId(null);
+                      }}
+                      className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                        activeModule === 'commerce' &&
+                        (activeSubtab === 'catalog' || Boolean(activeProductForEditor))
+                          ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
+                          : 'text-[#616161] hover:text-[#1A1A1A]'
+                      }`}
+                    >
+                      All Product
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="sidebar-nav-inventory"
+                      onClick={() => navigateTo('commerce', 'hubs')}
+                      className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                        activeModule === 'commerce' &&
+                        activeSubtab === 'hubs' &&
+                        !activeProductForEditor
+                          ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
+                          : 'text-[#616161] hover:text-[#1A1A1A]'
+                      }`}
+                    >
+                      Inventory and Hubs
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="sidebar-nav-purchase-orders"
+                      onClick={() => navigateTo('commerce', 'purchase-orders')}
+                      className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                        activeModule === 'commerce' &&
+                        activeSubtab === 'purchase-orders' &&
+                        !activeProductForEditor
+                          ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
+                          : 'text-[#616161] hover:text-[#1A1A1A]'
+                      }`}
+                    >
+                      Purchase Order
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="sidebar-nav-transfers"
+                      onClick={() => navigateTo('commerce', 'transfers')}
+                      className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                        activeModule === 'commerce' &&
+                        activeSubtab === 'transfers' &&
+                        !activeProductForEditor
+                          ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
+                          : 'text-[#616161] hover:text-[#1A1A1A]'
+                      }`}
+                    >
+                      Transfer Product
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* People (Expandable: Customer Info + Team & Roles) */}
+            {canViewPeopleGroup && (
+              <div>
+                <div
+                  className={`w-full flex items-center rounded-[8px] transition-colors ${
+                    sidebarCollapsed ? 'md:justify-center' : ''
+                  } ${
+                    isPeopleActive
+                      ? 'bg-white text-[#1A1A1A] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                      : 'text-[#303030] hover:bg-black/[0.05]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    data-testid="sidebar-nav-people"
+                    title={sidebarCollapsed ? 'People' : undefined}
+                    aria-label="People"
+                    onClick={() =>
+                      navigateTo(
+                        'commerce',
+                        canViewCustomerInfo ? 'customers' : 'team-roles'
+                      )
+                    }
+                    className={`flex-1 min-w-0 flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] cursor-pointer text-left ${
+                      sidebarCollapsed ? 'md:justify-center md:px-0' : ''
+                    } ${isPeopleActive ? 'font-semibold' : 'font-medium'}`}
+                  >
+                    <Users className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
+                    <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
+                      People
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="sidebar-toggle-people"
+                    aria-expanded={expandedSidebarGroups.people}
+                    aria-label={
+                      expandedSidebarGroups.people
+                        ? 'Minimize People submenu'
+                        : 'Expand People submenu'
+                    }
+                    title={expandedSidebarGroups.people ? 'Minimize People' : 'Expand People'}
+                    onClick={() =>
+                      setExpandedSidebarGroups((prev) =>
+                        toggleSidebarGroupExpanded(prev, 'people')
+                      )
+                    }
+                    className={`${
+                      sidebarCollapsed ? 'md:hidden ' : ''
+                    }mr-1 w-6 h-6 rounded-[6px] flex items-center justify-center text-[#616161] hover:text-[#1A1A1A] hover:bg-black/[0.06] shrink-0 cursor-pointer transition-colors`}
+                  >
+                    {expandedSidebarGroups.people ? (
+                      <Minus className="w-3.5 h-3.5" />
+                    ) : (
+                      <Plus className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+
+                {expandedSidebarGroups.people && (
+                  <div
+                    data-testid="sidebar-submenu-people"
+                    className={`${
+                      sidebarCollapsed ? 'md:hidden ' : ''
+                    }mt-0.5 pl-8 pr-1 space-y-0.5`}
+                  >
+                    {canViewCustomerInfo && (
+                      <button
+                        type="button"
+                        data-testid="sidebar-nav-customers"
+                        onClick={() => navigateTo('commerce', 'customers')}
+                        className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                          activeModule === 'commerce' && activeSubtab === 'customers'
+                            ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
+                            : 'text-[#616161] hover:text-[#1A1A1A]'
+                        }`}
+                      >
+                        Customer Info
+                      </button>
+                    )}
+                    {isOwnerRole && (
+                      <button
+                        type="button"
+                        data-testid="sidebar-nav-team-roles"
+                        onClick={() => navigateTo('commerce', 'team-roles')}
+                        className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                          activeModule === 'commerce' && activeSubtab === 'team-roles'
+                            ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
+                            : 'text-[#616161] hover:text-[#1A1A1A]'
+                        }`}
+                      >
+                        Team &amp; Roles
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Content (Storefront + Assets) with explicit + / - submenu toggle */}
+            {canViewContent && (
+              <div>
+                <div
+                  className={`w-full flex items-center rounded-[8px] transition-colors ${
+                    sidebarCollapsed ? 'md:justify-center' : ''
+                  } ${
+                    isContentActive
+                      ? 'bg-white text-[#1A1A1A] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                      : 'text-[#303030] hover:bg-black/[0.05]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    data-testid="sidebar-module-storefront"
+                    title={sidebarCollapsed ? `Content (${mediaCount})` : undefined}
+                    aria-label="Content"
+                    onClick={() => navigateTo('storefront', 'landing-copy')}
+                    className={`flex-1 min-w-0 flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] cursor-pointer text-left ${
+                      sidebarCollapsed ? 'md:justify-center md:px-0' : ''
+                    } ${isContentActive ? 'font-semibold' : 'font-medium'}`}
+                  >
+                    <ImageIcon className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
+                    <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
+                      Content
+                    </span>
+                  </button>
+                  <div
+                    className={`${
+                      sidebarCollapsed ? 'md:hidden ' : ''
+                    }flex items-center gap-1 pr-1 shrink-0`}
+                  >
+                    <span className="px-1.5 py-0.5 rounded bg-black/[0.06] text-[10.5px] font-medium text-[#4A4A4A] tabular-nums">
+                      {mediaCount}
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="sidebar-toggle-content"
+                      aria-expanded={expandedSidebarGroups.content}
+                      aria-label={
+                        expandedSidebarGroups.content
+                          ? 'Minimize Content submenu'
+                          : 'Expand Content submenu'
+                      }
+                      title={
+                        expandedSidebarGroups.content ? 'Minimize Content' : 'Expand Content'
+                      }
+                      onClick={() =>
+                        setExpandedSidebarGroups((prev) =>
+                          toggleSidebarGroupExpanded(prev, 'content')
+                        )
+                      }
+                      className="w-6 h-6 rounded-[6px] flex items-center justify-center text-[#616161] hover:text-[#1A1A1A] hover:bg-black/[0.06] cursor-pointer transition-colors"
+                    >
+                      {expandedSidebarGroups.content ? (
+                        <Minus className="w-3.5 h-3.5" />
+                      ) : (
+                        <Plus className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {expandedSidebarGroups.content && (
+                  <div
+                    data-testid="sidebar-submenu-content"
+                    className={`${
+                      sidebarCollapsed ? 'md:hidden ' : ''
+                    }mt-0.5 pl-8 pr-1 space-y-0.5`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('storefront', 'header-offer')}
+                      className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                        activeModule === 'storefront' && activeSubtab === 'header-offer'
+                          ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
+                          : 'text-[#616161] hover:text-[#1A1A1A]'
+                      }`}
+                    >
+                      Header &amp; Offer Bar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('storefront', 'landing-copy')}
+                      className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                        activeModule === 'storefront' && activeSubtab === 'landing-copy'
+                          ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
+                          : 'text-[#616161] hover:text-[#1A1A1A]'
+                      }`}
+                    >
+                      Landing Page Copy
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('storefront', 'about-policies')}
+                      className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                        activeModule === 'storefront' && activeSubtab === 'about-policies'
+                          ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
+                          : 'text-[#616161] hover:text-[#1A1A1A]'
+                      }`}
+                    >
+                      About &amp; Policies
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="sidebar-module-assets"
+                      onClick={() => navigateTo('assets', 'site-logos')}
+                      className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                        activeModule === 'assets' && activeSubtab === 'site-logos'
+                          ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
+                          : 'text-[#616161] hover:text-[#1A1A1A]'
+                      }`}
+                    >
+                      Site &amp; Footer Logos
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('assets', 'partner-brands')}
+                      className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                        activeModule === 'assets' && activeSubtab === 'partner-brands'
+                          ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
+                          : 'text-[#616161] hover:text-[#1A1A1A]'
+                      }`}
+                    >
+                      Partner Brands ({brandCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('assets', 'media-library')}
+                      className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                        activeModule === 'assets' && activeSubtab === 'media-library'
+                          ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
+                          : 'text-[#616161] hover:text-[#1A1A1A]'
+                      }`}
+                    >
+                      Media Library
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Analytics */}
+            {canViewAnalytics && (
+              <button
+                type="button"
+                data-testid="sidebar-nav-analytics"
+                title={sidebarCollapsed ? 'Analytics' : undefined}
+                aria-label="Analytics"
+                onClick={() => navigateTo('overview', 'analytics')}
+                className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] transition-colors cursor-pointer ${
+                  sidebarCollapsed ? 'md:justify-center md:px-0' : ''
+                } ${
+                  isAnalyticsActive
+                    ? 'bg-white text-[#1A1A1A] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                    : 'text-[#303030] font-medium hover:bg-black/[0.05]'
+                }`}
+              >
+                <LineChart className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
+                <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
+                  Analytics
+                </span>
+              </button>
+            )}
+
+            {/* Sales channels section (Matches Shopify sidebar) */}
+            {canViewSalesChannels && (
+              <div className="pt-4">
+                {sidebarCollapsed && (
+                  <div className="hidden md:block mb-2 border-t border-[#DCDCDC]" />
+                )}
+                <div
+                  className={`${
+                    sidebarCollapsed ? 'md:hidden ' : ''
+                  }px-2.5 py-1 flex items-center justify-between text-[11.5px] font-medium text-[#616161]`}
+                >
+                  <span>Sales channels</span>
+                  <ChevronRight className="w-3.5 h-3.5 text-[#8A8A8A]" />
+                </div>
+                <div className="mt-0.5 space-y-0.5">
+                  <button
+                    type="button"
+                    title={sidebarCollapsed ? 'Online Store' : undefined}
+                    aria-label="Online Store"
+                    onClick={onBackToSite}
+                    className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] font-medium text-[#303030] hover:bg-black/[0.05] transition-colors cursor-pointer ${
+                      sidebarCollapsed ? 'md:justify-center md:px-0' : ''
+                    }`}
+                  >
+                    <Store className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
+                    <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
+                      Online Store
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    title={sidebarCollapsed ? 'Pathao Courier' : undefined}
+                    aria-label="Pathao Courier"
+                    onClick={() => navigateTo('commerce', 'orders')}
+                    className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] font-medium text-[#303030] hover:bg-black/[0.05] transition-colors cursor-pointer ${
+                      sidebarCollapsed ? 'md:justify-center md:px-0' : ''
+                    }`}
+                  >
+                    <Truck className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
+                    <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
+                      Pathao Courier
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </nav>
+
+          {/* Pinned Bottom Settings (Always owner-only) */}
+          {isOwnerRole && (
+            <div className="pt-4 mt-4 border-t border-[#DCDCDC]">
+              <button
+                type="button"
+                data-testid="sidebar-github-sync"
+                title={sidebarCollapsed ? 'Settings' : undefined}
+                aria-label="Settings"
+                onClick={() => navigateTo('system', 'github-webhook')}
+                className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[8px] text-[13px] transition-colors cursor-pointer relative ${
+                  sidebarCollapsed ? 'md:justify-center md:px-0' : ''
+                } ${
+                  isSettingsActive
+                    ? 'bg-white text-[#1A1A1A] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                    : 'text-[#303030] font-medium hover:bg-black/[0.05]'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Settings className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
+                  <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
+                    Settings
                   </span>
-                  {sidebarCollapsed && (
+                </span>
+                {hasUnsavedChanges && (
+                  <>
                     <span
-                      aria-hidden="true"
-                      className="hidden md:block w-2 h-2 rounded-full bg-amber-500 absolute top-1.5 right-1.5"
-                    />
-                  )}
-                </>
-              )}
-            </button>
-          </div>
+                      className={`${
+                        sidebarCollapsed ? 'md:hidden ' : ''
+                      }px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-semibold leading-none`}
+                    >
+                      Draft
+                    </span>
+                    {sidebarCollapsed && (
+                      <span
+                        aria-hidden="true"
+                        className="hidden md:block w-2 h-2 rounded-full bg-amber-500 absolute top-1.5 right-1.5"
+                      />
+                    )}
+                  </>
+                )}
+              </button>
+            </div>
+          )}
         </aside>
 
         {/* Main Workspace Canvas (#F1F1F1 with rounded-tl-[12px] meeting #1A1A1A header) */}
         <main className="flex-1 min-w-0 bg-[#F1F1F1] md:rounded-tl-[12px] overflow-y-auto px-4 sm:px-7 py-5 sm:py-6 space-y-5">
+          {/* Active Manager Mode & Permission Banner */}
+          {activeRole === 'manager' && (
+            <div
+              data-testid="manager-mode-banner"
+              className="rounded-[12px] border border-[#D3E3FD] bg-[#F0F6FF] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px]"
+            >
+              <div className="flex items-center gap-2 min-w-0 text-[#1A1A1A]">
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#E8F2FF] text-[#005BD3] text-[11px] font-semibold shrink-0">
+                  {isReadOnlyAccess ? '• View only' : '• Manager active'}
+                </span>
+                <span className="truncate text-[#303030]">
+                  Previewing as{' '}
+                  <strong>
+                    {peopleConfig.coOwner.name.trim() || 'Co-owner'}
+                  </strong>{' '}
+                  ({isReadOnlyAccess ? 'read-only access in this area' : 'edit access enabled'}).
+                </span>
+              </div>
+              <button
+                type="button"
+                data-testid="exit-manager-preview-btn"
+                onClick={() => handleSwitchActiveRole('owner')}
+                className="h-7 px-3 rounded-[7px] bg-[#1A1A1A] hover:bg-[#303030] text-white text-[11.5px] font-medium whitespace-nowrap cursor-pointer"
+              >
+                Switch back to Shoikot
+              </button>
+            </div>
+          )}
+
           {/* Status Notifications */}
           {(importStatus || storageError) && (
             <div className="flex flex-wrap items-center gap-2">
@@ -4958,8 +5394,27 @@ export function CmsPortal({
               </div>
             )}
 
-          {/* Full-Canvas 2-Column Shopify Product Editor when editing/adding a product */}
-          {activeProductForEditor ? (
+          {effectiveAreaPermission === 'hidden' ? (
+            <div
+              data-testid="restricted-area-card"
+              className="rounded-[12px] border border-[#E3E3E3] bg-white p-10 text-center space-y-3"
+            >
+              <Lock className="w-7 h-7 text-[#616161] mx-auto" />
+              <h2 className="text-[16px] font-semibold text-[#1A1A1A]">
+                Owner-only or restricted section
+              </h2>
+              <p className="text-[13px] text-[#616161] max-w-md mx-auto">
+                Your current Manager permissions do not include access to this area.
+              </p>
+              <button
+                type="button"
+                onClick={() => handleSwitchActiveRole('owner')}
+                className="h-9 px-4 rounded-[8px] bg-[#1A1A1A] hover:bg-[#303030] text-white text-[12.5px] font-medium cursor-pointer"
+              >
+                Switch back to Shoikot
+              </button>
+            </div>
+          ) : activeProductForEditor ? (
             <ShopifyProductEditor
               product={activeProductForEditor}
               defaultProduct={defaultProductForEditor}
@@ -4967,7 +5422,7 @@ export function CmsPortal({
               brandName={safeBrandLabel}
               isPublishing={publishStatus.kind === 'loading'}
               onPatchProduct={(patch) =>
-                updateContent((prev) => ({
+                safeUpdateContent((prev) => ({
                   ...prev,
                   shopPage: {
                     ...prev.shopPage,
@@ -4987,7 +5442,8 @@ export function CmsPortal({
                 }))
               }
               onDeleteProduct={() => {
-                updateContent((prev) => ({
+                if (isReadOnlyAccess) return;
+                safeUpdateContent((prev) => ({
                   ...prev,
                   shopPage: {
                     ...prev.shopPage,
@@ -4999,7 +5455,9 @@ export function CmsPortal({
                 }));
                 setEditingCardId(null);
               }}
-              onOpenCategories={() => setEditingCardId('shop-header')}
+              onOpenCategories={() => {
+                if (!isReadOnlyAccess) setEditingCardId('shop-header');
+              }}
               onBack={() => setEditingCardId(null)}
               onPublishLive={handlePublishToLiveSite}
             />
@@ -5018,12 +5476,82 @@ export function CmsPortal({
             />
           ) : !showSearchCardsOverride &&
             activeModule === 'commerce' &&
+            createOrderMode.active &&
+            !isReadOnlyAccess ? (
+            <CmsCreateOrderEditor
+              products={content.shopPage.products}
+              existingDrafts={effectiveDraftOrders}
+              existingOrders={cachedOrders}
+              initialDraft={
+                createOrderMode.draftId
+                  ? effectiveDraftOrders.find((d) => d.id === createOrderMode.draftId) ?? null
+                  : null
+              }
+              shippingSettings={effectiveShippingSettings}
+              adminToken={adminToken}
+              brandName={content.global.brandName}
+              onBack={() => setCreateOrderMode({ active: false, draftId: null })}
+              onSaveDraft={(draft) => {
+                handleSaveDraftOrder(draft);
+                setCreateOrderMode({ active: true, draftId: draft.id });
+              }}
+              onConvertToOrder={handleConvertDraftToOrder}
+            />
+          ) : !showSearchCardsOverride &&
+            activeModule === 'commerce' &&
             activeSubtab === 'orders' ? (
             <CmsOrdersPanel
               adminToken={adminToken}
               brandName={content.global.brandName}
-              queueFilter={orderQueueFilter}
-              onChangeQueueFilter={setOrderQueueFilter}
+              initialSelectedOrderId={initialOrderDetailId}
+              onClearInitialSelectedOrder={() => setInitialOrderDetailId(null)}
+              onCreateOrder={() => {
+                if (!isReadOnlyAccess) {
+                  setCreateOrderMode({ active: true, draftId: null });
+                }
+              }}
+              onOrdersLoaded={setCachedOrders}
+            />
+          ) : !showSearchCardsOverride &&
+            activeModule === 'commerce' &&
+            activeSubtab === 'drafts' ? (
+            <CmsDraftOrdersPanel
+              drafts={effectiveDraftOrders}
+              brandName={content.global.brandName}
+              onCreateDraftOrder={() => {
+                if (!isReadOnlyAccess) {
+                  setCreateOrderMode({ active: true, draftId: null });
+                }
+              }}
+              onEditDraftOrder={(draft) => {
+                if (!isReadOnlyAccess) {
+                  setCreateOrderMode({ active: true, draftId: draft.id });
+                }
+              }}
+              onUpdateDraft={(nextDraft) => {
+                if (!isReadOnlyAccess) handleSaveDraftOrder(nextDraft);
+              }}
+              onConvertDraftToOrder={handleConvertDraftToOrder}
+            />
+          ) : !showSearchCardsOverride &&
+            activeModule === 'commerce' &&
+            activeSubtab === 'shipping-labels' ? (
+            <CmsShippingLabelsPanel
+              adminToken={adminToken}
+              shippingSettings={effectiveShippingSettings}
+              onSaveShippingSettings={(nextSettings) =>
+                safeUpdateContent((prev) => ({
+                  ...prev,
+                  shopPage: {
+                    ...prev.shopPage,
+                    shippingSettings: nextSettings,
+                  },
+                }))
+              }
+              onOpenOrderDetail={(oid) => {
+                navigateTo('commerce', 'orders');
+                setInitialOrderDetailId(oid);
+              }}
             />
           ) : !showSearchCardsOverride &&
             activeModule === 'commerce' &&
@@ -5033,7 +5561,7 @@ export function CmsPortal({
               products={content.shopPage.products}
               transfers={content.shopPage.inventoryTransfers ?? []}
               onChangeHubsAndProducts={(nextHubs, nextProducts) =>
-                updateContent((prev) => ({
+                safeUpdateContent((prev) => ({
                   ...prev,
                   shopPage: {
                     ...prev.shopPage,
@@ -5043,7 +5571,7 @@ export function CmsPortal({
                 }))
               }
               onAssignProductHub={(productId, nextHubId) =>
-                updateContent((prev) => ({
+                safeUpdateContent((prev) => ({
                   ...prev,
                   shopPage: {
                     ...prev.shopPage,
@@ -5053,7 +5581,9 @@ export function CmsPortal({
                   },
                 }))
               }
-              onEditProduct={(productId) => setEditingCardId(`product:${productId}`)}
+              onEditProduct={(productId) => {
+                if (!isReadOnlyAccess) setEditingCardId(`product:${productId}`);
+              }}
             />
           ) : !showSearchCardsOverride &&
             activeModule === 'commerce' &&
@@ -5063,7 +5593,7 @@ export function CmsPortal({
               products={content.shopPage.products}
               hubs={content.shopPage.hubs}
               onChangePurchaseOrdersAndProducts={(nextPurchaseOrders, nextProducts) =>
-                updateContent((prev) => ({
+                safeUpdateContent((prev) => ({
                   ...prev,
                   shopPage: {
                     ...prev.shopPage,
@@ -5081,7 +5611,7 @@ export function CmsPortal({
               products={content.shopPage.products}
               hubs={content.shopPage.hubs}
               onChangeTransfersAndProducts={(nextTransfers, nextProducts) =>
-                updateContent((prev) => ({
+                safeUpdateContent((prev) => ({
                   ...prev,
                   shopPage: {
                     ...prev.shopPage,
@@ -5096,7 +5626,95 @@ export function CmsPortal({
             activeSubtab === 'customers' ? (
             <CmsCustomersPanel
               adminToken={adminToken}
-              onOpenGitHubSync={() => navigateTo('system', 'github-webhook')}
+              manualCustomers={peopleConfig.manualCustomers}
+              customerNotesByKey={peopleConfig.customerNotesByKey}
+              readOnly={isReadOnlyAccess}
+              onAddManualCustomer={(nextCustomer) =>
+                safeUpdateContent((prev) => {
+                  const prevPeople = mergePeopleContent(prev.people);
+                  return {
+                    ...prev,
+                    people: {
+                      ...prevPeople,
+                      manualCustomers: [nextCustomer, ...prevPeople.manualCustomers],
+                    },
+                  };
+                })
+              }
+              onDeleteManualCustomer={(manualId) =>
+                safeUpdateContent((prev) => {
+                  const prevPeople = mergePeopleContent(prev.people);
+                  return {
+                    ...prev,
+                    people: {
+                      ...prevPeople,
+                      manualCustomers: prevPeople.manualCustomers.filter(
+                        (c) => c.id !== manualId
+                      ),
+                    },
+                  };
+                })
+              }
+              onSaveCustomerNote={(customerKey, noteText, manualId) =>
+                safeUpdateContent((prev) => {
+                  const prevPeople = mergePeopleContent(prev.people);
+                  return {
+                    ...prev,
+                    people: {
+                      ...prevPeople,
+                      customerNotesByKey: {
+                        ...prevPeople.customerNotesByKey,
+                        [customerKey]: noteText,
+                      },
+                      manualCustomers: manualId
+                        ? prevPeople.manualCustomers.map((c) =>
+                            c.id === manualId
+                              ? { ...c, note: noteText, updatedAt: new Date().toISOString() }
+                              : c
+                          )
+                        : prevPeople.manualCustomers,
+                    },
+                  };
+                })
+              }
+              onOpenOrderDetail={(oid) => {
+                navigateTo('commerce', 'orders');
+                setInitialOrderDetailId(oid);
+              }}
+            />
+          ) : !showSearchCardsOverride &&
+            activeModule === 'commerce' &&
+            activeSubtab === 'team-roles' ? (
+            <CmsTeamRolesPanel
+              coOwner={peopleConfig.coOwner}
+              savedPermissions={peopleConfig.managerPermissions}
+              activeRole={activeRole}
+              onSaveCoOwner={(nextCoOwner) =>
+                updateContent((prev) => {
+                  const prevPeople = mergePeopleContent(prev.people);
+                  return {
+                    ...prev,
+                    people: {
+                      ...prevPeople,
+                      coOwner: nextCoOwner,
+                    },
+                  };
+                })
+              }
+              onSavePermissions={(nextPermissions) =>
+                updateContent((prev) => {
+                  const prevPeople = mergePeopleContent(prev.people);
+                  return {
+                    ...prev,
+                    people: {
+                      ...prevPeople,
+                      managerPermissions: nextPermissions,
+                      permissionsUpdatedAt: new Date().toISOString(),
+                    },
+                  };
+                })
+              }
+              onSwitchRole={handleSwitchActiveRole}
             />
           ) : !showSearchCardsOverride && activeModule === 'system' ? (
             <CmsSystemPanel
@@ -5135,10 +5753,16 @@ export function CmsPortal({
               }
               brandName={safeBrandLabel}
               onSelectProduct={(productId) => setEditingCardId(`product:${productId}`)}
-              onAddProduct={handleAddNewProduct}
-              onOpenCategories={() => setEditingCardId('shop-header')}
+              onAddProduct={() => {
+                if (!isReadOnlyAccess) handleAddNewProduct();
+              }}
+              onOpenCategories={() => {
+                if (!isReadOnlyAccess) setEditingCardId('shop-header');
+              }}
               onExportJson={handleExportJson}
-              onImportJson={() => importInputRef.current?.click()}
+              onImportJson={() => {
+                if (!isReadOnlyAccess) importInputRef.current?.click();
+              }}
             />
           ) : (
             /* Storefront & Asset Cards Header + Grid */
