@@ -19,6 +19,10 @@ import { ProductSearchModal } from './components/ProductSearchModal';
 import { CustomerPortalModal } from './components/CustomerPortalModal';
 import { ServicesSection } from './components/ServicesSection';
 import { ShopPage } from './components/ShopPage';
+import {
+  type AddBundlePayload,
+  StorefrontBundlesSection,
+} from './components/StorefrontBundlesSection';
 import { TestimonialsSection } from './components/TestimonialsSection';
 import { WhyUsSection } from './components/WhyUsSection';
 import { CmsProvider, useCms } from './context/CmsContext';
@@ -31,10 +35,12 @@ import {
   normalizeOrderId,
   prependCustomerOrder,
 } from './data/customerPortalData';
+import { deductHubStockForOrderItems } from './data/ordersWorkflowLogic';
 import {
   CartItem,
   OrderConfirmation,
   ShopProduct,
+  addBundleCartItem,
   addCartItem,
   isProductInStock,
   removeCartItem,
@@ -66,7 +72,7 @@ function resolveRouteFromPath(pathname: string): AppRoute {
 }
 
 function AppShell() {
-  const { content } = useCms();
+  const { content, updateContent } = useCms();
   const prefersReducedMotion = Boolean(useReducedMotion());
   const [route, setRoute] = useState<AppRoute>(() =>
     resolveRouteFromPath(window.location.pathname)
@@ -210,9 +216,18 @@ function AppShell() {
 
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
-  const handleAddToCart = (product: ShopProduct, variant: string, quantity = 1) => {
+  const handleAddToCart = (
+    product: ShopProduct,
+    variant: string,
+    quantity = 1,
+    pricingOverride?: { price: number; originalPrice?: number; discountBadge?: string }
+  ) => {
     if (!isProductInStock(product)) return;
-    setCart((prev) => addCartItem(prev, product, variant, quantity));
+    setCart((prev) => addCartItem(prev, product, variant, quantity, pricingOverride));
+  };
+
+  const handleAddBundleToCart = (payload: AddBundlePayload) => {
+    setCart((prev) => addBundleCartItem(prev, payload));
   };
 
   const handleUpdateQuantity = (cartKey: string, delta: number) => {
@@ -281,6 +296,17 @@ function AppShell() {
 
   const handleOrderComplete = (confirmation: OrderConfirmation) => {
     setOrders((prev) => prependCustomerOrder(prev, confirmation));
+    updateContent((prev) => ({
+      ...prev,
+      shopPage: {
+        ...prev.shopPage,
+        products: deductHubStockForOrderItems({
+          products: prev.shopPage.products,
+          items: confirmation.items,
+          hubs: prev.shopPage.hubs,
+        }),
+      },
+    }));
     void (async () => {
       try {
         const response = await fetch('/api/orders', {
@@ -442,6 +468,7 @@ function AppShell() {
               initialProductId={pendingShopProductId}
               onClearInitialProduct={() => setPendingShopProductId(null)}
               onAddToCart={handleAddToCart}
+              onAddBundleToCart={handleAddBundleToCart}
               onOpenCart={() => setCartOpen(true)}
             />
             <BottomCtaAndFooter
@@ -474,6 +501,13 @@ function AppShell() {
             <HowToJoinSection />
             <WhyUsSection />
             <TestimonialsSection />
+            <StorefrontBundlesSection
+              bundles={content.promotions?.bundles ?? []}
+              products={content.shopPage.products}
+              variant="home"
+              onAddBundleToCart={handleAddBundleToCart}
+              onOpenCart={() => setCartOpen(true)}
+            />
             <FeaturedProductsSection
               onSelectProduct={(product) => {
                 setPendingShopProductId(product.id);
@@ -516,6 +550,8 @@ function AppShell() {
         isOpen={cartOpen}
         items={cart}
         initialContact={customerProfile ?? undefined}
+        promotions={content.promotions}
+        existingOrders={orders}
         onClose={() => setCartOpen(false)}
         onUpdateQuantity={handleUpdateQuantity}
         onRemoveItem={handleRemoveItem}

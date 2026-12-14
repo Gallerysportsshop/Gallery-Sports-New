@@ -343,11 +343,23 @@ export function PackingSlipsModal({
       .map((order) => {
         const oid = normalizeOrderId(order.orderId);
         const rows = order.items
-          .map(
-            (i) =>
-              `<tr><td>${escapeHtml(i.name)} (${escapeHtml(i.variant)})</td><td style="text-align:right;">${i.quantity}</td><td style="text-align:right;">${escapeHtml(formatBdt(i.price * i.quantity))}</td></tr>`
-          )
+          .map((i) => {
+            const subItems =
+              i.bundleItems && i.bundleItems.length > 0
+                ? `<div style="font-size:11px;color:#666;margin-top:2px;">${i.bundleItems
+                    .map((c) => `• ${c.quantity * i.quantity}× ${escapeHtml(c.name)} (${escapeHtml(c.variant)})`)
+                    .join('<br/>')}</div>`
+                : '';
+            return `<tr><td>${escapeHtml(i.name)} (${escapeHtml(i.variant)})${subItems}</td><td style="text-align:right;">${i.quantity}</td><td style="text-align:right;">${escapeHtml(formatBdt(i.price * i.quantity))}</td></tr>`;
+          })
           .join('');
+        const promoVal = order.couponDiscount ?? order.discountAmount ?? 0;
+        const promoLine =
+          promoVal > 0
+            ? `<div style="text-align:right;margin-top:4px;font-size:12px;color:#008060;">Discount ${
+                order.couponCode ? `(Code: ${escapeHtml(order.couponCode)})` : ''
+              }: -${escapeHtml(formatBdt(promoVal))}</div>`
+            : '';
         return `<div class="slip">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;">
             <div><strong>${escapeHtml(senderName)}</strong><div style="font-size:12px;color:#555;">Packing Slip · Order #${escapeHtml(oid)}</div></div>
@@ -358,6 +370,7 @@ export function PackingSlipsModal({
             <thead><tr style="border-bottom:1px solid #ddd;"><th style="text-align:left;padding:4px 0;">Item</th><th style="text-align:right;padding:4px 0;">Qty</th><th style="text-align:right;padding:4px 0;">Total</th></tr></thead>
             <tbody>${rows}</tbody>
           </table>
+          ${promoLine}
           <div style="text-align:right;margin-top:8px;font-weight:700;">Total: ${escapeHtml(formatBdt(order.total))} (${resolveOrderPaymentStatus(order)})</div>
         </div>`;
       })
@@ -424,18 +437,34 @@ export function PackingSlipsModal({
                 </div>
                 <div className="space-y-1">
                   {order.items.map((item) => (
-                    <div
-                      key={`${oid}-${item.key}`}
-                      className="flex items-center justify-between text-[12.5px] text-[#303030]"
-                    >
-                      <span>
-                        {item.quantity} × {item.name} ({item.variant})
-                      </span>
-                      <span className="font-medium tabular-nums">
-                        {formatBdt(item.price * item.quantity)}
-                      </span>
+                    <div key={`${oid}-${item.key}`} className="space-y-0.5">
+                      <div className="flex items-center justify-between text-[12.5px] text-[#303030]">
+                        <span>
+                          {item.quantity} × {item.name} ({item.variant})
+                        </span>
+                        <span className="font-medium tabular-nums">
+                          {formatBdt(item.price * item.quantity)}
+                        </span>
+                      </div>
+                      {item.bundleItems && item.bundleItems.length > 0 && (
+                        <p className="text-[11px] text-[#616161] pl-3">
+                          {item.bundleItems
+                            .map((c) => `${c.quantity * item.quantity}× ${c.name} (${c.variant})`)
+                            .join(', ')}
+                        </p>
+                      )}
                     </div>
                   ))}
+                  {(order.couponDiscount ?? order.discountAmount ?? 0) > 0 && (
+                    <div className="flex items-center justify-between text-[12px] text-[#008060] font-medium">
+                      <span>
+                        Promo Discount {order.couponCode ? `(Code: ${order.couponCode})` : ''}
+                      </span>
+                      <span className="tabular-nums">
+                        -{formatBdt(order.couponDiscount ?? order.discountAmount ?? 0)}
+                      </span>
+                    </div>
+                  )}
                 </div>
                 <div className="pt-2 border-t border-[#EFEFEF] flex items-center justify-between text-[12.5px]">
                   <span className="text-[#616161]">

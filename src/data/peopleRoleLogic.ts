@@ -50,6 +50,7 @@ export interface UnifiedCustomerProfile {
   orders: CustomerOrderSummaryItem[];
   note: string;
   manualId?: string;
+  registeredId?: string;
 }
 
 export type AdminRoleType = 'owner' | 'manager';
@@ -63,7 +64,7 @@ export type PermissionAreaId =
   | 'customer-info'
   | 'content'
   | 'marketing'
-  | 'discounts'
+  | 'promotions'
   | 'analytics'
   | 'sales-channels';
 
@@ -78,6 +79,7 @@ export interface CoOwnerProfile {
 export interface PeopleContentConfig {
   manualCustomers: ManualCustomerRecord[];
   customerNotesByKey: Record<string, string>;
+  removedCustomerKeys?: string[];
   coOwner: CoOwnerProfile;
   managerPermissions: ManagerPermissionMap;
   permissionsUpdatedAt?: string;
@@ -96,7 +98,7 @@ export const PERMISSION_AREA_ROWS: readonly PermissionAreaMeta[] = [
   { id: 'customer-info', label: 'Customer Info', allowEdit: true },
   { id: 'content', label: 'Content', allowEdit: true },
   { id: 'marketing', label: 'Marketing', allowEdit: true },
-  { id: 'discounts', label: 'Discounts', allowEdit: true },
+  { id: 'promotions', label: 'Promotions', allowEdit: true },
   { id: 'analytics', label: 'Analytics', allowEdit: true },
   { id: 'sales-channels', label: 'Sales channels', allowEdit: true },
 ] as const;
@@ -119,7 +121,7 @@ export const DEFAULT_MANAGER_PERMISSIONS: ManagerPermissionMap = {
   'customer-info': 'view',
   content: 'hidden',
   marketing: 'hidden',
-  discounts: 'hidden',
+  promotions: 'hidden',
   analytics: 'hidden',
   'sales-channels': 'hidden',
 };
@@ -127,17 +129,21 @@ export const DEFAULT_MANAGER_PERMISSIONS: ManagerPermissionMap = {
 export const DEFAULT_PEOPLE_CONTENT: PeopleContentConfig = {
   manualCustomers: [],
   customerNotesByKey: {},
+  removedCustomerKeys: [],
   coOwner: DEFAULT_CO_OWNER_PROFILE,
   managerPermissions: DEFAULT_MANAGER_PERMISSIONS,
 };
 
 export function normalizeManagerPermissions(
-  raw: Partial<Record<PermissionAreaId, unknown>> | undefined
+  raw: (Partial<Record<PermissionAreaId, unknown>> & { discounts?: unknown }) | undefined
 ): ManagerPermissionMap {
   const next: ManagerPermissionMap = { ...DEFAULT_MANAGER_PERMISSIONS };
   if (!raw || typeof raw !== 'object') return next;
   for (const row of PERMISSION_AREA_ROWS) {
-    const val = raw[row.id];
+    const val =
+      row.id === 'promotions' && raw.promotions === undefined
+        ? raw.discounts
+        : raw[row.id];
     if (val === 'hidden' || val === 'view' || val === 'edit') {
       if (!row.allowEdit && val === 'edit') {
         next[row.id] = 'view';
@@ -180,9 +186,19 @@ export function mergePeopleContent(raw: unknown): PeopleContentConfig {
     email: typeof input.coOwner?.email === 'string' ? input.coOwner.email : '',
     phone: typeof input.coOwner?.phone === 'string' ? input.coOwner.phone : '',
   };
+  const removedCustomerKeys = Array.isArray(input.removedCustomerKeys)
+    ? Array.from(
+        new Set(
+          input.removedCustomerKeys.filter(
+            (k): k is string => typeof k === 'string' && k.trim().length > 0
+          )
+        )
+      )
+    : [];
   return {
     manualCustomers,
     customerNotesByKey,
+    removedCustomerKeys,
     coOwner,
     managerPermissions: normalizeManagerPermissions(input.managerPermissions),
     permissionsUpdatedAt:
@@ -288,11 +304,13 @@ export function mergeUnifiedCustomerDirectory(params: {
   registeredCustomers?: readonly RegisteredPortalCustomer[];
   manualCustomers?: readonly ManualCustomerRecord[];
   notesByKey?: Record<string, string>;
+  removedCustomerKeys?: readonly string[];
 }): UnifiedCustomerProfile[] {
   const orders = params.orders ?? [];
   const registered = params.registeredCustomers ?? [];
   const manuals = params.manualCustomers ?? [];
   const notesByKey = params.notesByKey ?? {};
+  const removedKeys = new Set(params.removedCustomerKeys ?? []);
 
   const map = new Map<string, UnifiedCustomerProfile>();
 
@@ -419,6 +437,7 @@ export function mergeUnifiedCustomerDirectory(params: {
       map.set(key, {
         key,
         id: reg.id || key,
+        registeredId: reg.id,
         fullName: reg.fullName || 'Registered Customer',
         email: reg.email || '',
         phone: reg.phone || '',
@@ -435,6 +454,7 @@ export function mergeUnifiedCustomerDirectory(params: {
     } else {
       map.set(key, {
         ...existing,
+        registeredId: reg.id,
         fullName: existing.fullName || reg.fullName,
         email: existing.email || reg.email,
         phone: existing.phone || reg.phone,
@@ -485,12 +505,14 @@ export function mergeUnifiedCustomerDirectory(params: {
     }
   }
 
-  return Array.from(map.values()).sort((a, b) => {
-    if (b.lastActivityMs !== a.lastActivityMs) {
-      return b.lastActivityMs - a.lastActivityMs;
-    }
-    return a.fullName.localeCompare(b.fullName);
-  });
+  return Array.from(map.values())
+    .filter((profile) => !removedKeys.has(profile.key))
+    .sort((a, b) => {
+      if (b.lastActivityMs !== a.lastActivityMs) {
+        return b.lastActivityMs - a.lastActivityMs;
+      }
+      return a.fullName.localeCompare(b.fullName);
+    });
 }
 
 export type CustomerSourceFilter = 'all' | 'orders' | 'manual';
@@ -570,6 +592,14 @@ export function resolvePermissionScopeForRoute(
     ) {
       return 'products';
     }
+    if (
+      subtabId === 'discounts' ||
+      subtabId === 'coupons' ||
+      subtabId === 'bundles' ||
+      subtabId === 'flash-campaigns'
+    ) {
+      return 'promotions';
+    }
     if (subtabId === 'customers') {
       return 'customer-info';
     }
@@ -603,6 +633,7 @@ export function resolveFirstAccessibleRouteForRole(
     { area: 'home', module: 'overview', subtab: 'summary' },
     { area: 'orders', module: 'commerce', subtab: 'orders' },
     { area: 'products', module: 'commerce', subtab: 'catalog' },
+    { area: 'promotions', module: 'commerce', subtab: 'discounts' },
     { area: 'customer-info', module: 'commerce', subtab: 'customers' },
     { area: 'content', module: 'storefront', subtab: 'landing-copy' },
     { area: 'analytics', module: 'overview', subtab: 'analytics' },

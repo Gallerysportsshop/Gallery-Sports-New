@@ -24,6 +24,10 @@ import {
 import type { PolicyPageItem } from './policyData';
 import { DEFAULT_POLICIES, normalizePoliciesList } from './policyData';
 import { mergePeopleContent, type PeopleContentConfig } from './peopleRoleLogic';
+import {
+  mergePromotionsConfig,
+  type PromotionsConfig,
+} from './promotionsLogic';
 import { SITE_DATA } from './siteData';
 
 export interface HeroContent {
@@ -242,6 +246,7 @@ export interface SiteContent {
   contactPage: ContactPageContent;
   policies?: PolicyPageItem[];
   people?: PeopleContentConfig;
+  promotions?: PromotionsConfig;
 }
 
 export const DEFAULT_SITE_CONTENT: SiteContent = SITE_DATA;
@@ -522,6 +527,9 @@ export function mergeSiteContent(raw: unknown): SiteContent {
         : DEFAULT_POLICIES
     ),
     people: mergePeopleContent(input.people ?? DEFAULT_SITE_CONTENT.people),
+    promotions: mergePromotionsConfig(
+      input.promotions ?? DEFAULT_SITE_CONTENT.promotions
+    ),
   };
 }
 

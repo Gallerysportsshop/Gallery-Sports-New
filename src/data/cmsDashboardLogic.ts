@@ -18,6 +18,10 @@ export type CommerceSubtab =
   | 'hubs'
   | 'purchase-orders'
   | 'transfers'
+  | 'discounts'
+  | 'coupons'
+  | 'bundles'
+  | 'flash-campaigns'
   | 'customers'
   | 'team-roles';
 export type StorefrontSubtab = 'header-offer' | 'landing-copy' | 'about-policies';
@@ -106,6 +110,10 @@ export const CMS_MODULES: readonly CmsModuleDefinition[] = [
       { id: 'hubs', label: 'Inventory and Hubs' },
       { id: 'purchase-orders', label: 'Purchase Order' },
       { id: 'transfers', label: 'Transfer Product' },
+      { id: 'discounts', label: 'Discounts' },
+      { id: 'coupons', label: 'Coupons' },
+      { id: 'bundles', label: 'Bundles & Combos' },
+      { id: 'flash-campaigns', label: 'Flash Campaigns' },
       { id: 'customers', label: 'Customer Info' },
       { id: 'team-roles', label: 'Team & Roles' },
     ],
@@ -411,7 +419,12 @@ export function appendRecentSearch(
   return [clean, ...deduped].slice(0, Math.max(1, maxItems));
 }
 
-export type SidebarExpandableGroup = 'orders' | 'products' | 'people' | 'content';
+export type SidebarExpandableGroup =
+  | 'orders'
+  | 'products'
+  | 'people'
+  | 'promotions'
+  | 'content';
 
 export type SidebarExpandedGroups = Record<SidebarExpandableGroup, boolean>;
 
@@ -419,6 +432,7 @@ export const DEFAULT_SIDEBAR_EXPANDED_GROUPS: SidebarExpandedGroups = {
   orders: false,
   products: false,
   people: false,
+  promotions: false,
   content: false,
 };
 
@@ -440,6 +454,15 @@ export function resolveSidebarGroupForRoute(
       subtabId === 'transfers')
   ) {
     return 'products';
+  }
+  if (
+    moduleId === 'commerce' &&
+    (subtabId === 'discounts' ||
+      subtabId === 'coupons' ||
+      subtabId === 'bundles' ||
+      subtabId === 'flash-campaigns')
+  ) {
+    return 'promotions';
   }
   if (
     moduleId === 'commerce' &&

@@ -10,6 +10,14 @@ export type OrderStatus = (typeof ORDER_STATUS_STEPS)[number];
 
 export type CoreShopCategoryId = string;
 
+export interface CoreOrderBundleComponent {
+  productId: string;
+  name: string;
+  variant: string;
+  unitPrice: number;
+  quantity: number;
+}
+
 export interface CoreOrderItem {
   key: string;
   productId: string;
@@ -17,8 +25,13 @@ export interface CoreOrderItem {
   category: CoreShopCategoryId;
   variant: string;
   price: number;
+  originalPrice?: number;
+  discountBadge?: string;
   image: string;
   quantity: number;
+  bundleId?: string;
+  bundleTitle?: string;
+  bundleItems?: CoreOrderBundleComponent[];
 }
 
 export interface CoreOrderConfirmation {
@@ -34,6 +47,8 @@ export interface CoreOrderConfirmation {
   shipping: number;
   total: number;
   placedAt: string;
+  couponCode?: string;
+  couponDiscount?: number;
 }
 
 export interface WhatsAppNotificationRecord {

@@ -1,5 +1,6 @@
 import express from 'express';
 import path from 'node:path';
+import { normalizeOrderId } from '../data/orderStatusCore.ts';
 import { createCmsAuthService } from './cmsAuth.ts';
 import { createContactMailer } from './contactMailer.ts';
 import { createCustomerStore } from './customerStore.ts';
@@ -242,6 +243,36 @@ export function registerApiRoutes(
     res.status(201).json({ order: created, githubSynced: syncRes.synced });
   });
 
+  app.get('/api/orders/coupon-usage', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const rawCode = typeof req.query.code === 'string' ? req.query.code : '';
+    const cleanCode = rawCode.trim().toUpperCase().replace(/\s+/g, '');
+    if (!cleanCode) {
+      res.status(400).json({ error: 'Coupon code is required.' });
+      return;
+    }
+    const email = typeof req.query.email === 'string' ? req.query.email.trim().toLowerCase() : '';
+    const phone =
+      typeof req.query.phone === 'string'
+        ? req.query.phone.replace(/\D+/g, '').slice(-10)
+        : '';
+
+    const allOrders = orderStore.listAllOrders();
+    let totalUsed = 0;
+    let customerUsed = 0;
+    for (const order of allOrders) {
+      const orderCode = (order.couponCode ?? '').trim().toUpperCase().replace(/\s+/g, '');
+      if (!orderCode || orderCode !== cleanCode) continue;
+      totalUsed += 1;
+      const orderEmail = (order.email ?? '').trim().toLowerCase();
+      const orderPhone = (order.phone ?? '').replace(/\D+/g, '').slice(-10);
+      if ((email && orderEmail === email) || (phone.length >= 6 && orderPhone === phone)) {
+        customerUsed += 1;
+      }
+    }
+    res.json({ code: cleanCode, totalUsed, customerUsed });
+  });
+
   app.get('/api/orders/customer', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const email = typeof req.query.email === 'string' ? req.query.email : undefined;
@@ -306,6 +337,27 @@ export function registerApiRoutes(
       serverGitHubConfigured: customerStore.isServerGitHubConfigured(),
       serverGitHubRepo: /^[^/\s]+\/[^/\s]+$/.test(rawServerRepo) ? rawServerRepo : '',
       serverGitHubBranch: rawServerBranch,
+    });
+  });
+
+  app.delete('/api/admin/customers/:customerId', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verified = authService.verifyBearerToken(req.headers.authorization);
+    if (!verified.valid) {
+      res.status(401).json({ error: 'Admin authentication required.' });
+      return;
+    }
+
+    const result = await customerStore.deleteCustomerAccount(req.params.customerId);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      deletedId: result.deletedId,
+      githubSynced: result.githubSynced ?? false,
     });
   });
 
@@ -423,6 +475,61 @@ export function registerApiRoutes(
 
     res.json({
       order: updated,
+      githubSynced: syncRes.synced,
+    });
+  });
+
+  app.delete('/api/admin/orders/:orderId', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verified = authService.verifyBearerToken(req.headers.authorization);
+    if (!verified.valid) {
+      res.status(401).json({ error: 'Admin authentication required.' });
+      return;
+    }
+
+    const cleanId = normalizeOrderId(req.params.orderId);
+    const deleted = orderStore.deleteOrder(cleanId);
+    if (!deleted) {
+      res.status(404).json({ error: 'Order ID not found.' });
+      return;
+    }
+
+    const syncRes = await orderStore.syncToGitHub(`Delete order #${cleanId}`);
+    res.json({
+      ok: true,
+      deletedOrderId: cleanId,
+      githubSynced: syncRes.synced,
+    });
+  });
+
+  app.post('/api/admin/orders/bulk-delete', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verified = authService.verifyBearerToken(req.headers.authorization);
+    if (!verified.valid) {
+      res.status(401).json({ error: 'Admin authentication required.' });
+      return;
+    }
+
+    const body = (req.body ?? {}) as { orderIds?: unknown };
+    if (!Array.isArray(body.orderIds)) {
+      res.status(400).json({ error: 'orderIds array is required.' });
+      return;
+    }
+
+    const rawIds = body.orderIds
+      .filter((id): id is string => typeof id === 'string')
+      .slice(0, 100);
+    const deletedOrderIds = orderStore.deleteOrders(rawIds);
+    const syncRes =
+      deletedOrderIds.length > 0
+        ? await orderStore.syncToGitHub(
+            `Delete ${deletedOrderIds.length} order${deletedOrderIds.length === 1 ? '' : 's'}`
+          )
+        : { synced: false };
+
+    res.json({
+      ok: true,
+      deletedOrderIds,
       githubSynced: syncRes.synced,
     });
   });

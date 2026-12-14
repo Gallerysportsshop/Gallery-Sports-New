@@ -8,16 +8,21 @@ import {
   calculateCartTotals,
   filterProducts,
   isProductInStock,
-  resolveProductPrice,
   resolveProductStock,
 } from '../data/shopData';
 import type { CartItem } from '../data/shopData';
+import { resolveEffectiveProductPricing } from '../data/promotionsLogic';
 
 interface ProductSearchModalProps {
   isOpen: boolean;
   cart: CartItem[];
   onClose: () => void;
-  onAddToCart: (product: ShopProduct, variant: string, quantity?: number) => void;
+  onAddToCart: (
+    product: ShopProduct,
+    variant: string,
+    quantity?: number,
+    pricingOverride?: { price: number; originalPrice?: number; discountBadge?: string }
+  ) => void;
   onOpenCart: () => void;
   onOpenShopPage: () => void;
 }
@@ -67,7 +72,19 @@ export function ProductSearchModal({
   const handleAdd = (product: ShopProduct) => {
     if (!isProductInStock(product)) return;
     const variant = getActiveVariant(product);
-    onAddToCart(product, variant, 1);
+    const pricing = resolveEffectiveProductPricing(product, variant, content.promotions);
+    onAddToCart(
+      product,
+      variant,
+      1,
+      pricing.hasDiscount
+        ? {
+            price: pricing.finalPrice,
+            originalPrice: pricing.originalPrice,
+            discountBadge: pricing.discountBadgeLabel,
+          }
+        : undefined
+    );
     setJustAddedId(product.id);
     setTimeout(() => {
       setJustAddedId((curr) => (curr === product.id ? null : curr));
@@ -216,7 +233,11 @@ export function ProductSearchModal({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {results.map((product) => {
                     const activeVariant = getActiveVariant(product);
-                    const activePrice = resolveProductPrice(product, activeVariant);
+                    const pricing = resolveEffectiveProductPricing(
+                      product,
+                      activeVariant,
+                      content.promotions
+                    );
                     const inStock = isProductInStock(product);
                     const stockCount = resolveProductStock(product);
                     const isAdded = justAddedId === product.id;
@@ -273,18 +294,30 @@ export function ProductSearchModal({
 
                         <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
                           <div>
-                            <p className="text-[11px] text-[#0A0A0A]/55 truncate">
-                              {categoryLabel} · {product.edition}
-                            </p>
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-[11px] text-[#0A0A0A]/55 truncate">
+                                {categoryLabel} · {product.edition}
+                              </p>
+                              {pricing.hasDiscount && (
+                                <span className="px-1.5 py-0.5 rounded-full bg-[#D1F7C4] text-[#008060] text-[10px] font-bold shrink-0">
+                                  {pricing.discountBadgeLabel}
+                                </span>
+                              )}
+                            </div>
                             <div className="mt-0.5 flex items-baseline justify-between gap-2">
                               <h3 className="text-[15px] font-medium text-[#0A0A0A] leading-snug truncate">
                                 {product.name}
                               </h3>
                               <span
                                 data-testid={`search-price-${product.id}`}
-                                className="text-[15px] font-semibold text-[#0A0A0A] tabular-nums shrink-0"
+                                className="text-[15px] font-semibold text-[#0A0A0A] tabular-nums shrink-0 inline-flex items-baseline gap-1.5"
                               >
-                                ৳{activePrice}
+                                {pricing.hasDiscount && (
+                                  <span className="text-[12px] font-normal text-[#0A0A0A]/45 line-through">
+                                    ৳{pricing.originalPrice}
+                                  </span>
+                                )}
+                                <span>৳{pricing.finalPrice}</span>
                               </span>
                             </div>
                           </div>

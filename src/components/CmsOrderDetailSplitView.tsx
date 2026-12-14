@@ -16,6 +16,7 @@ import {
   Printer,
   Send,
   Tag,
+  Trash2,
   Truck,
   X,
 } from 'lucide-react';
@@ -47,6 +48,7 @@ interface CmsOrderDetailSplitViewProps {
   autoSendWhatsApp: boolean;
   isSaving: boolean;
   isDispatchingPathao: boolean;
+  readOnly?: boolean;
   feedback?: { kind: 'success' | 'error'; message: string };
   onBack: () => void;
   onUpdateStatus: (
@@ -60,6 +62,7 @@ interface CmsOrderDetailSplitViewProps {
     patch: Record<string, unknown>
   ) => Promise<void>;
   onSendToPathao: (orderId: string) => Promise<void>;
+  onDeleteOrder?: (orderId: string) => Promise<void>;
 }
 
 export function CmsOrderDetailSplitView({
@@ -67,11 +70,13 @@ export function CmsOrderDetailSplitView({
   autoSendWhatsApp,
   isSaving,
   isDispatchingPathao,
+  readOnly = false,
   feedback,
   onBack,
   onUpdateStatus,
   onPatchDetails,
   onSendToPathao,
+  onDeleteOrder,
 }: CmsOrderDetailSplitViewProps) {
   const prefersReducedMotion = Boolean(useReducedMotion());
   const orderId = normalizeOrderId(order.orderId);
@@ -86,6 +91,7 @@ export function CmsOrderDetailSplitView({
   const [phoneDraft, setPhoneDraft] = useState(order.phone ?? '');
   const [tagInput, setTagInput] = useState('');
   const [showLabelModal, setShowLabelModal] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const paymentStatus = resolveOrderPaymentStatus(order);
   const fulfillmentStatus = resolveOrderFulfillmentStatus(order);
@@ -235,18 +241,56 @@ export function CmsOrderDetailSplitView({
           <button
             type="button"
             data-testid="order-detail-archive-btn"
-            disabled={isSaving}
+            disabled={isSaving || readOnly}
             onClick={() =>
               void onPatchDetails(orderId, {
                 archived: !order.archived,
                 activityNote: order.archived ? 'Order unarchived' : 'Order archived',
               })
             }
-            className="h-8 px-3 rounded-[8px] border border-[#D4D4D4] bg-white hover:bg-[#FAFAFA] text-[12.5px] font-medium text-[#616161] inline-flex items-center gap-1.5 cursor-pointer"
+            className="h-8 px-3 rounded-[8px] border border-[#D4D4D4] bg-white hover:bg-[#FAFAFA] disabled:opacity-50 text-[12.5px] font-medium text-[#616161] inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Archive className="w-3.5 h-3.5" />
             <span>{order.archived ? 'Unarchive' : 'Archive'}</span>
           </button>
+          {onDeleteOrder && !readOnly && (
+            confirmingDelete ? (
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="order-detail-confirm-delete-btn"
+                  disabled={isSaving}
+                  onClick={() => void onDeleteOrder(orderId)}
+                  className="h-8 px-3 rounded-[8px] bg-[#B91C1C] hover:bg-[#991B1B] text-white text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  {isSaving ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>Confirm delete</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingDelete(false)}
+                  className="h-8 px-2.5 rounded-[8px] border border-[#D4D4D4] bg-white hover:bg-[#FAFAFA] text-[12px] font-medium text-[#616161] cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                data-testid="order-detail-delete-btn"
+                disabled={isSaving}
+                onClick={() => setConfirmingDelete(true)}
+                className="h-8 px-3 rounded-[8px] border border-red-200 bg-white hover:bg-red-50 text-[12.5px] font-medium text-red-700 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete</span>
+              </button>
+            )
+          )}
         </div>
       </div>
 
@@ -304,6 +348,15 @@ export function CmsOrderDetailSplitView({
                       <p className="text-[11.5px] text-[#616161]">
                         Variant: {item.variant} · {formatBdt(item.price)} × {item.quantity}
                       </p>
+                      {item.bundleItems && item.bundleItems.length > 0 && (
+                        <ul className="mt-1 space-y-0.5 text-[11px] text-[#616161]">
+                          {item.bundleItems.map((comp, idx) => (
+                            <li key={`${comp.productId}-${idx}`}>
+                              • {comp.quantity * item.quantity}× {comp.name} ({comp.variant})
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
                   </div>
                   <p className="text-[13px] font-semibold text-[#1A1A1A] tabular-nums shrink-0">
@@ -446,10 +499,19 @@ export function CmsOrderDetailSplitView({
                 <span>Subtotal ({order.items.reduce((s, i) => s + i.quantity, 0)} items)</span>
                 <span className="tabular-nums">{formatBdt(order.subtotal)}</span>
               </div>
-              {(order.discountAmount ?? 0) > 0 && (
+              {((order.couponDiscount ?? order.discountAmount ?? 0) > 0) && (
                 <div className="flex justify-between text-[#008060]">
-                  <span>Discount {order.discountLabel ? `(${order.discountLabel})` : ''}</span>
-                  <span className="tabular-nums">-{formatBdt(order.discountAmount ?? 0)}</span>
+                  <span>
+                    Discount{' '}
+                    {order.couponCode
+                      ? `(Code: ${order.couponCode})`
+                      : order.discountLabel
+                      ? `(${order.discountLabel})`
+                      : ''}
+                  </span>
+                  <span className="tabular-nums">
+                    -{formatBdt(order.couponDiscount ?? order.discountAmount ?? 0)}
+                  </span>
                 </div>
               )}
               <div className="flex justify-between text-[#4A4A4A]">

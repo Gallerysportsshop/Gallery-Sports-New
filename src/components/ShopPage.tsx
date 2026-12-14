@@ -20,21 +20,31 @@ import {
   SortOption,
   isProductInStock,
   queryProducts,
-  resolveProductPrice,
   resolveProductStock,
 } from '../data/shopData';
+import { resolveEffectiveProductPricing } from '../data/promotionsLogic';
 import {
   computeEntranceDangleAngle,
   computeHoverTagAngle,
   computeRestingTagAngle,
   computeScrollTagSwing,
 } from '../data/shopMotion';
+import {
+  type AddBundlePayload,
+  StorefrontBundlesSection,
+} from './StorefrontBundlesSection';
 
 interface ShopPageProps {
   cartCount: number;
   initialProductId?: string | null;
   onClearInitialProduct?: () => void;
-  onAddToCart: (product: ShopProduct, variant: string, quantity?: number) => void;
+  onAddToCart: (
+    product: ShopProduct,
+    variant: string,
+    quantity?: number,
+    pricingOverride?: { price: number; originalPrice?: number; discountBadge?: string }
+  ) => void;
+  onAddBundleToCart?: (payload: AddBundlePayload) => void;
   onOpenCart: () => void;
 }
 
@@ -173,6 +183,7 @@ interface ShopProductCardProps {
   isJustAdded: boolean;
   smoothVelocity: MotionValue<number>;
   reducedMotion: boolean;
+  promotions?: import('../data/promotionsLogic').PromotionsConfig;
   onHoverChange: (hovered: boolean) => void;
   onSelectVariant: (variant: string) => void;
   onQuickAdd: (variant: string) => void;
@@ -189,6 +200,7 @@ function ShopProductCard({
   isJustAdded,
   smoothVelocity,
   reducedMotion,
+  promotions,
   onHoverChange,
   onSelectVariant,
   onQuickAdd,
@@ -199,7 +211,8 @@ function ShopProductCard({
   const isCardVisible = isTopPriorityRow || inView;
   const restingAngle = computeRestingTagAngle(cardIndex);
   const isSizeDock = product.variants.every((v) => v.length <= 3);
-  const displayPrice = resolveProductPrice(product, activeVariant);
+  const pricing = resolveEffectiveProductPricing(product, activeVariant, promotions);
+  const displayPrice = pricing.finalPrice;
   const inStock = isProductInStock(product);
   const isContainFit = product.imageFit === 'contain';
 
@@ -288,6 +301,15 @@ function ShopProductCard({
             />
           </div>
 
+          {pricing.hasDiscount && (
+            <span
+              data-testid={`product-discount-badge-${product.id}`}
+              className="absolute top-3 left-3 z-10 px-2.5 py-1 rounded-full bg-[#D1F7C4] text-[#008060] text-[11px] font-bold shadow-xs"
+            >
+              {pricing.discountBadgeLabel}
+            </span>
+          )}
+
           {/* Electric Lime Hover Aura Overlay */}
           <div
             aria-hidden="true"
@@ -362,13 +384,20 @@ function ShopProductCard({
 
         {/* Minimal Editorial Card Footer Below Photo */}
         <div className="mt-3.5">
-          <button
-            type="button"
-            onClick={onOpenQuickView}
-            className="text-left text-[17px] sm:text-[18px] font-medium leading-[1.25] tracking-[-0.02em] text-[#0A0A0A] group-hover:text-[#01233E] transition-colors cursor-pointer"
-          >
-            {product.name}
-          </button>
+          <div className="flex items-baseline justify-between gap-2">
+            <button
+              type="button"
+              onClick={onOpenQuickView}
+              className="text-left text-[17px] sm:text-[18px] font-medium leading-[1.25] tracking-[-0.02em] text-[#0A0A0A] group-hover:text-[#01233E] transition-colors cursor-pointer"
+            >
+              {product.name}
+            </button>
+            {pricing.hasDiscount && (
+              <span className="text-[12.5px] text-[#0A0A0A]/45 line-through tabular-nums shrink-0">
+                ৳{pricing.originalPrice}
+              </span>
+            )}
+          </div>
           <p className="mt-0.5 text-[13px] text-[#0A0A0A]/55">
             {categoryLabel} · {product.edition}
           </p>
@@ -383,6 +412,7 @@ export function ShopPage({
   initialProductId,
   onClearInitialProduct,
   onAddToCart,
+  onAddBundleToCart,
   onOpenCart,
 }: ShopPageProps) {
   const { content } = useCms();
@@ -433,7 +463,19 @@ export function ShopPage({
   const handleQuickAdd = (product: ShopProduct, quantity = 1, explicitVariant?: string) => {
     if (!isProductInStock(product)) return;
     const variant = explicitVariant ?? getActiveVariant(product);
-    onAddToCart(product, variant, quantity);
+    const pricing = resolveEffectiveProductPricing(product, variant, content.promotions);
+    onAddToCart(
+      product,
+      variant,
+      quantity,
+      pricing.hasDiscount
+        ? {
+            price: pricing.finalPrice,
+            originalPrice: pricing.originalPrice,
+            discountBadge: pricing.discountBadgeLabel,
+          }
+        : undefined
+    );
     setRecentlyAddedId(product.id);
     setTimeout(() => {
       setRecentlyAddedId((curr) => (curr === product.id ? null : curr));
@@ -698,6 +740,7 @@ export function ShopPage({
                             isJustAdded={recentlyAddedId === product.id}
                             smoothVelocity={smoothVelocity}
                             reducedMotion={prefersReducedMotion}
+                            promotions={content.promotions}
                             onHoverChange={(hovered) => {
                               if (hovered) {
                                 setHoveredProductId(product.id);
@@ -727,6 +770,17 @@ export function ShopPage({
             </AnimatePresence>
           )}
         </section>
+
+        {onAddBundleToCart && (content.promotions?.bundles?.length ?? 0) > 0 && (
+          <StorefrontBundlesSection
+            bundles={content.promotions?.bundles ?? []}
+            products={shopProducts}
+            variant="shop"
+            preferredVariants={selectedVariants}
+            onAddBundleToCart={onAddBundleToCart}
+            onOpenCart={onOpenCart}
+          />
+        )}
       </div>
 
       {/* Floating Bag Button when items > 0 */}
@@ -762,7 +816,12 @@ export function ShopPage({
               const activeProduct =
                 shopProducts.find((p) => p.id === quickViewProduct.id) ?? quickViewProduct;
               const activeQuickVariant = getActiveVariant(activeProduct);
-              const activeQuickPrice = resolveProductPrice(activeProduct, activeQuickVariant);
+              const quickPricing = resolveEffectiveProductPricing(
+                activeProduct,
+                activeQuickVariant,
+                content.promotions
+              );
+              const activeQuickPrice = quickPricing.finalPrice;
               const stockCount = resolveProductStock(activeProduct);
               const inStock = isProductInStock(activeProduct);
               const maxSelectableQty =
@@ -836,12 +895,24 @@ export function ShopPage({
                     <h3 className="mt-1.5 text-[24px] sm:text-[28px] font-medium leading-[1.15] tracking-[-0.025em]">
                       {activeProduct.name}
                     </h3>
-                    <p
-                      data-testid="quick-view-price"
-                      className="mt-2 inline-flex items-center px-3 py-1 rounded-lg bg-[#FFFE54] text-[18px] font-semibold tabular-nums"
-                    >
-                      ৳{activeQuickPrice}
-                    </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <p
+                        data-testid="quick-view-price"
+                        className="inline-flex items-center px-3 py-1 rounded-lg bg-[#FFFE54] text-[18px] font-semibold tabular-nums"
+                      >
+                        ৳{activeQuickPrice}
+                      </p>
+                      {quickPricing.hasDiscount && (
+                        <>
+                          <span className="text-[14px] text-[#0A0A0A]/45 line-through tabular-nums">
+                            ৳{quickPricing.originalPrice}
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-[#D1F7C4] text-[#008060] text-[11.5px] font-bold">
+                            {quickPricing.discountBadgeLabel}
+                          </span>
+                        </>
+                      )}
+                    </div>
                     <p className="mt-3 text-[14px] leading-[1.55] text-[#0A0A0A]/70">
                       {activeProduct.description}
                     </p>
@@ -970,6 +1041,24 @@ export function ShopPage({
                         : 'Stock Out'}
                     </button>
                   </div>
+
+                  {onAddBundleToCart && (
+                    <StorefrontBundlesSection
+                      bundles={content.promotions?.bundles ?? []}
+                      products={shopProducts}
+                      variant="quick-view"
+                      filterProductId={activeProduct.id}
+                      preferredVariants={{
+                        ...selectedVariants,
+                        [activeProduct.id]: activeQuickVariant,
+                      }}
+                      onAddBundleToCart={(payload) => {
+                        onAddBundleToCart(payload);
+                        setQuickViewProduct(null);
+                      }}
+                      onOpenCart={onOpenCart}
+                    />
+                  )}
                 </div>
               </motion.div>
             </div>

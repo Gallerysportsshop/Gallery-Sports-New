@@ -31,6 +31,7 @@ const VALID_SHOP_CATEGORIES: readonly ShopCategoryId[] = [
   'accessories',
   'indoor',
   'outdoor',
+  'bundle',
 ];
 
 function sanitizeShopCategory(raw: unknown): ShopCategoryId {
@@ -294,23 +295,63 @@ export function sanitizeNewOrderPayload(raw: unknown): CustomerOrderRecord | nul
   const items = rawItems
     .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
     .slice(0, 50)
-    .map((item) => ({
-      key: String(item.key ?? `${item.productId ?? 'item'}__${item.variant ?? 'default'}`).slice(0, 120),
-      productId: String(item.productId ?? 'item').slice(0, 80),
-      name: String(item.name ?? 'Sports Product').slice(0, 160),
-      category: sanitizeShopCategory(item.category),
-      variant: String(item.variant ?? 'Standard').slice(0, 60),
-      price: Math.max(0, Number(item.price) || 0),
-      image: String(item.image ?? '').slice(0, 300),
-      quantity: Math.max(1, Math.min(99, Math.floor(Number(item.quantity) || 1))),
-    }));
+    .map((item) => {
+      const bundleItems = Array.isArray(item.bundleItems)
+        ? item.bundleItems
+            .filter((b): b is Record<string, unknown> => Boolean(b && typeof b === 'object'))
+            .slice(0, 20)
+            .map((b) => ({
+              productId: String(b.productId ?? '').slice(0, 80),
+              name: String(b.name ?? 'Product').slice(0, 160),
+              variant: String(b.variant ?? 'Standard').slice(0, 60),
+              unitPrice: Math.max(0, Number(b.unitPrice) || 0),
+              quantity: Math.max(1, Math.min(99, Math.floor(Number(b.quantity) || 1))),
+            }))
+            .filter((b) => Boolean(b.productId))
+        : undefined;
+
+      return {
+        key: String(item.key ?? `${item.productId ?? 'item'}__${item.variant ?? 'default'}`).slice(0, 220),
+        productId: String(item.productId ?? 'item').slice(0, 80),
+        name: String(item.name ?? 'Sports Product').slice(0, 160),
+        category: sanitizeShopCategory(item.category),
+        variant: String(item.variant ?? 'Standard').slice(0, 220),
+        price: Math.max(0, Number(item.price) || 0),
+        ...(typeof item.originalPrice === 'number' && Number.isFinite(item.originalPrice)
+          ? { originalPrice: Math.max(0, Number(item.originalPrice)) }
+          : {}),
+        ...(typeof item.discountBadge === 'string' && item.discountBadge.trim()
+          ? { discountBadge: item.discountBadge.trim().slice(0, 60) }
+          : {}),
+        image: String(item.image ?? '').slice(0, 300),
+        quantity: Math.max(1, Math.min(99, Math.floor(Number(item.quantity) || 1))),
+        ...(typeof item.bundleId === 'string' && item.bundleId.trim()
+          ? { bundleId: item.bundleId.trim().slice(0, 80) }
+          : {}),
+        ...(typeof item.bundleTitle === 'string' && item.bundleTitle.trim()
+          ? { bundleTitle: item.bundleTitle.trim().slice(0, 160) }
+          : {}),
+        ...(bundleItems && bundleItems.length > 0 ? { bundleItems } : {}),
+      };
+    });
 
   if (items.length === 0) return null;
 
   const subtotal = Math.max(0, Number(payload.subtotal) || 0);
   const shipping = Math.max(0, Number(payload.shipping) || 0);
-  const discountAmount = Math.max(0, Number(payload.discountAmount) || 0);
-  const total = Math.max(0, Number(payload.total) || Math.max(0, subtotal - discountAmount + shipping));
+  const couponCode =
+    typeof payload.couponCode === 'string' && payload.couponCode.trim()
+      ? payload.couponCode.trim().toUpperCase().replace(/\s+/g, '').slice(0, 40)
+      : undefined;
+  const couponDiscount = Math.max(0, Number(payload.couponDiscount) || 0);
+  const discountAmount = Math.max(
+    0,
+    Number(payload.discountAmount) || couponDiscount || 0
+  );
+  const total = Math.max(
+    0,
+    Number(payload.total) || Math.max(0, subtotal - discountAmount + shipping)
+  );
   const { stageDates, estimatedDelivery } = buildInitialStageDates();
   const channel = sanitizeChannelInput(payload.channel);
   const paymentStatus = sanitizePaymentStatusInput(payload.paymentStatus);
@@ -324,6 +365,8 @@ export function sanitizeNewOrderPayload(raw: unknown): CustomerOrderRecord | nul
   const discountLabel =
     typeof payload.discountLabel === 'string' && payload.discountLabel.trim()
       ? payload.discountLabel.trim().slice(0, 80)
+      : couponCode
+      ? `Code: ${couponCode}`
       : undefined;
   const tags = Array.isArray(payload.tags)
     ? payload.tags
@@ -355,6 +398,8 @@ export function sanitizeNewOrderPayload(raw: unknown): CustomerOrderRecord | nul
     ...(paymentStatus ? { paymentStatus } : {}),
     ...(fulfillmentStatus ? { fulfillmentStatus } : {}),
     ...(deliveryMethod ? { deliveryMethod } : {}),
+    ...(couponCode ? { couponCode } : {}),
+    ...(couponDiscount > 0 ? { couponDiscount } : {}),
     ...(discountAmount > 0 ? { discountAmount } : {}),
     ...(discountLabel ? { discountLabel } : {}),
     ...(notes ? { notes } : {}),
@@ -697,6 +742,36 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
     return nextOrder;
   };
 
+  const deleteOrder = (orderId: string): boolean => {
+    const cleanId = normalizeOrderId(orderId);
+    if (!cleanId) return false;
+    const before = orders.length;
+    orders = orders.filter((o) => normalizeOrderId(o.orderId) !== cleanId);
+    if (orders.length === before) return false;
+    persist();
+    return true;
+  };
+
+  const deleteOrders = (orderIds: readonly string[]): string[] => {
+    const targetSet = new Set(
+      orderIds.map((id) => normalizeOrderId(id)).filter(Boolean)
+    );
+    if (targetSet.size === 0) return [];
+    const deleted: string[] = [];
+    orders = orders.filter((o) => {
+      const clean = normalizeOrderId(o.orderId);
+      if (targetSet.has(clean)) {
+        deleted.push(clean);
+        return false;
+      }
+      return true;
+    });
+    if (deleted.length > 0) {
+      persist();
+    }
+    return deleted;
+  };
+
   const applyPathaoWebhookUpdate = async (
     match: { consignmentId?: string; merchantOrderId?: string },
     update: {
@@ -829,6 +904,8 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
     findByCustomerIdentity,
     updateOrderStatus,
     updateOrderDetails,
+    deleteOrder,
+    deleteOrders,
     attachPathaoDispatch,
     applyPathaoWebhookUpdate,
     syncToGitHub,

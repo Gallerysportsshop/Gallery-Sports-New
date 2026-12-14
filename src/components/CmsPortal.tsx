@@ -30,6 +30,7 @@ import {
   Package,
   PanelLeft,
   PanelLeftClose,
+  Percent,
   Plus,
   Rocket,
   RotateCcw,
@@ -136,6 +137,7 @@ import { CmsDraftOrdersPanel } from './CmsDraftOrdersPanel';
 import { CmsOrdersPanel } from './CmsOrdersPanel';
 import { CmsOverviewPanel } from './CmsOverviewPanel';
 import { CmsPolicyEditorDrawer } from './CmsPolicyEditorDrawer';
+import { CmsPromotionsPanel, type PromotionsSubtab } from './CmsPromotionsPanel';
 import { CmsPurchaseOrdersPanel } from './CmsPurchaseOrdersPanel';
 import { CmsShippingLabelsPanel } from './CmsShippingLabelsPanel';
 import { CmsSystemPanel } from './CmsSystemPanel';
@@ -147,10 +149,12 @@ import { updateTotalStockForProduct } from '../data/inventoryWorkflowLogic';
 import {
   type AdminRoleType,
   mergePeopleContent,
+  resolveCustomerIdentityKey,
   resolveEffectiveAreaPermission,
   resolveFirstAccessibleRouteForRole,
   resolvePermissionScopeForRoute,
 } from '../data/peopleRoleLogic';
+import { mergePromotionsConfig } from '../data/promotionsLogic';
 
 type LegacyPageScope =
   | 'landing'
@@ -318,6 +322,28 @@ export function CmsPortal({
     }
   }, [adminEmail]);
 
+  useEffect(() => {
+    if (
+      activeModule === 'commerce' &&
+      activeSubtab === 'coupons' &&
+      adminToken &&
+      cachedOrders.length === 0
+    ) {
+      void fetch('/api/admin/orders', {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        cache: 'no-store',
+      })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const data = (await res.json()) as { orders?: CustomerOrderRecord[] };
+          if (Array.isArray(data.orders)) {
+            setCachedOrders(data.orders);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [activeModule, activeSubtab, adminToken, cachedOrders.length]);
+
   const toggleSidebarCollapsed = () => {
     setSidebarCollapsed((prev) => {
       const next = !prev;
@@ -358,6 +384,7 @@ export function CmsPortal({
       orders: targetGroup === 'orders',
       products: targetGroup === 'products',
       people: targetGroup === 'people',
+      promotions: targetGroup === 'promotions',
       content: targetGroup === 'content',
     });
     setLandingSubtab('All Sections');
@@ -399,6 +426,7 @@ export function CmsPortal({
           orders: targetGroup === 'orders',
           products: targetGroup === 'products',
           people: targetGroup === 'people',
+          promotions: targetGroup === 'promotions',
           content: targetGroup === 'content',
         });
       } else {
@@ -3987,6 +4015,38 @@ export function CmsPortal({
         subtab: 'team-roles',
       },
       {
+        id: 'nav-promo-discounts',
+        scope: 'products',
+        title: 'Discounts — Promotions',
+        subtitle: 'Automatic product & collection price discounts',
+        module: 'commerce',
+        subtab: 'discounts',
+      },
+      {
+        id: 'nav-promo-coupons',
+        scope: 'orders',
+        title: 'Coupons — Promotions',
+        subtitle: 'Promo codes, minimum spend & customer usage limits',
+        module: 'commerce',
+        subtab: 'coupons',
+      },
+      {
+        id: 'nav-promo-bundles',
+        scope: 'products',
+        title: 'Bundles & Combos — Promotions',
+        subtitle: 'Multi-item combo deals with special bundle pricing',
+        module: 'commerce',
+        subtab: 'bundles',
+      },
+      {
+        id: 'nav-promo-flash',
+        scope: 'orders',
+        title: 'Flash Campaigns & Free Shipping',
+        subtitle: 'Time-limited flash sales & free delivery threshold rules',
+        module: 'commerce',
+        subtab: 'flash-campaigns',
+      },
+      {
         id: 'nav-analytics-page',
         scope: 'orders',
         title: 'Sales & Fulfillment Analytics',
@@ -4067,6 +4127,12 @@ export function CmsPortal({
   const isPeopleActive =
     activeModule === 'commerce' &&
     (activeSubtab === 'customers' || activeSubtab === 'team-roles');
+  const isPromotionsActive =
+    activeModule === 'commerce' &&
+    (activeSubtab === 'discounts' ||
+      activeSubtab === 'coupons' ||
+      activeSubtab === 'bundles' ||
+      activeSubtab === 'flash-campaigns');
   const isContentActive = activeModule === 'storefront' || activeModule === 'assets';
   const isAnalyticsActive = activeModule === 'overview' && activeSubtab === 'analytics';
   const isHomeActive = activeModule === 'overview' && activeSubtab === 'summary';
@@ -4088,6 +4154,12 @@ export function CmsPortal({
       'customer-info'
     ) !== 'hidden';
   const canViewPeopleGroup = activeRole === 'owner' || canViewCustomerInfo;
+  const canViewPromotions =
+    resolveEffectiveAreaPermission(
+      activeRole,
+      peopleConfig.managerPermissions,
+      'promotions'
+    ) !== 'hidden';
   const canViewContent =
     resolveEffectiveAreaPermission(activeRole, peopleConfig.managerPermissions, 'content') !==
     'hidden';
@@ -5028,6 +5100,98 @@ export function CmsPortal({
               </div>
             )}
 
+            {/* Promotions (Expandable: Discounts, Coupons, Bundles & Combos, Flash Campaigns) */}
+            {canViewPromotions && (
+              <div>
+                <div
+                  className={`w-full flex items-center rounded-[8px] transition-colors ${
+                    sidebarCollapsed ? 'md:justify-center' : ''
+                  } ${
+                    isPromotionsActive
+                      ? 'bg-white text-[#1A1A1A] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                      : 'text-[#303030] hover:bg-black/[0.05]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    data-testid="sidebar-nav-promotions"
+                    title={sidebarCollapsed ? 'Promotions' : undefined}
+                    aria-label="Promotions"
+                    onClick={() => navigateTo('commerce', 'discounts')}
+                    className={`flex-1 min-w-0 flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] cursor-pointer text-left ${
+                      sidebarCollapsed ? 'md:justify-center md:px-0' : ''
+                    } ${isPromotionsActive ? 'font-semibold' : 'font-medium'}`}
+                  >
+                    <Percent className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
+                    <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
+                      Promotions
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="sidebar-toggle-promotions"
+                    aria-expanded={expandedSidebarGroups.promotions}
+                    aria-label={
+                      expandedSidebarGroups.promotions
+                        ? 'Minimize Promotions submenu'
+                        : 'Expand Promotions submenu'
+                    }
+                    title={
+                      expandedSidebarGroups.promotions
+                        ? 'Minimize Promotions'
+                        : 'Expand Promotions'
+                    }
+                    onClick={() =>
+                      setExpandedSidebarGroups((prev) =>
+                        toggleSidebarGroupExpanded(prev, 'promotions')
+                      )
+                    }
+                    className={`${
+                      sidebarCollapsed ? 'md:hidden ' : ''
+                    }mr-1 w-6 h-6 rounded-[6px] flex items-center justify-center text-[#616161] hover:text-[#1A1A1A] hover:bg-black/[0.06] shrink-0 cursor-pointer transition-colors`}
+                  >
+                    {expandedSidebarGroups.promotions ? (
+                      <Minus className="w-3.5 h-3.5" />
+                    ) : (
+                      <Plus className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+
+                {expandedSidebarGroups.promotions && (
+                  <div
+                    data-testid="sidebar-submenu-promotions"
+                    className={`${
+                      sidebarCollapsed ? 'md:hidden ' : ''
+                    }mt-0.5 pl-8 pr-1 space-y-0.5`}
+                  >
+                    {(
+                      [
+                        { id: 'discounts', label: 'Discounts' },
+                        { id: 'coupons', label: 'Coupons' },
+                        { id: 'bundles', label: 'Bundles & Combos' },
+                        { id: 'flash-campaigns', label: 'Flash Campaigns' },
+                      ] as const
+                    ).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        data-testid={`sidebar-subtab-${item.id}`}
+                        onClick={() => navigateTo('commerce', item.id)}
+                        className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                          activeModule === 'commerce' && activeSubtab === item.id
+                            ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
+                            : 'text-[#616161] hover:text-[#1A1A1A]'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Content (Storefront + Assets) with explicit + / - submenu toggle */}
             {canViewContent && (
               <div>
@@ -5503,6 +5667,7 @@ export function CmsPortal({
             <CmsOrdersPanel
               adminToken={adminToken}
               brandName={content.global.brandName}
+              readOnly={isReadOnlyAccess}
               initialSelectedOrderId={initialOrderDetailId}
               onClearInitialSelectedOrder={() => setInitialOrderDetailId(null)}
               onCreateOrder={() => {
@@ -5628,15 +5793,25 @@ export function CmsPortal({
               adminToken={adminToken}
               manualCustomers={peopleConfig.manualCustomers}
               customerNotesByKey={peopleConfig.customerNotesByKey}
+              removedCustomerKeys={peopleConfig.removedCustomerKeys ?? []}
               readOnly={isReadOnlyAccess}
               onAddManualCustomer={(nextCustomer) =>
                 safeUpdateContent((prev) => {
                   const prevPeople = mergePeopleContent(prev.people);
+                  const addedKey = resolveCustomerIdentityKey({
+                    email: nextCustomer.email,
+                    phone: nextCustomer.phone,
+                    fullName: nextCustomer.fullName,
+                    fallbackId: nextCustomer.id,
+                  });
                   return {
                     ...prev,
                     people: {
                       ...prevPeople,
                       manualCustomers: [nextCustomer, ...prevPeople.manualCustomers],
+                      removedCustomerKeys: (prevPeople.removedCustomerKeys ?? []).filter(
+                        (k) => k !== addedKey
+                      ),
                     },
                   };
                 })
@@ -5651,6 +5826,34 @@ export function CmsPortal({
                       manualCustomers: prevPeople.manualCustomers.filter(
                         (c) => c.id !== manualId
                       ),
+                    },
+                  };
+                })
+              }
+              onDeleteCustomerProfile={({ key, manualId, hideFromOrders }) =>
+                safeUpdateContent((prev) => {
+                  const prevPeople = mergePeopleContent(prev.people);
+                  const nextNotes = { ...prevPeople.customerNotesByKey };
+                  delete nextNotes[key];
+                  const nextRemoved = hideFromOrders
+                    ? Array.from(new Set([...(prevPeople.removedCustomerKeys ?? []), key]))
+                    : prevPeople.removedCustomerKeys ?? [];
+                  return {
+                    ...prev,
+                    people: {
+                      ...prevPeople,
+                      manualCustomers: prevPeople.manualCustomers.filter((c) => {
+                        if (manualId && c.id === manualId) return false;
+                        const candidateKey = resolveCustomerIdentityKey({
+                          email: c.email,
+                          phone: c.phone,
+                          fullName: c.fullName,
+                          fallbackId: c.id,
+                        });
+                        return candidateKey !== key;
+                      }),
+                      customerNotesByKey: nextNotes,
+                      removedCustomerKeys: nextRemoved,
                     },
                   };
                 })
@@ -5715,6 +5918,21 @@ export function CmsPortal({
                 })
               }
               onSwitchRole={handleSwitchActiveRole}
+            />
+          ) : !showSearchCardsOverride && isPromotionsActive ? (
+            <CmsPromotionsPanel
+              subtab={activeSubtab as PromotionsSubtab}
+              promotions={mergePromotionsConfig(content.promotions)}
+              products={content.shopPage.products}
+              categories={content.shopPage.categories}
+              orders={cachedOrders}
+              readOnly={isReadOnlyAccess}
+              onChangePromotions={(nextPromotions) =>
+                safeUpdateContent((prev) => ({
+                  ...prev,
+                  promotions: nextPromotions,
+                }))
+              }
             />
           ) : !showSearchCardsOverride && activeModule === 'system' ? (
             <CmsSystemPanel

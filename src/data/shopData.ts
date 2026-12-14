@@ -64,6 +64,14 @@ export interface ShopProduct {
   hubStock?: Record<string, number>;
 }
 
+export interface BundleCartComponent {
+  productId: string;
+  name: string;
+  variant: string;
+  unitPrice: number;
+  quantity: number;
+}
+
 export interface CartItem {
   key: string;
   productId: string;
@@ -71,8 +79,13 @@ export interface CartItem {
   category: ShopCategoryId;
   variant: string;
   price: number;
+  originalPrice?: number;
+  discountBadge?: string;
   image: string;
   quantity: number;
+  bundleId?: string;
+  bundleTitle?: string;
+  bundleItems?: BundleCartComponent[];
 }
 
 export interface CheckoutFormValues {
@@ -105,6 +118,10 @@ export interface OrderConfirmation {
   shipping: number;
   total: number;
   placedAt: string;
+  couponCode?: string;
+  couponDiscount?: number;
+  discountAmount?: number;
+  discountLabel?: string;
 }
 
 export const SHOP_ASSETS = {
@@ -580,16 +597,39 @@ export function addCartItem(
   cart: CartItem[],
   product: ShopProduct,
   variant: string,
-  quantity = 1
+  quantity = 1,
+  pricingOverride?: {
+    price: number;
+    originalPrice?: number;
+    discountBadge?: string;
+  }
 ): CartItem[] {
   const qtyToAdd = Math.max(1, Math.floor(quantity));
-  const resolvedPrice = resolveProductPrice(product, variant);
+  const resolvedPrice =
+    pricingOverride && typeof pricingOverride.price === 'number' && Number.isFinite(pricingOverride.price)
+      ? Math.max(0, Math.round(pricingOverride.price))
+      : resolveProductPrice(product, variant);
+  const originalPrice =
+    pricingOverride?.originalPrice && pricingOverride.originalPrice > resolvedPrice
+      ? Math.round(pricingOverride.originalPrice)
+      : undefined;
+  const discountBadge =
+    originalPrice && pricingOverride?.discountBadge?.trim()
+      ? pricingOverride.discountBadge.trim()
+      : undefined;
+
   const key = makeCartKey(product.id, variant);
   const existing = cart.find((item) => item.key === key);
   if (existing) {
     return cart.map((item) =>
       item.key === key
-        ? { ...item, price: resolvedPrice, quantity: item.quantity + qtyToAdd }
+        ? {
+            ...item,
+            price: resolvedPrice,
+            ...(originalPrice ? { originalPrice } : { originalPrice: undefined }),
+            ...(discountBadge ? { discountBadge } : { discountBadge: undefined }),
+            quantity: item.quantity + qtyToAdd,
+          }
         : item
     );
   }
@@ -602,8 +642,67 @@ export function addCartItem(
       category: product.category,
       variant,
       price: resolvedPrice,
+      ...(originalPrice ? { originalPrice } : {}),
+      ...(discountBadge ? { discountBadge } : {}),
       image: product.image,
       quantity: qtyToAdd,
+    },
+  ];
+}
+
+export function addBundleCartItem(
+  cart: CartItem[],
+  params: {
+    bundleId: string;
+    bundleTitle: string;
+    bundlePrice: number;
+    regularPrice: number;
+    image: string;
+    components: BundleCartComponent[];
+  }
+): CartItem[] {
+  const variantSummary = params.components
+    .map((c) => `${c.name} (${c.variant})`)
+    .join(' + ');
+  const key = `bundle:${params.bundleId}__${params.components
+    .map((c) => `${c.productId}:${c.variant}`)
+    .join('|')}`;
+  const price = Math.max(0, Math.round(params.bundlePrice));
+  const regular = Math.max(price, Math.round(params.regularPrice));
+  const savings = Math.max(0, regular - price);
+  const discountBadge = savings > 0 ? `Combo · Save ৳${savings}` : 'Combo Deal';
+
+  const existing = cart.find((item) => item.key === key);
+  if (existing) {
+    return cart.map((item) =>
+      item.key === key
+        ? {
+            ...item,
+            price,
+            originalPrice: regular > price ? regular : undefined,
+            discountBadge,
+            quantity: item.quantity + 1,
+          }
+        : item
+    );
+  }
+
+  return [
+    ...cart,
+    {
+      key,
+      productId: `bundle:${params.bundleId}`,
+      name: params.bundleTitle,
+      category: 'bundle',
+      variant: variantSummary,
+      price,
+      ...(regular > price ? { originalPrice: regular } : {}),
+      discountBadge,
+      image: params.image,
+      quantity: 1,
+      bundleId: params.bundleId,
+      bundleTitle: params.bundleTitle,
+      bundleItems: params.components,
     },
   ];
 }

@@ -157,162 +157,7 @@ export const DEFAULT_SHIPPING_SETTINGS: ShippingLabelSettings = {
   labelFormat: '4x6',
 };
 
-export const DEFAULT_DRAFT_ORDERS: DraftOrderRecord[] = [
-  {
-    id: 'draft-d108',
-    draftNumber: '#D108',
-    customerName: 'Nadia Rahman',
-    email: 'nadia.rahman@gallerysports.club',
-    phone: '+880 1711 004821',
-    address: 'House 18, Road 11, Banani',
-    city: 'Dhaka',
-    channel: 'WhatsApp',
-    items: [
-      {
-        id: 'line-d108-1',
-        productId: 'padelon-navy-match-jersey',
-        name: 'Padelon® Match Pro Jersey',
-        variant: 'L',
-        sku: 'GS-NMPJ-RSEY',
-        image: SHOP_ASSETS.jerseyMatch,
-        price: 1650,
-        quantity: 2,
-      },
-      {
-        id: 'line-d108-2',
-        productId: 'padelon-carbon-grip-pack',
-        name: 'Carbon Tack Overgrip Trio',
-        variant: '3-Pack',
-        sku: 'GS-CGPK-PACK',
-        image: SHOP_ASSETS.accessoriesKit,
-        price: 450,
-        quantity: 2,
-      },
-    ],
-    discountLabel: 'VIP10 · 10% team order',
-    discountAmount: 420,
-    shippingLabel: 'Pathao Express (Inside Dhaka)',
-    shippingCost: 80,
-    subtotal: 4200,
-    total: 3860,
-    paymentDueLater: true,
-    status: 'Invoice sent',
-    notes: 'WhatsApp custom kit order — include club crest sleeve print.',
-    tags: ['whatsapp-order', 'vip-customer', 'express'],
-    createdAt: '2026-12-13T05:15:00.000Z',
-    updatedAt: '2026-12-13T05:15:00.000Z',
-  },
-  {
-    id: 'draft-d107',
-    draftNumber: '#D107',
-    customerName: 'Corporate Cup Club (B2B)',
-    email: 'procurement@corporatecup.bd',
-    phone: '+880 1819 332109',
-    address: 'Level 6, Gulshan Avenue',
-    city: 'Dhaka',
-    channel: 'Phone Call',
-    items: [
-      {
-        id: 'line-d107-1',
-        productId: 'padelon-cobalt-training-kit',
-        name: 'AeroFlow Training Jersey',
-        variant: 'M',
-        sku: 'GS-AFTJ-RKIT',
-        image: SHOP_ASSETS.jerseyTraining,
-        price: 1450,
-        quantity: 6,
-      },
-      {
-        id: 'line-d107-2',
-        productId: 'padelon-carbon-tt-set',
-        name: 'Velocity 7-Ply Table Tennis Duo',
-        variant: 'Standard',
-        sku: 'GS-VTTD-TSET',
-        image: SHOP_ASSETS.indoorGames,
-        price: 2200,
-        quantity: 1,
-      },
-    ],
-    discountLabel: 'BULK500',
-    discountAmount: 500,
-    shippingLabel: 'Inside Dhaka Courier',
-    shippingCost: 80,
-    subtotal: 10900,
-    total: 10480,
-    paymentDueLater: true,
-    status: 'Open',
-    notes: 'Called Merul Badda desk for corporate tournament kit invoice.',
-    tags: ['b2b', 'phone-order'],
-    createdAt: '2026-12-13T03:30:00.000Z',
-    updatedAt: '2026-12-13T03:30:00.000Z',
-  },
-  {
-    id: 'draft-d106',
-    draftNumber: '#D106',
-    customerName: 'Arif Hossain',
-    email: 'arif.hossain@example.com',
-    phone: '+880 1912 778811',
-    address: 'Road 4, Sector 7, Uttara',
-    city: 'Dhaka',
-    channel: 'Facebook',
-    items: [
-      {
-        id: 'line-d106-1',
-        productId: 'padelon-tour-duffle-bag',
-        name: 'Club Heritage Court Duffle',
-        variant: '38L',
-        sku: 'GS-CHCD-FBAG',
-        image: SHOP_ASSETS.heroGear,
-        price: 3250,
-        quantity: 1,
-      },
-    ],
-    discountAmount: 0,
-    shippingLabel: 'Inside Dhaka',
-    shippingCost: 80,
-    subtotal: 3250,
-    total: 3330,
-    paymentDueLater: false,
-    status: 'Invoice sent',
-    notes: 'Facebook Page inbox order awaiting bKash confirmation.',
-    tags: ['facebook-inbox'],
-    createdAt: '2026-12-12T11:40:00.000Z',
-    updatedAt: '2026-12-12T11:40:00.000Z',
-  },
-  {
-    id: 'draft-d105',
-    draftNumber: '#D105',
-    customerName: 'Tania Chowdhury',
-    email: 'tania.c@example.com',
-    phone: '+880 1755 901234',
-    address: 'GEC Circle, Nasirabad',
-    city: 'Chattogram',
-    channel: 'WhatsApp',
-    items: [
-      {
-        id: 'line-d105-1',
-        productId: 'padelon-thermal-flask-kit',
-        name: 'Court Hydration & Band Kit',
-        variant: '750ml Set',
-        sku: 'GS-CHBK-FKIT',
-        image: SHOP_ASSETS.accessoriesKit,
-        price: 1150,
-        quantity: 2,
-      },
-    ],
-    discountAmount: 0,
-    shippingLabel: 'Outside Dhaka',
-    shippingCost: 150,
-    subtotal: 2300,
-    total: 2450,
-    paymentDueLater: true,
-    status: 'Open',
-    notes: 'Outside Dhaka COD request from WhatsApp catalog.',
-    tags: ['chattogram', 'cod'],
-    createdAt: '2026-12-12T08:18:00.000Z',
-    updatedAt: '2026-12-12T08:18:00.000Z',
-  },
-];
+export const DEFAULT_DRAFT_ORDERS: DraftOrderRecord[] = [];
 
 export function resolveOrderChannel(order: CustomerOrderRecord): OrderChannel {
   if (
@@ -599,7 +444,7 @@ export function formatBdt(amount: number): string {
 export function resolveEffectiveDraftOrders(
   draftOrders: readonly DraftOrderRecord[] | undefined
 ): DraftOrderRecord[] {
-  if (Array.isArray(draftOrders) && draftOrders.length > 0) {
+  if (Array.isArray(draftOrders)) {
     return [...draftOrders];
   }
   return [...DEFAULT_DRAFT_ORDERS];
@@ -797,15 +642,27 @@ export function buildOrderPayloadFromDraft(
 
 export function deductHubStockForOrderItems(params: {
   products: readonly ShopProduct[];
-  items: readonly Pick<DraftOrderLineItem, 'productId' | 'quantity'>[];
+  items: readonly {
+    productId?: string;
+    quantity: number;
+    bundleItems?: readonly { productId: string; quantity?: number }[];
+  }[];
   hubs?: readonly HubLocation[];
 }): ShopProduct[] {
   const hubs = params.hubs && params.hubs.length > 0 ? params.hubs : DEFAULT_HUBS;
   const qtyByProductId: Record<string, number> = {};
   for (const item of params.items) {
-    if (!item.productId) continue;
-    qtyByProductId[item.productId] =
-      (qtyByProductId[item.productId] ?? 0) + Math.max(1, Math.floor(Number(item.quantity) || 1));
+    const lineQty = Math.max(1, Math.floor(Number(item.quantity) || 1));
+    if (Array.isArray(item.bundleItems) && item.bundleItems.length > 0) {
+      for (const comp of item.bundleItems) {
+        if (!comp.productId) continue;
+        const compQty = Math.max(1, Math.floor(Number(comp.quantity) || 1));
+        qtyByProductId[comp.productId] =
+          (qtyByProductId[comp.productId] ?? 0) + lineQty * compQty;
+      }
+    } else if (item.productId) {
+      qtyByProductId[item.productId] = (qtyByProductId[item.productId] ?? 0) + lineQty;
+    }
   }
 
   return params.products.map((product) => {

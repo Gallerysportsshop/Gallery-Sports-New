@@ -9,6 +9,7 @@ import {
   Printer,
   RefreshCw,
   Search,
+  Trash2,
 } from 'lucide-react';
 import { formatOrderDateShort } from '../data/analyticsData';
 import {
@@ -41,6 +42,7 @@ import { PackingSlipsModal } from './CmsPrintableDocuments';
 interface CmsOrdersPanelProps {
   adminToken?: string;
   brandName?: string;
+  readOnly?: boolean;
   initialSelectedOrderId?: string | null;
   onClearInitialSelectedOrder?: () => void;
   onCreateOrder: () => void;
@@ -50,6 +52,7 @@ interface CmsOrdersPanelProps {
 export function CmsOrdersPanel({
   adminToken,
   brandName = 'Gallery Sports',
+  readOnly = false,
   initialSelectedOrderId,
   onClearInitialSelectedOrder,
   onCreateOrder,
@@ -71,6 +74,13 @@ export function CmsOrdersPanel({
 
   const [savingId, setSavingId] = useState<string | null>(null);
   const [dispatchingId, setDispatchingId] = useState<string | null>(null);
+  const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
+  const [confirmingBulkDelete, setConfirmingBulkDelete] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [actionBanner, setActionBanner] = useState<{
+    kind: 'success' | 'error';
+    message: string;
+  } | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<
     Record<string, { kind: 'success' | 'error'; message: string }>
   >({});
@@ -116,6 +126,12 @@ export function CmsOrdersPanel({
   useEffect(() => {
     void fetchOrders();
   }, [fetchOrders]);
+
+  useEffect(() => {
+    if (!loading) {
+      onOrdersLoaded?.(orders);
+    }
+  }, [orders, loading, onOrdersLoaded]);
 
   const kpis = useMemo(() => computeOrdersKpiSummary(orders), [orders]);
   const tabCounts = useMemo(() => buildOrderTabCounts(orders), [orders]);
@@ -184,13 +200,11 @@ export function CmsOrdersPanel({
         return;
       }
 
-      setOrders((prev) => {
-        const next = prev.map((item) =>
+      setOrders((prev) =>
+        prev.map((item) =>
           normalizeOrderId(item.orderId) === normalizedId ? data.order! : item
-        );
-        onOrdersLoaded?.(next);
-        return next;
-      });
+        )
+      );
       setSaveFeedback((prev) => ({
         ...prev,
         [normalizedId]: {
@@ -247,13 +261,11 @@ export function CmsOrdersPanel({
         return;
       }
 
-      setOrders((prev) => {
-        const next = prev.map((item) =>
+      setOrders((prev) =>
+        prev.map((item) =>
           normalizeOrderId(item.orderId) === normalizedId ? data.order! : item
-        );
-        onOrdersLoaded?.(next);
-        return next;
-      });
+        )
+      );
       setSaveFeedback((prev) => ({
         ...prev,
         [normalizedId]: {
@@ -311,13 +323,11 @@ export function CmsOrdersPanel({
         return;
       }
 
-      setOrders((prev) => {
-        const next = prev.map((item) =>
+      setOrders((prev) =>
+        prev.map((item) =>
           normalizeOrderId(item.orderId) === normalizedId ? data.order! : item
-        );
-        onOrdersLoaded?.(next);
-        return next;
-      });
+        )
+      );
       const cid = data.consignmentId || data.order.pathao?.consignmentId || '';
       setSaveFeedback((prev) => ({
         ...prev,
@@ -339,6 +349,100 @@ export function CmsOrdersPanel({
     }
   };
 
+  const handleDeleteOrder = async (orderId: string) => {
+    if (!adminToken || readOnly) return;
+    const normalizedId = normalizeOrderId(orderId);
+    setSavingId(normalizedId);
+    setActionBanner(null);
+    try {
+      const response = await fetch(
+        `/api/admin/orders/${encodeURIComponent(normalizedId)}`,
+        {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${adminToken}` },
+        }
+      );
+      const data = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: unknown;
+      };
+      if (!response.ok || !data.ok) {
+        const msg = extractSafeErrorMessage(data?.error, 'Failed to delete order.');
+        setSaveFeedback((prev) => ({
+          ...prev,
+          [normalizedId]: { kind: 'error', message: msg },
+        }));
+        setActionBanner({ kind: 'error', message: msg });
+        return;
+      }
+
+      setOrders((prev) =>
+        prev.filter((item) => normalizeOrderId(item.orderId) !== normalizedId)
+      );
+      setCheckedIds((prev) => {
+        const next = { ...prev };
+        delete next[normalizedId];
+        return next;
+      });
+      setConfirmingDeleteId(null);
+      if (selectedOrderId && normalizeOrderId(selectedOrderId) === normalizedId) {
+        setSelectedOrderId(null);
+      }
+      setActionBanner({ kind: 'success', message: `Deleted order #${normalizedId}.` });
+      window.setTimeout(() => setActionBanner(null), 3500);
+    } catch {
+      setActionBanner({ kind: 'error', message: 'Network error while deleting order.' });
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleBulkDeleteOrders = async (orderIds: string[]) => {
+    if (!adminToken || readOnly || orderIds.length === 0) return;
+    setBulkDeleting(true);
+    setActionBanner(null);
+    try {
+      const response = await fetch('/api/admin/orders/bulk-delete', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ orderIds }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        deletedOrderIds?: string[];
+        error?: unknown;
+      };
+      if (!response.ok || !data.ok) {
+        setActionBanner({
+          kind: 'error',
+          message: extractSafeErrorMessage(data?.error, 'Failed to delete selected orders.'),
+        });
+        return;
+      }
+
+      const deletedSet = new Set(
+        (data.deletedOrderIds ?? orderIds).map((id) => normalizeOrderId(id))
+      );
+      setOrders((prev) =>
+        prev.filter((o) => !deletedSet.has(normalizeOrderId(o.orderId)))
+      );
+      setCheckedIds({});
+      setConfirmingBulkDelete(false);
+      setActionBanner({
+        kind: 'success',
+        message: `Deleted ${deletedSet.size} order${deletedSet.size === 1 ? '' : 's'}.`,
+      });
+      window.setTimeout(() => setActionBanner(null), 3500);
+    } catch {
+      setActionBanner({ kind: 'error', message: 'Network error while deleting orders.' });
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
   const handleExportCsv = () => {
     const csv = buildOrdersCsv(filteredOrders);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -356,6 +460,7 @@ export function CmsOrdersPanel({
         key={normalizeOrderId(selectedOrder.orderId)}
         order={selectedOrder}
         autoSendWhatsApp
+        readOnly={readOnly}
         isSaving={savingId === normalizeOrderId(selectedOrder.orderId)}
         isDispatchingPathao={dispatchingId === normalizeOrderId(selectedOrder.orderId)}
         feedback={saveFeedback[normalizeOrderId(selectedOrder.orderId)]}
@@ -363,6 +468,7 @@ export function CmsOrdersPanel({
         onUpdateStatus={handleUpdateOrderStatus}
         onPatchDetails={handlePatchOrderDetails}
         onSendToPathao={handleSendToPathao}
+        onDeleteOrder={handleDeleteOrder}
       />
     );
   }
@@ -540,6 +646,20 @@ export function CmsOrdersPanel({
         </div>
       )}
 
+      {actionBanner && (
+        <div
+          role="status"
+          data-testid="orders-action-banner"
+          className={`rounded-[12px] px-4 py-2.5 text-[12.5px] font-medium border ${
+            actionBanner.kind === 'success'
+              ? 'bg-[#E3F5EE] border-[#B7E1D2] text-[#008060]'
+              : 'bg-red-50 border-red-200 text-red-700'
+          }`}
+        >
+          {actionBanner.message}
+        </div>
+      )}
+
       {/* Filter & Orders Table Card */}
       <motion.div
         {...cardMotion(4)}
@@ -621,6 +741,59 @@ export function CmsOrdersPanel({
           </div>
         </div>
 
+        {/* Bulk selection toolbar */}
+        {!readOnly && checkedOrders.length > 0 && (
+          <div
+            data-testid="orders-bulk-bar"
+            className="px-4 py-2.5 border-b border-[#EAEAEA] bg-[#FAFAFA] flex flex-wrap items-center justify-between gap-2"
+          >
+            <span className="text-[12px] font-medium text-[#1A1A1A] tabular-nums">
+              {checkedOrders.length} order{checkedOrders.length === 1 ? '' : 's'} selected
+            </span>
+            <div className="flex items-center gap-2">
+              {confirmingBulkDelete ? (
+                <>
+                  <button
+                    type="button"
+                    data-testid="orders-bulk-confirm-delete-btn"
+                    disabled={bulkDeleting}
+                    onClick={() =>
+                      void handleBulkDeleteOrders(
+                        checkedOrders.map((o) => normalizeOrderId(o.orderId))
+                      )
+                    }
+                    className="h-7 px-3 rounded-[7px] bg-[#B91C1C] hover:bg-[#991B1B] text-white text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    {bulkDeleting ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Trash2 className="w-3 h-3" />
+                    )}
+                    <span>Confirm delete ({checkedOrders.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingBulkDelete(false)}
+                    className="h-7 px-2.5 rounded-[7px] border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[12px] font-medium text-[#4A4A4A] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="orders-bulk-delete-btn"
+                  onClick={() => setConfirmingBulkDelete(true)}
+                  className="h-7 px-3 rounded-[7px] border border-red-200 bg-white hover:bg-red-50 text-red-700 text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>Delete selected</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Table Content */}
         {loading && orders.length === 0 ? (
           <div className="py-16 text-center">
@@ -665,7 +838,8 @@ export function CmsOrdersPanel({
                   <th className="py-2.5 px-3 font-medium">Total</th>
                   <th className="py-2.5 px-3 font-medium">Payment</th>
                   <th className="py-2.5 px-3 font-medium">Fulfillment</th>
-                  <th className="py-2.5 pl-3 pr-4 font-medium">Delivery</th>
+                  <th className="py-2.5 px-3 font-medium">Delivery</th>
+                  {!readOnly && <th className="py-2.5 pl-2 pr-4 font-medium text-right">Action</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EFEFEF] text-[12.5px]">
@@ -675,6 +849,8 @@ export function CmsOrdersPanel({
                   const fulfillment = resolveOrderFulfillmentStatus(order);
                   const channel = resolveOrderChannel(order);
                   const delivery = resolveOrderDeliveryMethod(order);
+                  const isRowConfirming = confirmingDeleteId === oid;
+                  const isRowDeleting = savingId === oid;
 
                   return (
                     <tr
@@ -749,9 +925,44 @@ export function CmsOrdersPanel({
                           {fulfillment}
                         </span>
                       </td>
-                      <td className="py-3 pl-3 pr-4 text-[#4A4A4A] whitespace-nowrap">
+                      <td className="py-3 px-3 text-[#4A4A4A] whitespace-nowrap">
                         {delivery}
                       </td>
+                      {!readOnly && (
+                        <td className="py-3 pl-2 pr-4 text-right whitespace-nowrap">
+                          {isRowConfirming ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                data-testid={`confirm-delete-order-btn-${oid}`}
+                                disabled={isRowDeleting}
+                                onClick={() => void handleDeleteOrder(oid)}
+                                className="h-7 px-2.5 rounded-[6px] bg-[#B91C1C] hover:bg-[#991B1B] text-white text-[11.5px] font-medium cursor-pointer disabled:opacity-60"
+                              >
+                                {isRowDeleting ? '...' : 'Confirm'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmingDeleteId(null)}
+                                className="h-7 px-2 rounded-[6px] border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[11.5px] text-[#616161] cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              aria-label={`Delete order #${oid}`}
+                              data-testid={`delete-order-btn-${oid}`}
+                              onClick={() => setConfirmingDeleteId(oid)}
+                              className="w-7 h-7 rounded-[6px] border border-transparent hover:border-red-200 hover:bg-red-50 text-[#737373] hover:text-red-700 inline-flex items-center justify-center transition-colors cursor-pointer"
+                              title="Delete order"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}

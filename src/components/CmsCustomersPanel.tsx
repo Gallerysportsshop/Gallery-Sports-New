@@ -38,9 +38,15 @@ interface CmsCustomersPanelProps {
   adminToken?: string;
   manualCustomers: ManualCustomerRecord[];
   customerNotesByKey: Record<string, string>;
+  removedCustomerKeys?: string[];
   readOnly?: boolean;
   onAddManualCustomer: (customer: ManualCustomerRecord) => void;
   onDeleteManualCustomer?: (manualId: string) => void;
+  onDeleteCustomerProfile?: (target: {
+    key: string;
+    manualId?: string;
+    hideFromOrders: boolean;
+  }) => void;
   onSaveCustomerNote: (customerKey: string, note: string, manualId?: string) => void;
   onOpenOrderDetail?: (orderId: string) => void;
 }
@@ -59,9 +65,11 @@ export function CmsCustomersPanel({
   adminToken,
   manualCustomers,
   customerNotesByKey,
+  removedCustomerKeys = [],
   readOnly = false,
   onAddManualCustomer,
   onDeleteManualCustomer,
+  onDeleteCustomerProfile,
   onSaveCustomerNote,
   onOpenOrderDetail,
 }: CmsCustomersPanelProps) {
@@ -86,11 +94,18 @@ export function CmsCustomersPanel({
   const [formError, setFormError] = useState<string | null>(null);
   const [formSavedBanner, setFormSavedBanner] = useState<string | null>(null);
 
-  // Selected profile drawer state
+  // Selected profile drawer & deletion state
   const [selectedProfileKey, setSelectedProfileKey] = useState<string | null>(null);
   const [drawerNoteDraft, setDrawerNoteDraft] = useState('');
   const [noteSavedToast, setNoteSavedToast] = useState(false);
   const [copiedAddress, setCopiedAddress] = useState(false);
+  const [confirmingDeleteKey, setConfirmingDeleteKey] = useState<string | null>(null);
+  const [deletingKey, setDeletingKey] = useState<string | null>(null);
+  const [confirmingDrawerDelete, setConfirmingDrawerDelete] = useState(false);
+  const [actionBanner, setActionBanner] = useState<{
+    kind: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
   const fetchCustomerSources = useCallback(async () => {
     if (!adminToken) {
@@ -152,8 +167,9 @@ export function CmsCustomersPanel({
         registeredCustomers,
         manualCustomers,
         notesByKey: customerNotesByKey,
+        removedCustomerKeys,
       }),
-    [orders, registeredCustomers, manualCustomers, customerNotesByKey]
+    [orders, registeredCustomers, manualCustomers, customerNotesByKey, removedCustomerKeys]
   );
 
   const filteredCustomers = useMemo(
@@ -197,6 +213,7 @@ export function CmsCustomersPanel({
       setDrawerNoteDraft(selectedProfile.note);
       setNoteSavedToast(false);
       setCopiedAddress(false);
+      setConfirmingDrawerDelete(false);
     }
   }, [selectedProfile]);
 
@@ -248,6 +265,62 @@ export function CmsCustomersPanel({
     }
   };
 
+  const handleDeleteCustomer = async (cust: UnifiedCustomerProfile) => {
+    if (readOnly) return;
+    setDeletingKey(cust.key);
+    setActionBanner(null);
+    try {
+      if (cust.registeredId && adminToken) {
+        const res = await fetch(
+          `/api/admin/customers/${encodeURIComponent(cust.registeredId)}`,
+          {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${adminToken}` },
+          }
+        );
+        if (!res.ok && res.status !== 404) {
+          const data = (await res.json().catch(() => ({}))) as { error?: unknown };
+          setActionBanner({
+            kind: 'error',
+            message: extractSafeErrorMessage(data?.error, 'Failed to delete customer account.'),
+          });
+          return;
+        }
+        setRegisteredCustomers((prev) =>
+          prev.filter((item) => item.id !== cust.registeredId)
+        );
+      }
+
+      if (onDeleteCustomerProfile) {
+        onDeleteCustomerProfile({
+          key: cust.key,
+          manualId: cust.manualId,
+          hideFromOrders: cust.orders.length > 0,
+        });
+      } else if (cust.manualId && onDeleteManualCustomer) {
+        onDeleteManualCustomer(cust.manualId);
+      }
+
+      if (selectedProfileKey === cust.key) {
+        setSelectedProfileKey(null);
+      }
+      setConfirmingDeleteKey(null);
+      setConfirmingDrawerDelete(false);
+      setActionBanner({
+        kind: 'success',
+        message: `Deleted customer ${cust.fullName}.`,
+      });
+      window.setTimeout(() => setActionBanner(null), 3500);
+    } catch {
+      setActionBanner({
+        kind: 'error',
+        message: 'Network error while deleting customer.',
+      });
+    } finally {
+      setDeletingKey(null);
+    }
+  };
+
   return (
     <div className="space-y-4" data-testid="cms-customers-panel">
       {/* Header */}
@@ -283,6 +356,20 @@ export function CmsCustomersPanel({
         >
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{error}</span>
+        </div>
+      )}
+
+      {actionBanner && (
+        <div
+          role="status"
+          data-testid="customers-action-banner"
+          className={`rounded-[12px] px-4 py-2.5 text-[12.5px] font-medium border ${
+            actionBanner.kind === 'success'
+              ? 'bg-[#E3F5EE] border-[#B7E1D2] text-[#008060]'
+              : 'bg-red-50 border-red-200 text-red-700'
+          }`}
+        >
+          {actionBanner.message}
         </div>
       )}
 
@@ -420,14 +507,48 @@ export function CmsCustomersPanel({
                         Last activity: {cust.lastActivity}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      data-testid={`mobile-view-profile-btn-${idx}`}
-                      onClick={() => setSelectedProfileKey(cust.key)}
-                      className="h-8 px-2.5 rounded-[8px] border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[12px] font-medium text-[#1A1A1A] shrink-0 cursor-pointer"
-                    >
-                      View profile
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        data-testid={`mobile-view-profile-btn-${idx}`}
+                        onClick={() => setSelectedProfileKey(cust.key)}
+                        className="h-8 px-2.5 rounded-[8px] border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[12px] font-medium text-[#1A1A1A] shrink-0 cursor-pointer"
+                      >
+                        View profile
+                      </button>
+                      {!readOnly &&
+                        (confirmingDeleteKey === cust.key ? (
+                          <>
+                            <button
+                              type="button"
+                              data-testid={`mobile-confirm-delete-customer-btn-${idx}`}
+                              disabled={deletingKey === cust.key}
+                              onClick={() => void handleDeleteCustomer(cust)}
+                              className="h-8 px-2.5 rounded-[8px] bg-[#B91C1C] hover:bg-[#991B1B] text-white text-[11.5px] font-medium cursor-pointer disabled:opacity-60"
+                            >
+                              {deletingKey === cust.key ? '...' : 'Confirm'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmingDeleteKey(null)}
+                              className="h-8 px-2 rounded-[8px] border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[11.5px] text-[#616161] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            aria-label={`Delete ${cust.fullName}`}
+                            data-testid={`mobile-delete-customer-btn-${idx}`}
+                            onClick={() => setConfirmingDeleteKey(cust.key)}
+                            className="w-8 h-8 rounded-[8px] border border-[#E3E3E3] bg-white hover:border-red-200 hover:bg-red-50 text-[#737373] hover:text-red-700 inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                            title="Delete customer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        ))}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -492,14 +613,48 @@ export function CmsCustomersPanel({
                           {cust.lastActivity}
                         </td>
                         <td className="py-3 px-5 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            data-testid={`view-profile-btn-${idx}`}
-                            onClick={() => setSelectedProfileKey(cust.key)}
-                            className="h-8 px-3 rounded-[8px] border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[12.5px] font-medium text-[#1A1A1A] transition-colors cursor-pointer"
-                          >
-                            View profile
-                          </button>
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              data-testid={`view-profile-btn-${idx}`}
+                              onClick={() => setSelectedProfileKey(cust.key)}
+                              className="h-8 px-3 rounded-[8px] border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[12.5px] font-medium text-[#1A1A1A] transition-colors cursor-pointer"
+                            >
+                              View profile
+                            </button>
+                            {!readOnly &&
+                              (confirmingDeleteKey === cust.key ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    data-testid={`confirm-delete-customer-btn-${idx}`}
+                                    disabled={deletingKey === cust.key}
+                                    onClick={() => void handleDeleteCustomer(cust)}
+                                    className="h-8 px-2.5 rounded-[8px] bg-[#B91C1C] hover:bg-[#991B1B] text-white text-[12px] font-medium cursor-pointer disabled:opacity-60"
+                                  >
+                                    {deletingKey === cust.key ? '...' : 'Confirm'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmingDeleteKey(null)}
+                                    className="h-8 px-2 rounded-[8px] border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[12px] text-[#616161] cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  aria-label={`Delete ${cust.fullName}`}
+                                  data-testid={`delete-customer-btn-${idx}`}
+                                  onClick={() => setConfirmingDeleteKey(cust.key)}
+                                  className="w-8 h-8 rounded-[8px] border border-[#D4D4D4] bg-white hover:border-red-200 hover:bg-red-50 text-[#737373] hover:text-red-700 inline-flex items-center justify-center transition-colors cursor-pointer"
+                                  title="Delete customer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              ))}
+                          </div>
                         </td>
                       </motion.tr>
                     ))}
@@ -964,18 +1119,40 @@ export function CmsCustomersPanel({
 
               {/* Drawer Footer */}
               <div className="px-5 py-3.5 border-t border-[#EAEAEA] bg-[#F7F7F7] flex items-center justify-between gap-2">
-                {!readOnly && selectedProfile.manualId && onDeleteManualCustomer ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onDeleteManualCustomer(selectedProfile.manualId!);
-                      setSelectedProfileKey(null);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] text-[12px] font-medium text-red-700 hover:bg-red-50 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Delete manual profile</span>
-                  </button>
+                {!readOnly ? (
+                  confirmingDrawerDelete ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        data-testid="drawer-confirm-delete-customer-btn"
+                        disabled={deletingKey === selectedProfile.key}
+                        onClick={() => void handleDeleteCustomer(selectedProfile)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] bg-[#B91C1C] hover:bg-[#991B1B] text-white text-[12px] font-medium cursor-pointer disabled:opacity-60"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>
+                          {deletingKey === selectedProfile.key ? 'Deleting...' : 'Confirm delete'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingDrawerDelete(false)}
+                        className="px-2.5 py-1.5 rounded-[8px] border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[12px] text-[#4A4A4A] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="drawer-delete-customer-btn"
+                      onClick={() => setConfirmingDrawerDelete(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] border border-red-200 bg-white text-[12px] font-medium text-red-700 hover:bg-red-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete customer</span>
+                    </button>
+                  )
                 ) : (
                   <span className="text-[12px] text-[#616161]">
                     Synced with Gallery Sports directory

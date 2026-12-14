@@ -634,11 +634,40 @@ export function createCustomerStore(
     return Boolean(token && /^[^/\s]+\/[^/\s]+$/.test(repo.replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '')));
   };
 
+  const deleteCustomerAccount = async (
+    customerId: string
+  ): Promise<{
+    ok: boolean;
+    status: number;
+    deletedId?: string;
+    error?: string;
+    githubSynced?: boolean;
+  }> => {
+    const cleanId = customerId.trim();
+    if (!cleanId) {
+      return { ok: false, status: 400, error: 'Customer ID is required.' };
+    }
+    const existing = accounts.find((a) => a.id === cleanId);
+    if (!existing) {
+      return { ok: false, status: 404, error: 'Customer account not found.' };
+    }
+    accounts = accounts.filter((a) => a.id !== cleanId);
+    persistLocal();
+    const syncRes = await syncCustomersToGitHubIfConfigured(accounts, env, fetchImpl);
+    return {
+      ok: true,
+      status: 200,
+      deletedId: cleanId,
+      githubSynced: syncRes.synced,
+    };
+  };
+
   return {
     signupCustomer,
     loginCustomer,
     verifyCustomerToken,
     updateCustomerProfile,
+    deleteCustomerAccount,
     logoutCustomer,
     listPublicAdminCustomers,
     listStoredAccounts,

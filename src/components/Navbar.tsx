@@ -1,8 +1,13 @@
-import { useRef, useState } from 'react';
-import { Search, ShoppingBag, User } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Search, ShoppingBag, User, Zap } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCms } from '../context/CmsContext';
 import { buildAnnouncementRepeatItems, recordLogoClick } from '../data/cmsData';
+import {
+  formatCountdownHms,
+  parsePromotionTimeMs,
+  resolveActiveFlashCampaign,
+} from '../data/promotionsLogic';
 
 type NavRoute =
   | 'home'
@@ -36,14 +41,36 @@ export function Navbar({
   const { content } = useCms();
   const { global } = content;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const logoClicksRef = useRef<number[]>([]);
+
+  const hasAnyFlashRule = (content.promotions?.flashCampaigns?.length ?? 0) > 0;
+  useEffect(() => {
+    if (!hasAnyFlashRule) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [hasAnyFlashRule]);
+
+  const activeFlashCampaign = resolveActiveFlashCampaign(content.promotions, nowMs);
+  const flashEndMs = activeFlashCampaign
+    ? parsePromotionTimeMs(activeFlashCampaign.endAt)
+    : null;
+  const flashCountdown =
+    flashEndMs !== null ? formatCountdownHms(flashEndMs - nowMs) : null;
+  const showFlashBanner = Boolean(
+    activeFlashCampaign && flashCountdown && !flashCountdown.isExpired
+  );
 
   const announcementSource =
     Array.isArray(global.announcementTexts) && global.announcementTexts.length > 0
       ? global.announcementTexts
       : [global.announcementText || ''];
   const cleanedAnnouncements = announcementSource.map((t) => t.trim()).filter(Boolean);
-  const showAnnouncement = Boolean(global.showAnnouncementBar && cleanedAnnouncements.length > 0);
+  const showAnnouncement = Boolean(
+    !showFlashBanner && global.showAnnouncementBar && cleanedAnnouncements.length > 0
+  );
+  const showTopStrip = showFlashBanner || showAnnouncement;
   const marqueeItems = showAnnouncement
     ? buildAnnouncementRepeatItems(cleanedAnnouncements, 8)
     : [];
@@ -165,7 +192,50 @@ export function Navbar({
 
   const isLightSubpage = currentRoute !== 'home';
 
+  const renderFlashBanner = (isMobile = false) => {
+    if (!showFlashBanner || !activeFlashCampaign || !flashCountdown) return null;
+    const labelText = activeFlashCampaign.bannerText || activeFlashCampaign.title;
+    const discountBadge =
+      activeFlashCampaign.value > 0
+        ? activeFlashCampaign.discountType === 'percentage'
+          ? `-${activeFlashCampaign.value}% OFF`
+          : `-৳${activeFlashCampaign.value} OFF`
+        : '';
+
+    return (
+      <button
+        type="button"
+        data-testid={isMobile ? 'mobile-flash-countdown-banner' : 'flash-countdown-banner'}
+        aria-label={`${labelText} ends in ${flashCountdown.formatted}. Open shop`}
+        onClick={() => {
+          setMobileMenuOpen(false);
+          onNavigate('shop');
+        }}
+        className={`w-full flex items-center justify-center gap-2 sm:gap-3 px-3 bg-[#0A0A0A] text-white border-b border-white/15 hover:bg-[#01233E] transition-colors cursor-pointer overflow-hidden ${
+          isMobile ? 'h-[32px] text-[11.5px]' : 'h-[36px] text-[12.5px]'
+        }`}
+      >
+        <span className="inline-flex items-center gap-1.5 min-w-0">
+          <Zap className="w-3.5 h-3.5 text-[#FFFE54] shrink-0 fill-[#FFFE54]" />
+          <span className="font-medium truncate">{labelText}</span>
+        </span>
+        {discountBadge && (
+          <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full bg-[#D1F7C4] text-[#008060] text-[10.5px] font-bold shrink-0">
+            {discountBadge}
+          </span>
+        )}
+        <span
+          data-testid={isMobile ? 'mobile-flash-countdown-timer' : 'flash-countdown-timer'}
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FFFE54] text-[#0A0A0A] font-bold tracking-[0.04em] tabular-nums shrink-0 text-[11px]"
+        >
+          {flashCountdown.formatted}
+        </span>
+      </button>
+    );
+  };
+
   const renderAnnouncementBar = (isMobile = false) => {
+    if (showFlashBanner) return renderFlashBanner(isMobile);
     if (!showAnnouncement) return null;
     const glassClass = isLightSubpage
       ? 'bg-white/75 backdrop-blur-xl text-[#0A0A0A] border-b border-black/[0.06] hover:text-[#01233E] focus-visible:ring-[#0A0A0A]'
@@ -215,8 +285,8 @@ export function Navbar({
 
   return (
     <>
-      {/* Desktop White Frosted Glass Top Offer Marquee Strip */}
-      {showAnnouncement && (
+      {/* Desktop White Frosted Glass Top Offer / Flash Campaign Strip */}
+      {showTopStrip && (
         <div className="hidden md:block absolute top-0 left-0 right-0 z-50">
           {renderAnnouncementBar(false)}
         </div>
@@ -225,7 +295,7 @@ export function Navbar({
       {/* Desktop Floating Glass Pill Navbar seamlessly matched with top white glass strip */}
       <header
         className={`hidden md:flex absolute left-0 right-0 z-50 justify-center px-6 pointer-events-none transition-[top] duration-200 ${
-          showAnnouncement ? 'top-[52px]' : 'top-6'
+          showTopStrip ? 'top-[52px]' : 'top-6'
         }`}
       >
         <nav

@@ -6,8 +6,8 @@ import { nextSlideIndex, prevSlideIndex } from '../data/padelonData';
 import {
   ShopProduct,
   getFeaturedProducts,
-  resolveProductPrice,
 } from '../data/shopData';
+import { resolveEffectiveProductPricing } from '../data/promotionsLogic';
 
 interface FeaturedProductsSectionProps {
   onSelectProduct: (product: ShopProduct) => void;
@@ -118,7 +118,11 @@ export function FeaturedProductsSection({
                 }
               >
                 {extendedProducts.map((product, idx) => {
-                  const basePrice = resolveProductPrice(product, product.variants[0]);
+                  const pricing = resolveEffectiveProductPricing(
+                    product,
+                    product.variants[0],
+                    content.promotions
+                  );
                   const isContain = product.imageFit === 'contain';
 
                   return (
@@ -148,9 +152,20 @@ export function FeaturedProductsSection({
                         }`}
                       />
 
+                      {pricing.hasDiscount && (
+                        <span className="absolute top-4 left-4 z-10 px-2.5 py-1 rounded-full bg-[#D1F7C4] text-[#008060] text-[11.5px] font-bold shadow-sm">
+                          {pricing.discountBadgeLabel}
+                        </span>
+                      )}
+
                       {/* Price Badge */}
-                      <span className="absolute top-4 right-4 z-10 px-3 py-1 rounded-full bg-[#FFFE54] text-[#0A0A0A] text-[13px] font-semibold tabular-nums shadow-sm">
-                        ৳{basePrice}
+                      <span className="absolute top-4 right-4 z-10 px-3 py-1 rounded-full bg-[#FFFE54] text-[#0A0A0A] text-[13px] font-semibold tabular-nums shadow-sm inline-flex items-center gap-1.5">
+                        {pricing.hasDiscount && (
+                          <span className="text-[11px] font-normal text-[#0A0A0A]/55 line-through">
+                            ৳{pricing.originalPrice}
+                          </span>
+                        )}
+                        <span>৳{pricing.finalPrice}</span>
                       </span>
                     </button>
                   );

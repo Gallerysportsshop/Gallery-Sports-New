@@ -6,6 +6,7 @@ import {
   Minus,
   Plus,
   ShoppingBag,
+  Tag,
   Trash2,
   X,
 } from 'lucide-react';
@@ -14,16 +15,23 @@ import {
   CartItem,
   CheckoutFormErrors,
   CheckoutFormValues,
-  FREE_SHIPPING_THRESHOLD,
   OrderConfirmation,
-  calculateCartTotals,
   validateCheckoutForm,
 } from '../data/shopData';
+import type { CustomerOrderRecord } from '../data/orderStatusCore';
+import {
+  type PromotionsConfig,
+  normalizeCouponCode,
+  resolveCartSummaryWithPromotions,
+  validateAndApplyCoupon,
+} from '../data/promotionsLogic';
 
 interface CartDrawerProps {
   isOpen: boolean;
   items: CartItem[];
   initialContact?: Partial<CheckoutFormValues>;
+  promotions?: PromotionsConfig;
+  existingOrders?: readonly CustomerOrderRecord[];
   onClose: () => void;
   onUpdateQuantity: (cartKey: string, delta: number) => void;
   onRemoveItem: (cartKey: string) => void;
@@ -40,6 +48,8 @@ export function CartDrawer({
   isOpen,
   items,
   initialContact,
+  promotions,
+  existingOrders = [],
   onClose,
   onUpdateQuantity,
   onRemoveItem,
@@ -60,8 +70,24 @@ export function CartDrawer({
     paymentMethod: 'card',
   });
   const [errors, setErrors] = useState<CheckoutFormErrors>({});
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCouponCode, setAppliedCouponCode] = useState('');
+  const [couponServerUsage, setCouponServerUsage] = useState<{
+    totalUsed: number;
+    customerUsed: number;
+  } | null>(null);
+  const [couponStatusError, setCouponStatusError] = useState<string | null>(null);
+  const [isCheckingCoupon, setIsCheckingCoupon] = useState(false);
 
-  const totals = calculateCartTotals(items);
+  const summary = resolveCartSummaryWithPromotions({
+    items,
+    promotions,
+    appliedCouponCode: appliedCouponCode || undefined,
+    customerEmail: formValues.email,
+    customerPhone: formValues.phone,
+    existingOrders,
+    serverUsageOverride: couponServerUsage,
+  });
 
   useEffect(() => {
     if (!isOpen || !initialContact) return;
@@ -94,6 +120,102 @@ export function CartDrawer({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, step, onClose]);
 
+  useEffect(() => {
+    if (!appliedCouponCode) return;
+    const cleanEmail = formValues.email.trim();
+    const cleanPhone = formValues.phone.trim();
+    if (!cleanEmail && !cleanPhone) return;
+
+    const controller = new AbortController();
+    const params = new URLSearchParams({ code: appliedCouponCode });
+    if (cleanEmail) params.set('email', cleanEmail);
+    if (cleanPhone) params.set('phone', cleanPhone);
+
+    void fetch(`/api/orders/coupon-usage?${params.toString()}`, {
+      signal: controller.signal,
+      cache: 'no-store',
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          totalUsed?: number;
+          customerUsed?: number;
+        };
+        if (typeof data.totalUsed === 'number') {
+          setCouponServerUsage({
+            totalUsed: data.totalUsed,
+            customerUsed: Number(data.customerUsed ?? 0),
+          });
+        }
+      })
+      .catch(() => {});
+
+    return () => controller.abort();
+  }, [appliedCouponCode, formValues.email, formValues.phone]);
+
+  const handleApplyCoupon = async () => {
+    const clean = normalizeCouponCode(couponInput);
+    if (!clean) {
+      setCouponStatusError('Enter a promo code first.');
+      return;
+    }
+
+    setIsCheckingCoupon(true);
+    let serverUsage: { totalUsed: number; customerUsed: number } | null = null;
+    try {
+      const params = new URLSearchParams({ code: clean });
+      if (formValues.email.trim()) params.set('email', formValues.email.trim());
+      if (formValues.phone.trim()) params.set('phone', formValues.phone.trim());
+      const res = await fetch(`/api/orders/coupon-usage?${params.toString()}`, {
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          totalUsed?: number;
+          customerUsed?: number;
+        };
+        if (typeof data.totalUsed === 'number') {
+          serverUsage = {
+            totalUsed: data.totalUsed,
+            customerUsed: Number(data.customerUsed ?? 0),
+          };
+        }
+      }
+    } catch {
+      // Fallback to local validation if offline
+    } finally {
+      setIsCheckingCoupon(false);
+    }
+
+    const result = validateAndApplyCoupon(clean, {
+      subtotal: summary.subtotal,
+      promotions,
+      customerEmail: formValues.email,
+      customerPhone: formValues.phone,
+      existingOrders,
+      serverUsageOverride: serverUsage,
+    });
+
+    if (!result.valid) {
+      setCouponStatusError(result.error ?? `Promo code "${clean}" cannot be applied.`);
+      setAppliedCouponCode('');
+      setCouponServerUsage(null);
+      return;
+    }
+
+    setAppliedCouponCode(result.normalizedCode);
+    setCouponServerUsage(serverUsage);
+    setCouponStatusError(null);
+    setCouponInput(result.normalizedCode);
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCouponCode('');
+    setCouponServerUsage(null);
+    setCouponStatusError(null);
+    setCouponInput('');
+  };
+
   const handleFieldChange = (field: keyof CheckoutFormValues, value: string) => {
     setFormValues((prev) => ({ ...prev, [field]: value }));
     if (errors[field as keyof CheckoutFormErrors]) {
@@ -109,6 +231,11 @@ export function CartDrawer({
       return;
     }
 
+    if (appliedCouponCode && summary.couponError) {
+      setCouponStatusError(summary.couponError);
+      return;
+    }
+
     const orderNum = Math.floor(1000 + Math.random() * 9000);
     const nextConfirmation: OrderConfirmation = {
       orderId: `PDL-${orderNum}`,
@@ -119,9 +246,17 @@ export function CartDrawer({
       city: formValues.city.trim(),
       paymentMethod: formValues.paymentMethod,
       items: [...items],
-      subtotal: totals.subtotal,
-      shipping: totals.shipping,
-      total: totals.total,
+      subtotal: summary.subtotal,
+      shipping: summary.shipping,
+      total: summary.total,
+      ...(summary.appliedCouponCode && summary.couponDiscount > 0
+        ? {
+            couponCode: summary.appliedCouponCode,
+            couponDiscount: summary.couponDiscount,
+            discountAmount: summary.couponDiscount,
+            discountLabel: `Code: ${summary.appliedCouponCode}`,
+          }
+        : {}),
       placedAt: new Date().toLocaleDateString('en-US', {
         month: 'short',
         day: 'numeric',
@@ -131,6 +266,7 @@ export function CartDrawer({
     setConfirmation(nextConfirmation);
     onOrderComplete?.(nextConfirmation);
     setErrors({});
+    handleRemoveCoupon();
     onClearCart();
     setStep('confirmed');
   };
@@ -171,7 +307,7 @@ export function CartDrawer({
                   </button>
                 )}
                 <h2 className="text-[22px] font-medium tracking-[-0.025em]">
-                  {step === 'cart' && `Your Bag (${totals.itemCount})`}
+                  {step === 'cart' && `Your Bag (${summary.itemCount})`}
                   {step === 'checkout' && 'Checkout Details'}
                   {step === 'confirmed' && 'Order Confirmed'}
                 </h2>
@@ -221,6 +357,18 @@ export function CartDrawer({
                         </span>
                       </div>
                     ))}
+                    {confirmation.couponCode && (confirmation.couponDiscount ?? 0) > 0 && (
+                      <div className="flex items-center justify-between text-[13px] text-[#008060] font-medium tabular-nums">
+                        <span>Promo Code ({confirmation.couponCode})</span>
+                        <span>-৳{confirmation.couponDiscount}</span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between text-[13px] text-[#0A0A0A]/70 tabular-nums">
+                      <span>Delivery</span>
+                      <span>
+                        {confirmation.shipping === 0 ? 'FREE (৳0)' : `৳${confirmation.shipping}`}
+                      </span>
+                    </div>
                     <div className="pt-3 border-t border-black/10 flex items-center justify-between text-[15px] font-medium tabular-nums">
                       <span>Total Paid ({confirmation.paymentMethod === 'cod' ? 'Cash on Delivery' : 'Card'})</span>
                       <span>৳{confirmation.total}</span>
@@ -275,21 +423,36 @@ export function CartDrawer({
                 </div>
               ) : step === 'cart' ? (
                 <div className="space-y-5">
-                  {/* Free Shipping Progress Strip */}
-                  <div className="rounded-2xl bg-[#F4F6F8] p-4">
+                  {/* Dynamic Free Delivery Progress Strip */}
+                  <div
+                    data-testid="free-shipping-progress-card"
+                    className="rounded-2xl bg-[#F4F6F8] p-4"
+                  >
                     <p className="text-[13px] text-[#0A0A0A]/80 tabular-nums">
-                      {totals.freeShippingRemaining === 0
-                        ? 'Complimentary express club shipping unlocked.'
-                        : `Add ৳${totals.freeShippingRemaining} more for free express shipping (over ৳${FREE_SHIPPING_THRESHOLD}).`}
+                      {!summary.freeShippingEnabled
+                        ? `Standard delivery fee: ৳${summary.shipping}`
+                        : summary.isFreeShippingUnlocked
+                        ? 'Free Delivery unlocked (৳0)!'
+                        : `Add ৳${summary.freeShippingRemaining} more to unlock Free Delivery!`}
                     </p>
-                    <div className="mt-2.5 h-1.5 w-full rounded-full bg-black/10 overflow-hidden">
-                      <div
-                        className="h-full bg-[#FFFE54] rounded-full transition-all duration-300"
-                        style={{
-                          width: `${Math.min(100, Math.round((totals.subtotal / FREE_SHIPPING_THRESHOLD) * 100))}%`,
-                        }}
-                      />
-                    </div>
+                    {summary.freeShippingEnabled && (
+                      <div className="mt-2.5 h-1.5 w-full rounded-full bg-black/10 overflow-hidden">
+                        <div
+                          className="h-full bg-[#FFFE54] rounded-full transition-all duration-300"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              summary.freeShippingThreshold > 0
+                                ? Math.round(
+                                    (summary.afterDiscountSubtotal / summary.freeShippingThreshold) *
+                                      100
+                                  )
+                                : 100
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    )}
                   </div>
 
                   {/* Line Items */}
@@ -308,12 +471,24 @@ export function CartDrawer({
                         <div className="flex-1 min-w-0 flex flex-col justify-between">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <h4 className="text-[15px] font-medium tracking-[-0.01em] truncate">
-                                {item.name}
-                              </h4>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <h4 className="text-[15px] font-medium tracking-[-0.01em] truncate">
+                                  {item.name}
+                                </h4>
+                                {item.discountBadge && (
+                                  <span className="px-2 py-0.5 rounded-full bg-[#D1F7C4] text-[#008060] text-[10.5px] font-semibold">
+                                    {item.discountBadge}
+                                  </span>
+                                )}
+                              </div>
                               <p className="text-[12px] text-[#0A0A0A]/60 mt-0.5">
                                 Option: {item.variant}
                               </p>
+                              {item.bundleItems && item.bundleItems.length > 0 && (
+                                <p className="text-[11px] text-[#0A0A0A]/55 mt-0.5">
+                                  Combo includes {item.bundleItems.length} products
+                                </p>
+                              )}
                             </div>
                             <button
                               type="button"
@@ -348,9 +523,16 @@ export function CartDrawer({
                               </button>
                             </div>
 
-                            <span className="text-[15px] font-medium tabular-nums">
-                              ৳{item.price * item.quantity}
-                            </span>
+                            <div className="text-right tabular-nums">
+                              {item.originalPrice && item.originalPrice > item.price && (
+                                <span className="mr-1.5 text-[12px] text-[#0A0A0A]/45 line-through">
+                                  ৳{item.originalPrice * item.quantity}
+                                </span>
+                              )}
+                              <span className="text-[15px] font-medium">
+                                ৳{item.price * item.quantity}
+                              </span>
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -491,18 +673,97 @@ export function CartDrawer({
             ) : (
               items.length > 0 && (
                 <div className="p-6 border-t border-black/10 bg-[#F4F6F8]/60 space-y-4">
+                  {/* Promo / Coupon Code Input */}
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="cart-coupon-input"
+                      className="flex items-center gap-1.5 text-[12px] font-medium text-[#0A0A0A]/75"
+                    >
+                      <Tag className="w-3.5 h-3.5" />
+                      <span>Promo / Coupon Code</span>
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        id="cart-coupon-input"
+                        data-testid="coupon-code-input"
+                        type="text"
+                        placeholder="Enter promo code (e.g. SAVE15)"
+                        value={couponInput}
+                        onChange={(e) => {
+                          setCouponInput(e.target.value.toUpperCase());
+                          if (couponStatusError) setCouponStatusError(null);
+                        }}
+                        className="flex-1 h-9 px-3 rounded-xl bg-white border border-black/15 text-[13px] font-medium uppercase tracking-wide text-[#0A0A0A] placeholder:normal-case placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-[#01233E]"
+                      />
+                      {summary.appliedCouponCode ? (
+                        <button
+                          type="button"
+                          data-testid="remove-coupon-btn"
+                          onClick={handleRemoveCoupon}
+                          className="h-9 px-3.5 rounded-xl border border-black/15 bg-white hover:bg-black/5 text-[12.5px] font-medium text-[#0A0A0A] cursor-pointer shrink-0"
+                        >
+                          Remove
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          data-testid="apply-coupon-btn"
+                          disabled={isCheckingCoupon}
+                          onClick={() => void handleApplyCoupon()}
+                          className="h-9 px-4 rounded-xl bg-[#0A0A0A] hover:bg-[#01233E] text-white text-[12.5px] font-medium cursor-pointer shrink-0 disabled:opacity-60"
+                        >
+                          {isCheckingCoupon ? 'Checking...' : 'Apply'}
+                        </button>
+                      )}
+                    </div>
+                    {(couponStatusError || summary.couponError) && (
+                      <p
+                        data-testid="coupon-error-msg"
+                        className="text-[12px] text-red-600 font-medium"
+                      >
+                        {couponStatusError ?? summary.couponError}
+                      </p>
+                    )}
+                    {summary.appliedCouponCode && summary.couponDiscount > 0 && (
+                      <p
+                        data-testid="coupon-applied-msg"
+                        className="text-[12px] text-[#008060] font-medium"
+                      >
+                        Code &ldquo;{summary.appliedCouponCode}&rdquo; applied (-৳
+                        {summary.couponDiscount})
+                      </p>
+                    )}
+                  </div>
+
                   <div className="space-y-1.5 text-[14px] tabular-nums">
                     <div className="flex items-center justify-between text-[#0A0A0A]/70">
                       <span>Subtotal</span>
-                      <span>৳{totals.subtotal}</span>
+                      <span>৳{summary.subtotal}</span>
                     </div>
+                    {summary.automaticOrBundleSavings > 0 && (
+                      <div className="flex items-center justify-between text-[#008060] text-[13px]">
+                        <span>Deal &amp; Combo Savings</span>
+                        <span>-৳{summary.automaticOrBundleSavings}</span>
+                      </div>
+                    )}
+                    {summary.appliedCouponCode && summary.couponDiscount > 0 && (
+                      <div
+                        data-testid="cart-coupon-discount-row"
+                        className="flex items-center justify-between text-[#008060] font-medium"
+                      >
+                        <span>Coupon (Code: {summary.appliedCouponCode})</span>
+                        <span>- ৳{summary.couponDiscount}</span>
+                      </div>
+                    )}
                     <div className="flex items-center justify-between text-[#0A0A0A]/70">
-                      <span>Shipping</span>
-                      <span>{totals.shipping === 0 ? 'Free' : `৳${totals.shipping}`}</span>
+                      <span>Delivery</span>
+                      <span data-testid="cart-shipping-value">
+                        {summary.shipping === 0 ? 'FREE (৳0)' : `৳${summary.shipping}`}
+                      </span>
                     </div>
                     <div className="pt-2 border-t border-black/10 flex items-center justify-between text-[16px] font-medium text-[#0A0A0A]">
                       <span>Total</span>
-                      <span>৳{totals.total}</span>
+                      <span data-testid="cart-total-value">৳{summary.total}</span>
                     </div>
                   </div>
 
@@ -523,7 +784,7 @@ export function CartDrawer({
                       form="shop-checkout-form"
                       className="group w-full h-[52px] pl-5 pr-1.5 rounded-full bg-[#FFFE54] hover:bg-[#FFFE54] text-[#0A0A0A] text-[14px] font-medium flex items-center justify-between transition-colors cursor-pointer"
                     >
-                      <span>Complete Order · ৳{totals.total}</span>
+                      <span>Complete Order · ৳{summary.total}</span>
                       <span className="w-10 h-10 rounded-full bg-[#0A0A0A] text-white flex items-center justify-center transition-transform duration-200 group-hover:translate-x-0.5">
                         <ArrowRight className="w-4 h-4" />
                       </span>

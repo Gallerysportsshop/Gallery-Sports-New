@@ -2524,6 +2524,7 @@ test('Multi-hub stock helpers, Purchase Order receiving, and Hub/Vendor transfer
 import {
   DEFAULT_DRAFT_ORDERS,
   DEFAULT_SHIPPING_SETTINGS,
+  type DraftOrderRecord,
   buildBulkLabelInfoForOrder,
   buildOrderPayloadFromDraft,
   buildOrderTabCounts,
@@ -2620,7 +2621,69 @@ test('Orders KPI computation, tab counts, channel filtering, and sorting work ac
 });
 
 test('Draft order totals, live conversion, and hub stock deduction synchronize cleanly', () => {
-  assert.equal(nextDraftNumber(DEFAULT_DRAFT_ORDERS), '#D109');
+  assert.equal(DEFAULT_DRAFT_ORDERS.length, 0);
+
+  const sampleDrafts: DraftOrderRecord[] = [
+    {
+      id: 'draft-108',
+      draftNumber: '#D108',
+      createdAt: '2026-12-13T09:10:00Z',
+      updatedAt: '2026-12-13T09:10:00Z',
+      customerName: 'Nadia Rahman',
+      email: 'nadia@test.club',
+      phone: '01711001122',
+      address: 'House 18, Road 11, Banani',
+      city: 'Dhaka',
+      channel: 'WhatsApp',
+      status: 'Invoice sent',
+      items: [
+        {
+          id: 'item-1',
+          productId: SHOP_PRODUCTS[0].id,
+          name: SHOP_PRODUCTS[0].name,
+          variant: SHOP_PRODUCTS[0].variants[0] ?? 'Standard',
+          sku: 'GS-001',
+          price: 1650,
+          quantity: 2,
+          image: SHOP_PRODUCTS[0].image,
+        },
+      ],
+      subtotal: 3300,
+      discountLabel: '',
+      discountAmount: 0,
+      shippingLabel: 'Pathao Express',
+      shippingCost: 60,
+      total: 3360,
+      paymentDueLater: false,
+      tags: ['whatsapp-order'],
+      notes: '',
+    },
+    {
+      id: 'draft-107',
+      draftNumber: '#D107',
+      createdAt: '2026-12-12T08:00:00Z',
+      updatedAt: '2026-12-12T08:00:00Z',
+      customerName: 'Corporate Cup Club',
+      email: 'events@club.test',
+      phone: '01711002233',
+      address: 'Gulshan 2',
+      city: 'Dhaka',
+      channel: 'Phone Call',
+      status: 'Open',
+      items: [],
+      subtotal: 1200,
+      discountLabel: '',
+      discountAmount: 0,
+      shippingLabel: 'Inside Dhaka',
+      shippingCost: 0,
+      total: 1200,
+      paymentDueLater: true,
+      tags: [],
+      notes: '',
+    },
+  ];
+
+  assert.equal(nextDraftNumber(sampleDrafts), '#D109');
   assert.equal(nextLiveOrderId(DEMO_SEED_ORDERS), 'PDL-1043');
 
   const totals = calculateDraftTotals({
@@ -2634,12 +2697,12 @@ test('Draft order totals, live conversion, and hub stock deduction synchronize c
   assert.equal(totals.subtotal, 3750);
   assert.equal(totals.total, 3580);
 
-  const draftKpis = computeDraftKpis(DEFAULT_DRAFT_ORDERS);
-  assert.equal(draftKpis.openDraftsCount, 4);
-  assert.equal(draftKpis.invoicesSentCount, 2);
-  assert.equal(filterDraftOrders(DEFAULT_DRAFT_ORDERS, { query: 'Nadia' }).length, 1);
+  const draftKpis = computeDraftKpis(sampleDrafts);
+  assert.equal(draftKpis.openDraftsCount, 2);
+  assert.equal(draftKpis.invoicesSentCount, 1);
+  assert.equal(filterDraftOrders(sampleDrafts, { query: 'Nadia' }).length, 1);
 
-  const payload = buildOrderPayloadFromDraft(DEFAULT_DRAFT_ORDERS[0], {
+  const payload = buildOrderPayloadFromDraft(sampleDrafts[0], {
     orderId: 'PDL-1099',
     markAsPaid: true,
     products: SHOP_PRODUCTS,
@@ -2709,6 +2772,7 @@ import {
   mergeUnifiedCustomerDirectory,
   resolveEffectiveAreaPermission,
   resolveFirstAccessibleRouteForRole,
+  resolvePermissionScopeForRoute,
   resolveVisibleManagerPreviewItems,
   validateManualCustomerInput,
 } from './peopleRoleLogic';
@@ -2809,6 +2873,523 @@ test('peopleRoleLogic updates Manager preview items dynamically and enforces own
   assert.equal(resolveSidebarGroupForRoute('commerce', 'team-roles'), 'people');
   assert.equal(resolveSidebarGroupForRoute('commerce', 'customers'), 'people');
 });
+
+import { ORDERS_DB } from './ordersDb';
+import { CUSTOMERS_DB } from './customersDb';
+import { mergePeopleContent } from './peopleRoleLogic';
+
+test('Production defaults start clean without prototype 94 Taka order or prototype customer records', () => {
+  assert.equal(ORDERS_DB.length, 0);
+  assert.equal(CUSTOMERS_DB.length, 0);
+  assert.equal(DEFAULT_DRAFT_ORDERS.length, 0);
+});
+
+test('peopleRoleLogic tracks registeredId and removedCustomerKeys for universal customer deletion', () => {
+  const mergedConfig = mergePeopleContent({
+    manualCustomers: [],
+    customerNotesByKey: {},
+    removedCustomerKeys: ['email:hidden@club.test', 'email:hidden@club.test', '  '],
+  });
+  assert.deepEqual(mergedConfig.removedCustomerKeys, ['email:hidden@club.test']);
+
+  const regCustomer = {
+    id: 'cust-reg-1',
+    fullName: 'Registered Member',
+    email: 'hidden@club.test',
+    phone: '01711009988',
+    city: 'Dhaka',
+    createdAt: '2026-12-10T10:00:00.000Z',
+  };
+
+  const visibleDir = mergeUnifiedCustomerDirectory({
+    orders: [
+      {
+        ...DEMO_SEED_ORDERS[0],
+        orderId: 'GS-2001',
+        customerName: 'Visible Buyer',
+        email: 'visible@club.test',
+      },
+    ],
+    registeredCustomers: [regCustomer],
+  });
+  assert.equal(visibleDir.length, 2);
+  assert.equal(
+    visibleDir.find((c) => c.email === 'hidden@club.test')?.registeredId,
+    'cust-reg-1'
+  );
+
+  const filteredDir = mergeUnifiedCustomerDirectory({
+    orders: [
+      {
+        ...DEMO_SEED_ORDERS[0],
+        orderId: 'GS-2001',
+        customerName: 'Visible Buyer',
+        email: 'visible@club.test',
+      },
+    ],
+    registeredCustomers: [regCustomer],
+    removedCustomerKeys: ['email:hidden@club.test'],
+  });
+  assert.equal(filteredDir.length, 1);
+  assert.equal(filteredDir[0].email, 'visible@club.test');
+});
+
+test('Order & customer deletion stores and authenticated Express routes remove records and reject unauthorized callers', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gs-delete-test-'));
+  const prevPassword = process.env.CMS_ADMIN_PASSWORD;
+  process.env.CMS_ADMIN_PASSWORD = 'DeleteTestAdminPass!2026';
+
+  const app = express();
+  registerApiRoutes(app, { dataDir: tempDir });
+  const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+
+  try {
+    const port = (server.address() as AddressInfo).port;
+    const base = `http://127.0.0.1:${port}`;
+
+    // Create 2 orders & 1 registered customer
+    for (const oid of ['GS-DEL-1', 'GS-DEL-2']) {
+      const res = await fetch(`${base}/api/orders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId: oid,
+          customerName: `Buyer ${oid}`,
+          email: `${oid.toLowerCase()}@club.test`,
+          phone: '01755001122',
+          address: 'Banani',
+          city: 'Dhaka',
+          paymentMethod: 'cod',
+          items: DEMO_SEED_ORDERS[0].items,
+          subtotal: 1200,
+          shipping: 60,
+          total: 1260,
+        }),
+      });
+      assert.equal(res.status, 201);
+    }
+
+    const signupRes = await fetch(`${base}/api/customers/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: 'Delete Target Customer',
+        emailOrPhone: 'delete.target@club.test',
+        password: 'StrongUserPass1',
+      }),
+    });
+    assert.equal(signupRes.status, 201);
+    const signupJson = (await signupRes.json()) as { customer: { id: string } };
+    const createdCustomerId = signupJson.customer.id;
+
+    // Unauthenticated DELETE calls must fail with 401
+    const unauthOrderDel = await fetch(`${base}/api/admin/orders/GS-DEL-1`, {
+      method: 'DELETE',
+    });
+    assert.equal(unauthOrderDel.status, 401);
+
+    const unauthBulkDel = await fetch(`${base}/api/admin/orders/bulk-delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderIds: ['GS-DEL-2'] }),
+    });
+    assert.equal(unauthBulkDel.status, 401);
+
+    const unauthCustDel = await fetch(
+      `${base}/api/admin/customers/${encodeURIComponent(createdCustomerId)}`,
+      { method: 'DELETE' }
+    );
+    assert.equal(unauthCustDel.status, 401);
+
+    // Authenticate as admin
+    const loginRes = await fetch(`${base}/api/cms-auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'shoikotzaman@gmail.com',
+        password: 'DeleteTestAdminPass!2026',
+      }),
+    });
+    assert.equal(loginRes.status, 200);
+    const loginJson = (await loginRes.json()) as { token: string };
+    const authHeaders = {
+      Authorization: `Bearer ${loginJson.token}`,
+      'Content-Type': 'application/json',
+    };
+
+    // Single order delete
+    const delOne = await fetch(`${base}/api/admin/orders/GS-DEL-1`, {
+      method: 'DELETE',
+      headers: authHeaders,
+    });
+    assert.equal(delOne.status, 200);
+
+    // Bulk order delete
+    const delBulk = await fetch(`${base}/api/admin/orders/bulk-delete`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ orderIds: ['GS-DEL-2'] }),
+    });
+    assert.equal(delBulk.status, 200);
+    const delBulkJson = (await delBulk.json()) as { deletedOrderIds: string[] };
+    assert.deepEqual(delBulkJson.deletedOrderIds, ['GS-DEL-2']);
+
+    // Verify orders list is now empty
+    const listOrdersRes = await fetch(`${base}/api/admin/orders`, {
+      headers: authHeaders,
+    });
+    const listOrdersJson = (await listOrdersRes.json()) as { orders: unknown[] };
+    assert.equal(listOrdersJson.orders.length, 0);
+
+    // Customer delete
+    const delCust = await fetch(
+      `${base}/api/admin/customers/${encodeURIComponent(createdCustomerId)}`,
+      { method: 'DELETE', headers: authHeaders }
+    );
+    assert.equal(delCust.status, 200);
+
+    const listCustRes = await fetch(`${base}/api/admin/customers`, {
+      headers: authHeaders,
+    });
+    const listCustJson = (await listCustRes.json()) as { customers: unknown[] };
+    assert.equal(listCustJson.customers.length, 0);
+  } finally {
+    if (prevPassword === undefined) {
+      delete process.env.CMS_ADMIN_PASSWORD;
+    } else {
+      process.env.CMS_ADMIN_PASSWORD = prevPassword;
+    }
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+import {
+  type PromotionsConfig,
+  formatCountdownHms,
+  mergePromotionsConfig,
+  resolveActiveFlashCampaign,
+  resolveBundleDetails,
+  resolveCartSummaryWithPromotions,
+  resolveEffectiveProductPricing,
+  resolveScheduleStatus,
+  validateAndApplyCoupon,
+} from './promotionsLogic';
+import { addBundleCartItem } from './shopData';
+
+test('promotionsLogic resolves automatic discounts, flash campaign precedence, schedule expiry, and countdown formatting', () => {
+  const nowMs = Date.parse('2026-12-14T12:00:00.000Z');
+  const promotions: PromotionsConfig = {
+    automaticDiscounts: [
+      {
+        id: 'disc-jersey',
+        title: 'Jersey 15% Off',
+        discountType: 'percentage',
+        value: 15,
+        targetType: 'category',
+        targetCategory: 'jersey',
+        startAt: '2026-12-10T00:00:00.000Z',
+        endAt: '2026-12-20T23:59:59.000Z',
+        enabled: true,
+        createdAt: '2026-12-10T00:00:00.000Z',
+        updatedAt: '2026-12-10T00:00:00.000Z',
+      },
+      {
+        id: 'disc-fixed-expired',
+        title: 'Expired Sale',
+        discountType: 'fixed',
+        value: 500,
+        targetType: 'all',
+        startAt: '2026-12-01T00:00:00.000Z',
+        endAt: '2026-12-12T00:00:00.000Z',
+        enabled: true,
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+    ],
+    coupons: [],
+    bundles: [],
+    flashCampaigns: [
+      {
+        id: 'flash-winter',
+        title: 'Winter Flash Sale',
+        bannerText: 'Winter Flash Sale — Extra 20% OFF!',
+        discountType: 'percentage',
+        value: 20,
+        startAt: '2026-12-14T10:00:00.000Z',
+        endAt: '2026-12-14T14:30:15.000Z',
+        enabled: true,
+        createdAt: '2026-12-14T00:00:00.000Z',
+        updatedAt: '2026-12-14T00:00:00.000Z',
+      },
+    ],
+    freeShippingRule: {
+      enabled: true,
+      thresholdAmount: 2000,
+      standardShippingFee: 80,
+    },
+  };
+
+  assert.equal(resolveScheduleStatus(promotions.automaticDiscounts[0], nowMs), 'Active');
+  assert.equal(resolveScheduleStatus(promotions.automaticDiscounts[1], nowMs), 'Expired');
+
+  const jerseyProduct = {
+    id: 'p1',
+    category: 'jersey',
+    price: 1000,
+  };
+
+  // Flash campaign (20% = 200 off -> 800) beats category 15% (150 off -> 850)
+  const flashPricing = resolveEffectiveProductPricing(jerseyProduct, undefined, promotions, nowMs);
+  assert.equal(flashPricing.hasDiscount, true);
+  assert.equal(flashPricing.originalPrice, 1000);
+  assert.equal(flashPricing.finalPrice, 800);
+  assert.equal(flashPricing.discountBadgeLabel, '-20% OFF');
+  assert.equal(flashPricing.source, 'flash');
+
+  // After flash campaign expires, category discount 15% applies and active flash hides cleanly
+  const afterFlashMs = Date.parse('2026-12-14T15:00:00.000Z');
+  assert.equal(resolveActiveFlashCampaign(promotions, afterFlashMs), null);
+  const autoPricing = resolveEffectiveProductPricing(jerseyProduct, undefined, promotions, afterFlashMs);
+  assert.equal(autoPricing.finalPrice, 850);
+  assert.equal(autoPricing.discountBadgeLabel, '-15% OFF');
+  assert.equal(autoPricing.source, 'automatic');
+
+  // Countdown formatting
+  const activeFlash = resolveActiveFlashCampaign(promotions, nowMs)!;
+  const hms = formatCountdownHms(Date.parse(activeFlash.endAt) - nowMs);
+  assert.equal(hms.isExpired, false);
+  assert.equal(hms.formatted, '02 : 30 : 15');
+  assert.equal(formatCountdownHms(-100).isExpired, true);
+});
+
+test('promotionsLogic validates coupon limits, dynamic free shipping threshold, and bundle savings', () => {
+  const nowMs = Date.parse('2026-12-14T12:00:00.000Z');
+  const promotions = mergePromotionsConfig({
+    coupons: [
+      {
+        id: 'cpn-1',
+        code: 'save15',
+        discountType: 'percentage',
+        value: 15,
+        minOrderAmount: 1000,
+        totalUsageLimit: 10,
+        perCustomerLimit: 1,
+        expiryAt: '2026-12-30T23:59:59.000Z',
+        enabled: true,
+        createdAt: '2026-12-10T00:00:00.000Z',
+        updatedAt: '2026-12-10T00:00:00.000Z',
+      },
+    ],
+    bundles: [
+      {
+        id: 'bnd-court',
+        title: 'Match Starter Combo',
+        productIds: [SHOP_PRODUCTS[0].id, SHOP_PRODUCTS[1].id],
+        bundlePrice: 80,
+        enabled: true,
+        createdAt: '2026-12-10T00:00:00.000Z',
+        updatedAt: '2026-12-10T00:00:00.000Z',
+      },
+    ],
+    freeShippingRule: {
+      enabled: true,
+      thresholdAmount: 1500,
+      standardShippingFee: 80,
+    },
+  });
+
+  // Min order check
+  const tooLow = validateAndApplyCoupon('SAVE15', {
+    subtotal: 800,
+    promotions,
+    nowMs,
+  });
+  assert.equal(tooLow.valid, false);
+
+  // Valid coupon
+  const validRes = validateAndApplyCoupon('save15', {
+    subtotal: 1600,
+    promotions,
+    customerEmail: 'player@club.test',
+    nowMs,
+  });
+  assert.equal(validRes.valid, true);
+  assert.equal(validRes.normalizedCode, 'SAVE15');
+  assert.equal(validRes.discountAmount, 240);
+
+  // Per-customer usage limit enforced from prior order
+  const priorOrder = {
+    ...DEMO_SEED_ORDERS[0],
+    orderId: 'GS-PREV-1',
+    email: 'player@club.test',
+    couponCode: 'SAVE15',
+  };
+  const limitBlocked = validateAndApplyCoupon('SAVE15', {
+    subtotal: 1600,
+    promotions,
+    customerEmail: 'player@club.test',
+    existingOrders: [priorOrder],
+    nowMs,
+  });
+  assert.equal(limitBlocked.valid, false);
+
+  // Dynamic Free Shipping: 1600 subtotal - 240 coupon = 1360 (< 1500 threshold -> 80 shipping)
+  const summaryWithShipping = resolveCartSummaryWithPromotions({
+    items: [{ price: 1600, quantity: 1 }],
+    promotions,
+    appliedCouponCode: 'SAVE15',
+    nowMs,
+  });
+  assert.equal(summaryWithShipping.couponDiscount, 240);
+  assert.equal(summaryWithShipping.afterDiscountSubtotal, 1360);
+  assert.equal(summaryWithShipping.shipping, 80);
+  assert.equal(summaryWithShipping.freeShippingRemaining, 140);
+  assert.equal(summaryWithShipping.isFreeShippingUnlocked, false);
+
+  // Threshold met -> Free Delivery unlocked (৳0)
+  const freeSummary = resolveCartSummaryWithPromotions({
+    items: [{ price: 2000, quantity: 1 }],
+    promotions,
+    appliedCouponCode: 'SAVE15',
+    nowMs,
+  });
+  assert.equal(freeSummary.afterDiscountSubtotal, 1700);
+  assert.equal(freeSummary.shipping, 0);
+  assert.equal(freeSummary.isFreeShippingUnlocked, true);
+
+  // Bundle resolution & combo savings
+  const bundleDetails = resolveBundleDetails(promotions.bundles[0], SHOP_PRODUCTS)!;
+  assert.ok(bundleDetails);
+  assert.equal(bundleDetails.products.length, 2);
+  assert.equal(bundleDetails.regularPrice, SHOP_PRODUCTS[0].price + SHOP_PRODUCTS[1].price);
+  assert.equal(bundleDetails.savingsAmount, bundleDetails.regularPrice - 80);
+});
+
+test('Combo bundle cart item deducts hub stock for every component product and CMS Promotions sidebar/permissions wire cleanly', () => {
+  const hubProducts = SHOP_PRODUCTS.slice(0, 2).map((p) => ({
+    ...p,
+    stock: 10,
+    hubId: 'dhaka-central',
+    hubStock: { 'dhaka-central': 10 },
+  }));
+
+  const cart = addBundleCartItem([], {
+    bundleId: 'combo-test',
+    bundleTitle: 'Match Combo',
+    bundlePrice: 80,
+    regularPrice: 106,
+    image: hubProducts[0].image,
+    components: [
+      { productId: hubProducts[0].id, name: hubProducts[0].name, variant: 'M', unitPrice: 58, quantity: 1 },
+      { productId: hubProducts[1].id, name: hubProducts[1].name, variant: 'L', unitPrice: 48, quantity: 1 },
+    ],
+  });
+
+  const deducted = deductHubStockForOrderItems({
+    products: hubProducts,
+    items: [{ ...cart[0], quantity: 2 }],
+    hubs: DEFAULT_SITE_CONTENT.shopPage.hubs,
+  });
+  assert.equal(deducted[0].stock, 8);
+  assert.equal(deducted[0].hubStock?.['dhaka-central'], 8);
+  assert.equal(deducted[1].stock, 8);
+  assert.equal(deducted[1].hubStock?.['dhaka-central'], 8);
+
+  // Sidebar & Role permissions for Promotions
+  assert.equal(resolveSidebarGroupForRoute('commerce', 'discounts'), 'promotions');
+  assert.equal(resolveSidebarGroupForRoute('commerce', 'coupons'), 'promotions');
+  assert.equal(resolveSidebarGroupForRoute('commerce', 'bundles'), 'promotions');
+  assert.equal(resolveSidebarGroupForRoute('commerce', 'flash-campaigns'), 'promotions');
+  assert.equal(resolvePermissionScopeForRoute('commerce', 'flash-campaigns'), 'promotions');
+
+  const mergedSite = mergeSiteContent({
+    promotions: {
+      coupons: [
+        {
+          id: 'c1',
+          code: 'eid10',
+          discountType: 'percentage',
+          value: 10,
+          minOrderAmount: 500,
+          enabled: true,
+          createdAt: '2026-12-10T00:00:00.000Z',
+          updatedAt: '2026-12-10T00:00:00.000Z',
+        },
+      ],
+    },
+  });
+  assert.equal(mergedSite.promotions?.coupons[0]?.code, 'EID10');
+});
+
+test('GET /api/orders/coupon-usage returns accurate usage counts without exposing customer PII', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gs-coupon-api-test-'));
+  const app = express();
+  registerApiRoutes(app, { dataDir: tempDir });
+  const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+
+  try {
+    const port = (server.address() as AddressInfo).port;
+    const base = `http://127.0.0.1:${port}`;
+
+    const createOrderRes = await fetch(`${base}/api/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        orderId: 'GS-CPN-1',
+        customerName: 'Samira Yasmin',
+        email: 'samira@club.test',
+        phone: '+8801711223344',
+        address: 'Gulshan 2',
+        city: 'Dhaka',
+        paymentMethod: 'cod',
+        items: DEMO_SEED_ORDERS[0].items,
+        subtotal: 1500,
+        shipping: 80,
+        total: 1355,
+        couponCode: 'SAVE15',
+        couponDiscount: 225,
+        discountAmount: 225,
+        discountLabel: 'Code: SAVE15',
+      }),
+    });
+    assert.equal(createOrderRes.status, 201);
+
+    const usageRes = await fetch(
+      `${base}/api/orders/coupon-usage?code=save15&email=samira@club.test`
+    );
+    assert.equal(usageRes.status, 200);
+    const usageJson = (await usageRes.json()) as {
+      code: string;
+      totalUsed: number;
+      customerUsed: number;
+      email?: string;
+    };
+    assert.equal(usageJson.code, 'SAVE15');
+    assert.equal(usageJson.totalUsed, 1);
+    assert.equal(usageJson.customerUsed, 1);
+    assert.equal(usageJson.email, undefined);
+
+    const otherCustomerRes = await fetch(
+      `${base}/api/orders/coupon-usage?code=SAVE15&email=other@club.test`
+    );
+    const otherJson = (await otherCustomerRes.json()) as {
+      totalUsed: number;
+      customerUsed: number;
+    };
+    assert.equal(otherJson.totalUsed, 1);
+    assert.equal(otherJson.customerUsed, 0);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+
 
 
 
