@@ -853,7 +853,7 @@ export const SITE_DATA: SiteContent = {
       {
         "id": "bundle_mxnkp4sv_c9ya",
         "title": "Speedo Skin Set",
-        "description": "A set of Speedo skin t-shirt, leggings, and shorts. This set offer is only for single-size orders. Size changes might cost you more. Our representative will call you if any size change is required.",
+        "description": "A set of Speedo skin t-shirt, leggings, and shorts.",
         "productIds": [
           "custom-product-1796923212530",
           "custom-product-1796922850491",
@@ -862,7 +862,7 @@ export const SITE_DATA: SiteContent = {
         "bundlePrice": 1000,
         "enabled": true,
         "createdAt": "2026-12-14T17:55:14.191Z",
-        "updatedAt": "2026-12-14T17:55:14.191Z"
+        "updatedAt": "2026-12-14T17:57:19.887Z"
       }
     ],
     "flashCampaigns": [],
