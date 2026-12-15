@@ -565,7 +565,7 @@ export const SITE_DATA: SiteContent = {
           "XL",
           "XXL"
         ],
-        "description": "Full-sleeve black Speedo compression skin T-shirt engineered with breathable, quick-dry stretch fabric for upper-body muscle support, sun protection, and chafe-free comfort during football, cricket, gym, and outdoor training.\n",
+        "description": "Full-sleeve black S**peedo co**mpression skin T-shirt engineered with breathable, quick-dry stretch fabric for upper-body muscle support, sun protection, and chafe-free comfort during football, cricket, gym, and outdoor training.\n",
         "specs": [
           "4-Way Stretch Fabric",
           "Quick-Dry Moisture Wicking",
@@ -849,22 +849,7 @@ export const SITE_DATA: SiteContent = {
   "promotions": {
     "automaticDiscounts": [],
     "coupons": [],
-    "bundles": [
-      {
-        "id": "bundle_mxnkp4sv_c9ya",
-        "title": "Speedo Skin Set",
-        "description": "A set of Speedo skin t-shirt, leggings, and shorts.",
-        "productIds": [
-          "custom-product-1796923212530",
-          "custom-product-1796922850491",
-          "custom-product-1796921253755"
-        ],
-        "bundlePrice": 1000,
-        "enabled": true,
-        "createdAt": "2026-12-14T17:55:14.191Z",
-        "updatedAt": "2026-12-14T17:57:19.887Z"
-      }
-    ],
+    "bundles": [],
     "flashCampaigns": [],
     "freeShippingRule": {
       "enabled": true,
