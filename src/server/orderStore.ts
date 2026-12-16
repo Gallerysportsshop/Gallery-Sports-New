@@ -6,10 +6,13 @@ import {
   applyOrderStatusUpdate,
   buildInitialStageDates,
   formatPathaoStatusLabel,
+  formatRedxStatusLabel,
   mapPathaoStatusToOrderStatus,
+  mapRedxStatusToOrderStatus,
   normalizeOrderId,
   normalizeOrderStatus,
   normalizePathaoCourierStatus,
+  normalizeRedxCourierStatus,
   type CoreShopCategoryId as ShopCategoryId,
   type CustomerOrderRecord,
   type OrderActivityEntry,
@@ -21,6 +24,7 @@ import {
   type OrderStatus,
   type PathaoTrackingEvent,
   type PathaoTrackingInfo,
+  type RedXTrackingInfo,
   type ShippingCarrierName,
   type ShippingLabelStatus,
   type WhatsAppNotificationRecord,
@@ -207,6 +211,7 @@ function sanitizeFulfillmentStatusInput(raw: unknown): OrderFulfillmentStatus | 
 function sanitizeDeliveryMethodInput(raw: unknown): OrderDeliveryMethod | undefined {
   if (
     raw === 'Pathao Express' ||
+    raw === 'RedX Express' ||
     raw === 'Inside Dhaka' ||
     raw === 'Outside Dhaka' ||
     raw === 'Hub Pickup'
@@ -498,6 +503,8 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
         (order.phone && order.phone.toLowerCase().includes(q)) ||
         (order.pathao?.consignmentId &&
           order.pathao.consignmentId.toLowerCase().includes(q)) ||
+        (order.redx?.trackingId &&
+          order.redx.trackingId.toLowerCase().includes(q)) ||
         order.items.some((i) => i.name.toLowerCase().includes(q))
     );
   };
@@ -514,6 +521,14 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
     return (
       orders.find((o) => o.pathao?.consignmentId?.trim().toLowerCase() === target) ??
       null
+    );
+  };
+
+  const findByRedxTrackingId = (trackingId: string): CustomerOrderRecord | null => {
+    const target = trackingId.trim().toLowerCase();
+    if (!target) return null;
+    return (
+      orders.find((o) => o.redx?.trackingId?.trim().toLowerCase() === target) ?? null
     );
   };
 
@@ -636,6 +651,7 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
 
     const nextOrder: CustomerOrderRecord = {
       ...updatedBase,
+      courierProvider: 'pathao',
       fulfillmentStatus: 'Fulfilled',
       deliveryMethod: 'Pathao Express',
       pathao: pathaoInfo,
@@ -896,11 +912,239 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
     };
   };
 
+  const attachRedxDispatch = async (
+    orderId: string,
+    dispatch: {
+      trackingId: string;
+      merchantOrderId?: string;
+      courierStatus: string;
+      deliveryFee?: number;
+      storeId?: number;
+      deliveryArea?: string;
+      deliveryAreaId?: number;
+      note?: string;
+    }
+  ): Promise<{
+    order: CustomerOrderRecord;
+    githubSynced: boolean;
+    githubError?: string;
+  } | null> => {
+    const targetId = normalizeOrderId(orderId);
+    const index = orders.findIndex((o) => normalizeOrderId(o.orderId) === targetId);
+    if (index < 0) return null;
+
+    const nowIso = new Date().toISOString();
+    const existing = orders[index];
+    const normalizedCourierStatus = normalizeRedxCourierStatus(dispatch.courierStatus);
+    const courierStatusLabel = formatRedxStatusLabel(normalizedCourierStatus);
+
+    const updatedBase = applyOrderStatusUpdate(
+      existing,
+      'In Transit',
+      existing.estimatedDelivery
+    );
+
+    const nextEvent: PathaoTrackingEvent = {
+      status: normalizedCourierStatus,
+      timestamp: nowIso,
+      note:
+        dispatch.note?.trim() ||
+        `Dispatched to RedX Courier (${dispatch.trackingId})`,
+    };
+
+    const existingEvents = existing.redx?.events ?? [];
+    const redxInfo: RedXTrackingInfo = {
+      trackingId: dispatch.trackingId.trim(),
+      merchantOrderId: normalizeOrderId(dispatch.merchantOrderId || existing.orderId),
+      courierStatus: normalizedCourierStatus,
+      courierStatusLabel,
+      storeId: dispatch.storeId,
+      deliveryFee:
+        typeof dispatch.deliveryFee === 'number' && Number.isFinite(dispatch.deliveryFee)
+          ? dispatch.deliveryFee
+          : existing.redx?.deliveryFee,
+      deliveryArea: dispatch.deliveryArea || existing.redx?.deliveryArea,
+      deliveryAreaId: dispatch.deliveryAreaId || existing.redx?.deliveryAreaId,
+      dispatchedAt: existing.redx?.dispatchedAt ?? nowIso,
+      updatedAt: nowIso,
+      events: [nextEvent, ...existingEvents].slice(0, 30),
+    };
+
+    const digits = existing.orderId.replace(/[^0-9]/g, '') || '4090';
+    const nextLabelInfo: OrderLabelInfo = existing.labelInfo ?? {
+      labelId: `#LBL-${digits.slice(-4)}`,
+      carrier: 'RedX Standard',
+      trackingNumber: dispatch.trackingId.trim(),
+      status: 'In transit',
+      cost:
+        typeof dispatch.deliveryFee === 'number' && Number.isFinite(dispatch.deliveryFee)
+          ? dispatch.deliveryFee
+          : 60,
+      createdAt: nowIso,
+    };
+
+    const nextOrder: CustomerOrderRecord = {
+      ...updatedBase,
+      courierProvider: 'redx',
+      fulfillmentStatus: 'Fulfilled',
+      deliveryMethod: 'RedX Express',
+      redx: redxInfo,
+      labelInfo: {
+        ...nextLabelInfo,
+        carrier: 'RedX Standard',
+        trackingNumber: dispatch.trackingId.trim(),
+        status: 'In transit',
+      },
+      updatedAt: nowIso,
+    };
+
+    orders = [
+      ...orders.slice(0, index),
+      nextOrder,
+      ...orders.slice(index + 1),
+    ];
+    persist();
+    const syncRes = await syncToGitHub(
+      `Dispatch #${nextOrder.orderId} via RedX (${redxInfo.trackingId})`
+    );
+    return {
+      order: nextOrder,
+      githubSynced: syncRes.synced,
+      githubError: syncRes.error,
+    };
+  };
+
+  const applyRedxWebhookUpdate = async (
+    match: { trackingId?: string; merchantOrderId?: string },
+    update: {
+      courierStatus: string;
+      event?: string;
+      timestamp?: string;
+      note?: string;
+      deliveryFee?: number;
+    }
+  ): Promise<{
+    order: CustomerOrderRecord;
+    githubSynced: boolean;
+    githubError?: string;
+  } | null> => {
+    const byTracking = match.trackingId
+      ? findByRedxTrackingId(match.trackingId)
+      : null;
+    const byOrder =
+      !byTracking && match.merchantOrderId
+        ? findByOrderId(match.merchantOrderId)
+        : null;
+    const matched = byTracking ?? byOrder;
+    if (!matched) return null;
+
+    const index = orders.findIndex(
+      (o) => normalizeOrderId(o.orderId) === normalizeOrderId(matched.orderId)
+    );
+    if (index < 0) return null;
+
+    const nowIso = update.timestamp?.trim() || new Date().toISOString();
+    const normalizedCourierStatus = normalizeRedxCourierStatus(update.courierStatus);
+    const courierStatusLabel = formatRedxStatusLabel(normalizedCourierStatus);
+    const nextMainStatus = mapRedxStatusToOrderStatus(
+      normalizedCourierStatus,
+      matched.status
+    );
+
+    const updatedBase = applyOrderStatusUpdate(
+      matched,
+      nextMainStatus,
+      matched.estimatedDelivery
+    );
+
+    const nextEvent: PathaoTrackingEvent = {
+      status: normalizedCourierStatus,
+      event: update.event?.trim() || undefined,
+      timestamp: nowIso,
+      note: update.note?.trim() || courierStatusLabel,
+    };
+
+    const existingEvents = matched.redx?.events ?? [];
+    const dedupedEvents = [
+      nextEvent,
+      ...existingEvents.filter(
+        (evt) =>
+          !(
+            evt.status === nextEvent.status &&
+            evt.timestamp === nextEvent.timestamp
+          )
+      ),
+    ].slice(0, 30);
+
+    const nextRedx: RedXTrackingInfo = {
+      trackingId:
+        match.trackingId?.trim() ||
+        matched.redx?.trackingId ||
+        normalizeOrderId(matched.orderId),
+      merchantOrderId:
+        matched.redx?.merchantOrderId ||
+        normalizeOrderId(match.merchantOrderId || matched.orderId),
+      courierStatus: normalizedCourierStatus,
+      courierStatusLabel,
+      storeId: matched.redx?.storeId,
+      deliveryFee:
+        typeof update.deliveryFee === 'number' && Number.isFinite(update.deliveryFee)
+          ? update.deliveryFee
+          : matched.redx?.deliveryFee,
+      deliveryArea: matched.redx?.deliveryArea,
+      deliveryAreaId: matched.redx?.deliveryAreaId,
+      dispatchedAt: matched.redx?.dispatchedAt ?? nowIso,
+      updatedAt: nowIso,
+      events: dedupedEvents,
+    };
+
+    const nextLabelStatus: ShippingLabelStatus | undefined =
+      nextMainStatus === 'Delivered'
+        ? 'Delivered'
+        : nextMainStatus === 'In Transit' || nextMainStatus === 'Out For Delivery'
+        ? 'In transit'
+        : undefined;
+
+    const nextOrder: CustomerOrderRecord = {
+      ...updatedBase,
+      courierProvider: matched.courierProvider || 'redx',
+      ...(nextMainStatus === 'Delivered'
+        ? { fulfillmentStatus: 'Fulfilled' as const }
+        : {}),
+      ...(updatedBase.labelInfo && nextLabelStatus && updatedBase.labelInfo.status !== 'Voided'
+        ? {
+            labelInfo: {
+              ...updatedBase.labelInfo,
+              status: nextLabelStatus,
+            },
+          }
+        : {}),
+      redx: nextRedx,
+      updatedAt: nowIso,
+    };
+
+    orders = [
+      ...orders.slice(0, index),
+      nextOrder,
+      ...orders.slice(index + 1),
+    ];
+    persist();
+    const syncRes = await syncToGitHub(
+      `RedX webhook ${normalizedCourierStatus} for #${nextOrder.orderId}`
+    );
+    return {
+      order: nextOrder,
+      githubSynced: syncRes.synced,
+      githubError: syncRes.error,
+    };
+  };
+
   return {
     createOrder,
     listAllOrders,
     findByOrderId,
     findByConsignmentId,
+    findByRedxTrackingId,
     findByCustomerIdentity,
     updateOrderStatus,
     updateOrderDetails,
@@ -908,6 +1152,8 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
     deleteOrders,
     attachPathaoDispatch,
     applyPathaoWebhookUpdate,
+    attachRedxDispatch,
+    applyRedxWebhookUpdate,
     syncToGitHub,
   };
 }

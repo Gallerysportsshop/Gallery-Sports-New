@@ -66,6 +66,7 @@ export type PermissionAreaId =
   | 'marketing'
   | 'promotions'
   | 'analytics'
+  | 'logistics'
   | 'sales-channels';
 
 export type ManagerPermissionMap = Record<PermissionAreaId, PermissionLevel>;
@@ -100,6 +101,7 @@ export const PERMISSION_AREA_ROWS: readonly PermissionAreaMeta[] = [
   { id: 'marketing', label: 'Marketing', allowEdit: true },
   { id: 'promotions', label: 'Promotions', allowEdit: true },
   { id: 'analytics', label: 'Analytics', allowEdit: true },
+  { id: 'logistics', label: 'Logistics', allowEdit: true },
   { id: 'sales-channels', label: 'Sales channels', allowEdit: true },
 ] as const;
 
@@ -123,6 +125,7 @@ export const DEFAULT_MANAGER_PERMISSIONS: ManagerPermissionMap = {
   marketing: 'hidden',
   promotions: 'hidden',
   analytics: 'hidden',
+  logistics: 'hidden',
   'sales-channels': 'hidden',
 };
 
@@ -606,6 +609,9 @@ export function resolvePermissionScopeForRoute(
     if (subtabId === 'team-roles') {
       return 'team-roles';
     }
+    if (subtabId === 'pathao-courier' || subtabId === 'redx-courier') {
+      return 'logistics';
+    }
   }
   return 'home';
 }
@@ -637,6 +643,7 @@ export function resolveFirstAccessibleRouteForRole(
     { area: 'customer-info', module: 'commerce', subtab: 'customers' },
     { area: 'content', module: 'storefront', subtab: 'landing-copy' },
     { area: 'analytics', module: 'overview', subtab: 'analytics' },
+    { area: 'logistics', module: 'commerce', subtab: 'pathao-courier' },
   ];
   for (const item of candidates) {
     if (resolveEffectiveAreaPermission('manager', permissions, item.area) !== 'hidden') {

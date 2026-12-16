@@ -18,7 +18,6 @@ import {
   GitBranch,
   HelpCircle,
   Home,
-  Image as ImageIcon,
   LayoutGrid,
   LineChart,
   List,
@@ -46,15 +45,19 @@ import {
 } from 'lucide-react';
 import { useCms } from '../context/CmsContext';
 import {
+  DEFAULT_HERO_SLIDE_DURATION_SECONDS,
   DEFAULT_SITE_CONTENT,
   PartnerBrandItem,
   SiteContent,
+  clampHeroDurationSeconds,
   createCategoryId,
   deleteBrandFromContent,
   deleteCategoryFromContent,
   deleteProductFromContent,
+  getActiveHeroSlides,
   resolveBrowserFaviconUrl,
   resolveBrowserTabTitle,
+  resolveHeroSlides,
   upsertBrandInContent,
   upsertCategoryInContent,
   upsertProductInContent,
@@ -70,6 +73,7 @@ import {
   OverviewSubtab,
   SearchScopeFilter,
   SidebarExpandedGroups,
+  StoreSettingsSectionFilter,
   SystemSubtab,
   TimeframeFilter,
   appendRecentSearch,
@@ -81,7 +85,10 @@ import {
   resolveSidebarGroupForRoute,
   toggleSidebarGroupExpanded,
 } from '../data/cmsDashboardLogic';
-import type { CustomerOrderRecord } from '../data/orderStatusCore';
+import {
+  type CustomerOrderRecord,
+  DEFAULT_LOGISTICS_SETTINGS,
+} from '../data/orderStatusCore';
 import {
   DEFAULT_SHIPPING_SETTINGS,
   type DraftOrderRecord,
@@ -126,7 +133,9 @@ import {
   CmsVideoField,
 } from './CmsFieldControls';
 import type { PublishStatusState } from './CmsGitHubSyncPanel';
+import { CmsHeroSliderManager } from './CmsHeroSliderManager';
 import { CmsHubsPanel } from './CmsHubsPanel';
+import { CmsLogisticsPanel } from './CmsLogisticsPanel';
 import {
   CmsAnimatedProgressBar,
   ProgressTone,
@@ -263,6 +272,8 @@ export function CmsPortal({
   });
 
   const [landingSubtab, setLandingSubtab] = useState<string>('All Sections');
+  const [storeSettingsSection, setStoreSettingsSection] =
+    useState<StoreSettingsSectionFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const [fieldFilter, setFieldFilter] = useState<FieldKindFilter>('all');
@@ -385,6 +396,7 @@ export function CmsPortal({
       products: targetGroup === 'products',
       people: targetGroup === 'people',
       promotions: targetGroup === 'promotions',
+      logistics: targetGroup === 'logistics',
       content: targetGroup === 'content',
     });
     setLandingSubtab('All Sections');
@@ -427,6 +439,7 @@ export function CmsPortal({
           products: targetGroup === 'products',
           people: targetGroup === 'people',
           promotions: targetGroup === 'promotions',
+          logistics: targetGroup === 'logistics',
           content: targetGroup === 'content',
         });
       } else {
@@ -685,14 +698,22 @@ export function CmsPortal({
     });
 
     // Hero
+    const heroSlides = resolveHeroSlides(content.hero);
+    const activeHeroSlides = getActiveHeroSlides(content.hero);
+    const heroDurationSeconds = clampHeroDurationSeconds(
+      content.hero.slideDurationSeconds ?? DEFAULT_HERO_SLIDE_DURATION_SECONDS
+    );
     cards.push({
       id: 'hero-main',
       group: 'Hero',
-      title: 'Hero Headline & Background',
-      subtitle: 'Landing Fold #1',
-      thumbnail: content.hero.backgroundImage,
-      metricLeft: '7 fields',
-      metricRight: '100%',
+      title: 'Hero Headline & Cover Slider',
+      subtitle: 'Landing Fold #1 · Up to 5 Banners',
+      thumbnail: activeHeroSlides[0]?.image || content.hero.backgroundImage,
+      metricLeft: `${activeHeroSlides.length}/${heroSlides.length} slides active`,
+      metricRight:
+        content.hero.autoPlaySlider === false
+          ? 'Manual'
+          : `${heroDurationSeconds}s`,
       progressPercent: 100,
       barColor: 'green',
       statusKind: 'done',
@@ -1062,7 +1083,7 @@ export function CmsPortal({
     activeModule === 'storefront' ||
     activeModule === 'assets';
   const showSearchCardsOverride =
-    isSearchActive && (activeModule === 'overview' || activeModule === 'system');
+    isSearchActive && activeModule === 'overview';
 
   const filteredCards = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1130,7 +1151,8 @@ export function CmsPortal({
         brands: upsertBrandInContent(prev.brandMarquee.brands, nextBrand),
       },
     }));
-    navigateTo('assets', 'partner-brands');
+    navigateTo('system', 'store-settings');
+    setStoreSettingsSection('partner-brands');
     setEditingCardId(`brand:${id}`);
   };
 
@@ -1456,39 +1478,47 @@ export function CmsPortal({
             </div>
           </div>
 
-          {content.hero.backgroundMediaType === 'video' && (
-            <CmsVideoField
-              label="Hero Background Video Banner"
-              value={content.hero.backgroundVideoUrl ?? ''}
-              posterUrl={content.hero.backgroundImage}
-              onChange={(videoUrl) =>
+          {content.hero.backgroundMediaType === 'video' ? (
+            <>
+              <CmsVideoField
+                label="Hero Background Video Banner"
+                value={content.hero.backgroundVideoUrl ?? ''}
+                posterUrl={content.hero.backgroundImage}
+                onChange={(videoUrl) =>
+                  updateContent((p) => ({
+                    ...p,
+                    hero: {
+                      ...p.hero,
+                      backgroundMediaType: 'video',
+                      backgroundVideoUrl: videoUrl,
+                    },
+                  }))
+                }
+              />
+              <CmsImageField
+                label="Hero Fallback / Poster Photo"
+                value={content.hero.backgroundImage}
+                defaultUrl={DEFAULT_SITE_CONTENT.hero.backgroundImage}
+                onChange={(url) =>
+                  updateContent((p) => ({
+                    ...p,
+                    hero: { ...p.hero, backgroundImage: url },
+                  }))
+                }
+              />
+            </>
+          ) : (
+            <CmsHeroSliderManager
+              compact
+              hero={content.hero}
+              onUpdateHero={(nextHero) =>
                 updateContent((p) => ({
                   ...p,
-                  hero: {
-                    ...p.hero,
-                    backgroundMediaType: 'video',
-                    backgroundVideoUrl: videoUrl,
-                  },
+                  hero: nextHero,
                 }))
               }
             />
           )}
-
-          <CmsImageField
-            label={
-              content.hero.backgroundMediaType === 'video'
-                ? 'Hero Fallback / Poster Photo'
-                : 'Hero Full-Bleed Background Photo'
-            }
-            value={content.hero.backgroundImage}
-            defaultUrl={DEFAULT_SITE_CONTENT.hero.backgroundImage}
-            onChange={(url) =>
-              updateContent((p) => ({
-                ...p,
-                hero: { ...p.hero, backgroundImage: url },
-              }))
-            }
-          />
           <div className="space-y-2.5 pt-2 border-t border-black/[0.06]">
             <p className="text-[12px] font-semibold text-[#111111]">Hero Avatar Cluster</p>
             {content.hero.avatarImages.map((imgUrl, i) => (
@@ -4055,27 +4085,50 @@ export function CmsPortal({
         subtab: 'analytics',
       },
       {
+        id: 'nav-logistics-pathao',
+        scope: 'orders',
+        title: 'Pathao Courier — Logistics',
+        subtitle: 'Pathao Merchant API, webhook & parcel booking',
+        module: 'commerce',
+        subtab: 'pathao-courier',
+      },
+      {
+        id: 'nav-logistics-redx',
+        scope: 'orders',
+        title: 'RedX Courier — Logistics',
+        subtitle: 'RedX OpenAPI credentials, webhook & parcel booking',
+        module: 'commerce',
+        subtab: 'redx-courier',
+      },
+      {
         id: 'nav-settings-sync',
         scope: 'content',
-        title: 'Settings — GitHub & Pathao Webhook Sync',
-        subtitle: 'Publish live to GitHub & inspect webhook status',
+        title: 'Settings — Store Settings & Live Publish',
+        subtitle: 'Header, logos, landing copy, GitHub sync & backups',
         module: 'system',
-        subtab: 'github-webhook',
+        subtab: 'store-settings',
+      },
+      {
+        id: 'nav-settings-courier',
+        scope: 'orders',
+        title: 'Settings — Courier Integration',
+        subtitle: 'Pathao & RedX API keys, store IDs & webhooks',
+        module: 'system',
+        subtab: 'courier-integration',
       },
     ];
 
     const cardItems: GlobalSearchItem[] = allCards.map((card) => {
       const placement = resolveCardPlacement(card.id, card.pageScope);
-      const scope: GlobalSearchItem['scope'] = card.id.startsWith('product:') || card.id === 'shop-header'
-        ? 'products'
-        : 'content';
+      const isProductCard = card.id.startsWith('product:') || card.id === 'shop-header';
+      const scope: GlobalSearchItem['scope'] = isProductCard ? 'products' : 'content';
       return {
         id: card.id,
         scope,
         title: card.title,
         subtitle: `${card.group} · ${card.subtitle}`,
-        module: placement.module,
-        subtab: placement.subtab,
+        module: isProductCard ? placement.module : 'system',
+        subtab: isProductCard ? placement.subtab : 'store-settings',
         cardId: card.id,
       };
     });
@@ -4101,6 +4154,15 @@ export function CmsPortal({
     }
     navigateTo(item.module, item.subtab);
     if (item.cardId) {
+      if (item.module === 'system') {
+        const card = allCards.find((c) => c.id === item.cardId);
+        if (card) {
+          const placement = resolveCardPlacement(card.id, card.pageScope);
+          if (placement.module === 'storefront' || placement.module === 'assets') {
+            setStoreSettingsSection(placement.subtab);
+          }
+        }
+      }
       setEditingCardId(item.cardId);
     }
     setSearchModalOpen(false);
@@ -4133,7 +4195,9 @@ export function CmsPortal({
       activeSubtab === 'coupons' ||
       activeSubtab === 'bundles' ||
       activeSubtab === 'flash-campaigns');
-  const isContentActive = activeModule === 'storefront' || activeModule === 'assets';
+  const isLogisticsActive =
+    activeModule === 'commerce' &&
+    (activeSubtab === 'pathao-courier' || activeSubtab === 'redx-courier');
   const isAnalyticsActive = activeModule === 'overview' && activeSubtab === 'analytics';
   const isHomeActive = activeModule === 'overview' && activeSubtab === 'summary';
   const isSettingsActive = activeModule === 'system';
@@ -4160,14 +4224,17 @@ export function CmsPortal({
       peopleConfig.managerPermissions,
       'promotions'
     ) !== 'hidden';
-  const canViewContent =
-    resolveEffectiveAreaPermission(activeRole, peopleConfig.managerPermissions, 'content') !==
-    'hidden';
   const canViewAnalytics =
     resolveEffectiveAreaPermission(
       activeRole,
       peopleConfig.managerPermissions,
       'analytics'
+    ) !== 'hidden';
+  const canViewLogistics =
+    resolveEffectiveAreaPermission(
+      activeRole,
+      peopleConfig.managerPermissions,
+      'logistics'
     ) !== 'hidden';
   const canViewSalesChannels =
     resolveEffectiveAreaPermission(
@@ -4573,11 +4640,11 @@ export function CmsPortal({
 
                       <button
                         type="button"
-                        onClick={() => navigateTo('system', 'github-webhook')}
+                        onClick={() => navigateTo('system', 'store-settings')}
                         className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[8px] text-[12.5px] font-medium text-[#303030] hover:bg-[#F5F5F5] cursor-pointer"
                       >
                         <Settings className="w-3.5 h-3.5 text-[#616161]" />
-                        <span>GitHub &amp; Webhook Settings</span>
+                        <span>Store &amp; Courier Settings</span>
                       </button>
                     </>
                   )}
@@ -5192,148 +5259,6 @@ export function CmsPortal({
               </div>
             )}
 
-            {/* Content (Storefront + Assets) with explicit + / - submenu toggle */}
-            {canViewContent && (
-              <div>
-                <div
-                  className={`w-full flex items-center rounded-[8px] transition-colors ${
-                    sidebarCollapsed ? 'md:justify-center' : ''
-                  } ${
-                    isContentActive
-                      ? 'bg-white text-[#1A1A1A] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                      : 'text-[#303030] hover:bg-black/[0.05]'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    data-testid="sidebar-module-storefront"
-                    title={sidebarCollapsed ? `Content (${mediaCount})` : undefined}
-                    aria-label="Content"
-                    onClick={() => navigateTo('storefront', 'landing-copy')}
-                    className={`flex-1 min-w-0 flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] cursor-pointer text-left ${
-                      sidebarCollapsed ? 'md:justify-center md:px-0' : ''
-                    } ${isContentActive ? 'font-semibold' : 'font-medium'}`}
-                  >
-                    <ImageIcon className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
-                    <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
-                      Content
-                    </span>
-                  </button>
-                  <div
-                    className={`${
-                      sidebarCollapsed ? 'md:hidden ' : ''
-                    }flex items-center gap-1 pr-1 shrink-0`}
-                  >
-                    <span className="px-1.5 py-0.5 rounded bg-black/[0.06] text-[10.5px] font-medium text-[#4A4A4A] tabular-nums">
-                      {mediaCount}
-                    </span>
-                    <button
-                      type="button"
-                      data-testid="sidebar-toggle-content"
-                      aria-expanded={expandedSidebarGroups.content}
-                      aria-label={
-                        expandedSidebarGroups.content
-                          ? 'Minimize Content submenu'
-                          : 'Expand Content submenu'
-                      }
-                      title={
-                        expandedSidebarGroups.content ? 'Minimize Content' : 'Expand Content'
-                      }
-                      onClick={() =>
-                        setExpandedSidebarGroups((prev) =>
-                          toggleSidebarGroupExpanded(prev, 'content')
-                        )
-                      }
-                      className="w-6 h-6 rounded-[6px] flex items-center justify-center text-[#616161] hover:text-[#1A1A1A] hover:bg-black/[0.06] cursor-pointer transition-colors"
-                    >
-                      {expandedSidebarGroups.content ? (
-                        <Minus className="w-3.5 h-3.5" />
-                      ) : (
-                        <Plus className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                {expandedSidebarGroups.content && (
-                  <div
-                    data-testid="sidebar-submenu-content"
-                    className={`${
-                      sidebarCollapsed ? 'md:hidden ' : ''
-                    }mt-0.5 pl-8 pr-1 space-y-0.5`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => navigateTo('storefront', 'header-offer')}
-                      className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                        activeModule === 'storefront' && activeSubtab === 'header-offer'
-                          ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
-                          : 'text-[#616161] hover:text-[#1A1A1A]'
-                      }`}
-                    >
-                      Header &amp; Offer Bar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => navigateTo('storefront', 'landing-copy')}
-                      className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                        activeModule === 'storefront' && activeSubtab === 'landing-copy'
-                          ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
-                          : 'text-[#616161] hover:text-[#1A1A1A]'
-                      }`}
-                    >
-                      Landing Page Copy
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => navigateTo('storefront', 'about-policies')}
-                      className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                        activeModule === 'storefront' && activeSubtab === 'about-policies'
-                          ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
-                          : 'text-[#616161] hover:text-[#1A1A1A]'
-                      }`}
-                    >
-                      About &amp; Policies
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="sidebar-module-assets"
-                      onClick={() => navigateTo('assets', 'site-logos')}
-                      className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                        activeModule === 'assets' && activeSubtab === 'site-logos'
-                          ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
-                          : 'text-[#616161] hover:text-[#1A1A1A]'
-                      }`}
-                    >
-                      Site &amp; Footer Logos
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => navigateTo('assets', 'partner-brands')}
-                      className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                        activeModule === 'assets' && activeSubtab === 'partner-brands'
-                          ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
-                          : 'text-[#616161] hover:text-[#1A1A1A]'
-                      }`}
-                    >
-                      Partner Brands ({brandCount})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => navigateTo('assets', 'media-library')}
-                      className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                        activeModule === 'assets' && activeSubtab === 'media-library'
-                          ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
-                          : 'text-[#616161] hover:text-[#1A1A1A]'
-                      }`}
-                    >
-                      Media Library
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
             {/* Analytics */}
             {canViewAnalytics && (
               <button
@@ -5355,6 +5280,96 @@ export function CmsPortal({
                   Analytics
                 </span>
               </button>
+            )}
+
+            {/* Logistics with explicit + / - submenu toggle */}
+            {canViewLogistics && (
+              <div>
+                <div
+                  className={`w-full flex items-center rounded-[8px] transition-colors ${
+                    sidebarCollapsed ? 'md:justify-center' : ''
+                  } ${
+                    isLogisticsActive
+                      ? 'bg-white text-[#1A1A1A] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                      : 'text-[#303030] hover:bg-black/[0.05]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    data-testid="sidebar-module-logistics"
+                    title={sidebarCollapsed ? 'Logistics' : undefined}
+                    aria-label="Logistics"
+                    onClick={() => navigateTo('commerce', 'pathao-courier')}
+                    className={`flex-1 min-w-0 flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] cursor-pointer text-left ${
+                      sidebarCollapsed ? 'md:justify-center md:px-0' : ''
+                    } ${isLogisticsActive ? 'font-semibold' : 'font-medium'}`}
+                  >
+                    <Truck className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
+                    <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
+                      Logistics
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="sidebar-toggle-logistics"
+                    aria-expanded={expandedSidebarGroups.logistics}
+                    aria-label={
+                      expandedSidebarGroups.logistics
+                        ? 'Minimize Logistics submenu'
+                        : 'Expand Logistics submenu'
+                    }
+                    title={
+                      expandedSidebarGroups.logistics
+                        ? 'Minimize Logistics'
+                        : 'Expand Logistics'
+                    }
+                    onClick={() =>
+                      setExpandedSidebarGroups((prev) =>
+                        toggleSidebarGroupExpanded(prev, 'logistics')
+                      )
+                    }
+                    className={`${
+                      sidebarCollapsed ? 'md:hidden ' : ''
+                    }mr-1 w-6 h-6 rounded-[6px] flex items-center justify-center text-[#616161] hover:text-[#1A1A1A] hover:bg-black/[0.06] shrink-0 cursor-pointer transition-colors`}
+                  >
+                    {expandedSidebarGroups.logistics ? (
+                      <Minus className="w-3.5 h-3.5" />
+                    ) : (
+                      <Plus className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+
+                {expandedSidebarGroups.logistics && (
+                  <div
+                    data-testid="sidebar-submenu-logistics"
+                    className={`${
+                      sidebarCollapsed ? 'md:hidden ' : ''
+                    }mt-0.5 pl-8 pr-1 space-y-0.5`}
+                  >
+                    {(
+                      [
+                        { id: 'pathao-courier', label: 'Pathao Courier' },
+                        { id: 'redx-courier', label: 'RedX Courier' },
+                      ] as const
+                    ).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        data-testid={`sidebar-subtab-${item.id}`}
+                        onClick={() => navigateTo('commerce', item.id)}
+                        className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                          activeModule === 'commerce' && activeSubtab === item.id
+                            ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
+                            : 'text-[#616161] hover:text-[#1A1A1A]'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
 
             {/* Sales channels section (Matches Shopify sidebar) */}
@@ -5386,20 +5401,6 @@ export function CmsPortal({
                       Online Store
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    title={sidebarCollapsed ? 'Pathao Courier' : undefined}
-                    aria-label="Pathao Courier"
-                    onClick={() => navigateTo('commerce', 'orders')}
-                    className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] font-medium text-[#303030] hover:bg-black/[0.05] transition-colors cursor-pointer ${
-                      sidebarCollapsed ? 'md:justify-center md:px-0' : ''
-                    }`}
-                  >
-                    <Truck className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
-                    <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
-                      Pathao Courier
-                    </span>
-                  </button>
                 </div>
               </div>
             )}
@@ -5413,7 +5414,7 @@ export function CmsPortal({
                 data-testid="sidebar-github-sync"
                 title={sidebarCollapsed ? 'Settings' : undefined}
                 aria-label="Settings"
-                onClick={() => navigateTo('system', 'github-webhook')}
+                onClick={() => navigateTo('system', 'store-settings')}
                 className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[8px] text-[13px] transition-colors cursor-pointer relative ${
                   sidebarCollapsed ? 'md:justify-center md:px-0' : ''
                 } ${
@@ -5499,7 +5500,7 @@ export function CmsPortal({
 
           {/* Global Publish Status Banner */}
           {publishStatus.kind !== 'idle' &&
-            !(activeModule === 'system' && activeSubtab === 'github-webhook') && (
+            activeModule !== 'system' && (
               <div
                 role="status"
                 aria-live="polite"
@@ -5934,17 +5935,66 @@ export function CmsPortal({
                 }))
               }
             />
+          ) : !showSearchCardsOverride && isLogisticsActive ? (
+            <CmsLogisticsPanel
+              carrier={activeSubtab === 'redx-courier' ? 'redx' : 'pathao'}
+              adminToken={adminToken}
+              readOnly={isReadOnlyAccess}
+              settings={
+                activeSubtab === 'redx-courier'
+                  ? content.logistics?.redx ?? DEFAULT_LOGISTICS_SETTINGS.redx
+                  : content.logistics?.pathao ?? DEFAULT_LOGISTICS_SETTINGS.pathao
+              }
+              shippingSettings={effectiveShippingSettings}
+              onOpenOrderDetail={(oid) => {
+                navigateTo('commerce', 'orders');
+                setInitialOrderDetailId(oid);
+              }}
+              onOpenCourierSettings={
+                isOwnerRole
+                  ? () => navigateTo('system', 'courier-integration')
+                  : undefined
+              }
+            />
           ) : !showSearchCardsOverride && activeModule === 'system' ? (
             <CmsSystemPanel
               subtab={activeSubtab as SystemSubtab}
               settings={githubSettings}
               content={content}
+              storeCards={allCards}
+              editingCardId={editingCardId}
+              activeStoreSection={storeSettingsSection}
               hasUnsavedChanges={hasUnsavedChanges}
               publishStatus={publishStatus}
               copiedCode={copiedCode}
               adminEmail={adminEmail || adminProfile.email}
               adminToken={adminToken}
+              logisticsSettings={content.logistics ?? DEFAULT_LOGISTICS_SETTINGS}
               onChangeSubtab={(sub) => setActiveSubtab(sub)}
+              onChangeStoreSection={setStoreSettingsSection}
+              onEditCard={(cardId) => setEditingCardId(cardId)}
+              onUpdateHero={(nextHero) =>
+                safeUpdateContent((prev) => ({
+                  ...prev,
+                  hero: nextHero,
+                }))
+              }
+              onAddNewBrand={handleAddNewBrand}
+              onSaveCarrierPublicSettings={(carrierKey, nextSettings) =>
+                safeUpdateContent((prev) => ({
+                  ...prev,
+                  logistics: {
+                    pathao:
+                      carrierKey === 'pathao'
+                        ? nextSettings
+                        : prev.logistics?.pathao ?? DEFAULT_LOGISTICS_SETTINGS.pathao,
+                    redx:
+                      carrierKey === 'redx'
+                        ? nextSettings
+                        : prev.logistics?.redx ?? DEFAULT_LOGISTICS_SETTINGS.redx,
+                  },
+                }))
+              }
               onChangeSettings={handleChangeGitHubSettings}
               onClearToken={handleClearGitHubToken}
               onPublishToGitHub={handlePublishToLiveSite}

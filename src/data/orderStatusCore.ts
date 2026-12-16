@@ -83,11 +83,59 @@ export interface PathaoTrackingInfo {
   events: PathaoTrackingEvent[];
 }
 
+export interface RedXTrackingInfo {
+  trackingId: string;
+  merchantOrderId: string;
+  courierStatus: string;
+  courierStatusLabel: string;
+  storeId?: number;
+  deliveryFee?: number;
+  deliveryArea?: string;
+  deliveryAreaId?: number;
+  dispatchedAt: string;
+  updatedAt: string;
+  events: PathaoTrackingEvent[];
+}
+
+export type CourierCarrierId = 'pathao' | 'redx';
+export type CourierEnvironment = 'production' | 'sandbox';
+
+export interface CourierPublicSettings {
+  environment: CourierEnvironment;
+  storeId: string;
+  pickupPhone: string;
+  pickupHubAddress: string;
+  webhookUrl: string;
+}
+
+export interface LogisticsSettingsConfig {
+  pathao: CourierPublicSettings;
+  redx: CourierPublicSettings;
+}
+
+export const DEFAULT_LOGISTICS_SETTINGS: LogisticsSettingsConfig = {
+  pathao: {
+    environment: 'production',
+    storeId: '119205',
+    pickupPhone: '+880 1753-557125',
+    pickupHubAddress: 'Merul Badda Fulfillment Hub, Dhaka 1212',
+    webhookUrl: 'https://galerynew0.vercel.app/api/webhooks/pathao',
+  },
+  redx: {
+    environment: 'production',
+    storeId: '',
+    pickupPhone: '+880 1753-557125',
+    pickupHubAddress: 'Merul Badda Fulfillment Hub, Dhaka 1212',
+    webhookUrl: '/api/webhooks/redx',
+  },
+};
+
 export type OrderChannel = 'Online Store' | 'WhatsApp' | 'Facebook' | 'Phone Call';
 export type OrderPaymentStatus = 'Paid' | 'Pending' | 'Refunded';
 export type OrderFulfillmentStatus = 'Unfulfilled' | 'Fulfilled' | 'Partial' | 'Restocked';
 export type OrderDeliveryMethod =
   | 'Pathao Express'
+  | 'RedX Express'
   | 'Inside Dhaka'
   | 'Outside Dhaka'
   | 'Hub Pickup';
@@ -129,6 +177,8 @@ export interface CustomerOrderRecord extends CoreOrderConfirmation {
   updatedAt?: string;
   whatsappNotification?: WhatsAppNotificationRecord;
   pathao?: PathaoTrackingInfo;
+  redx?: RedXTrackingInfo;
+  courierProvider?: CourierCarrierId;
   channel?: OrderChannel;
   paymentStatus?: OrderPaymentStatus;
   fulfillmentStatus?: OrderFulfillmentStatus;
@@ -518,4 +568,331 @@ export function mapPathaoStatusToOrderStatus(
   }
   return currentStatus ? normalizeOrderStatus(currentStatus) : 'In Transit';
 }
+
+export type CourierParcelFilterTab =
+  | 'all'
+  | 'ready'
+  | 'in-transit'
+  | 'delivered'
+  | 'returned';
+
+export interface CarrierLogisticsKpiSummary {
+  totalParcels: number;
+  totalOrderValueTaka: number;
+  inTransitCount: number;
+  pendingCodValueTaka: number;
+  deliveredCount: number;
+  deliveredValueTaka: number;
+  readyCount: number;
+  returnedCount: number;
+}
+
+export function isCarrierReturnedOrder(
+  order: CustomerOrderRecord,
+  carrier: CourierCarrierId
+): boolean {
+  if (carrier === 'redx') {
+    const status = normalizeRedxCourierStatus(order.redx?.courierStatus || '');
+    return (
+      status === 'Returning' ||
+      status === 'Returned' ||
+      status === 'Cancelled' ||
+      status === 'Delivery_Failed' ||
+      order.archived === true
+    );
+  }
+  const status = normalizePathaoCourierStatus(order.pathao?.courierStatus || '');
+  return (
+    status === 'Return' ||
+    status === 'Delivery_Failed' ||
+    status === 'Cancelled' ||
+    order.archived === true
+  );
+}
+
+export function isCarrierDeliveredOrder(
+  order: CustomerOrderRecord,
+  carrier: CourierCarrierId
+): boolean {
+  if (order.status === 'Delivered') return true;
+  if (carrier === 'redx') {
+    return normalizeRedxCourierStatus(order.redx?.courierStatus || '') === 'Delivered';
+  }
+  return normalizePathaoCourierStatus(order.pathao?.courierStatus || '') === 'Delivered';
+}
+
+export function isOrderAssignedToCarrier(
+  order: CustomerOrderRecord,
+  carrier: CourierCarrierId
+): boolean {
+  return carrier === 'redx'
+    ? Boolean(order.redx?.trackingId)
+    : Boolean(order.pathao?.consignmentId);
+}
+
+export function isOrderReadyForCarrierDispatch(
+  order: CustomerOrderRecord,
+  carrier: CourierCarrierId
+): boolean {
+  if (order.archived || order.status === 'Delivered') return false;
+  if (carrier === 'redx') {
+    return !order.redx?.trackingId && !order.pathao?.consignmentId;
+  }
+  return !order.pathao?.consignmentId && !order.redx?.trackingId;
+}
+
+export function computeCarrierLogisticsKpis(
+  orders: readonly CustomerOrderRecord[],
+  carrier: CourierCarrierId,
+  isActive: boolean
+): CarrierLogisticsKpiSummary {
+  if (!isActive) {
+    return {
+      totalParcels: 0,
+      totalOrderValueTaka: 0,
+      inTransitCount: 0,
+      pendingCodValueTaka: 0,
+      deliveredCount: 0,
+      deliveredValueTaka: 0,
+      readyCount: 0,
+      returnedCount: 0,
+    };
+  }
+
+  let totalParcels = 0;
+  let totalOrderValueTaka = 0;
+  let inTransitCount = 0;
+  let pendingCodValueTaka = 0;
+  let deliveredCount = 0;
+  let deliveredValueTaka = 0;
+  let readyCount = 0;
+  let returnedCount = 0;
+
+  for (const order of orders) {
+    if (isOrderReadyForCarrierDispatch(order, carrier)) {
+      readyCount += 1;
+    }
+    if (!isOrderAssignedToCarrier(order, carrier)) continue;
+
+    const amount = Math.max(0, Math.round(Number(order.total) || 0));
+    totalParcels += 1;
+    totalOrderValueTaka += amount;
+
+    if (isCarrierDeliveredOrder(order, carrier)) {
+      deliveredCount += 1;
+      deliveredValueTaka += amount;
+    } else if (isCarrierReturnedOrder(order, carrier)) {
+      returnedCount += 1;
+    } else {
+      inTransitCount += 1;
+      if (order.paymentMethod === 'cod' && order.paymentStatus !== 'Paid') {
+        pendingCodValueTaka += amount;
+      }
+    }
+  }
+
+  return {
+    totalParcels,
+    totalOrderValueTaka,
+    inTransitCount,
+    pendingCodValueTaka,
+    deliveredCount,
+    deliveredValueTaka,
+    readyCount,
+    returnedCount,
+  };
+}
+
+export function filterOrdersForCourierTable(
+  orders: readonly CustomerOrderRecord[],
+  options: {
+    carrier: CourierCarrierId;
+    isActive: boolean;
+    tab?: CourierParcelFilterTab;
+    query?: string;
+  }
+): CustomerOrderRecord[] {
+  if (!options.isActive) return [];
+  const tab = options.tab ?? 'all';
+  const q = (options.query ?? '').trim().toLowerCase();
+
+  const list = orders.filter((order) => {
+    const assigned = isOrderAssignedToCarrier(order, options.carrier);
+    const ready = isOrderReadyForCarrierDispatch(order, options.carrier);
+    const delivered = assigned && isCarrierDeliveredOrder(order, options.carrier);
+    const returned = assigned && isCarrierReturnedOrder(order, options.carrier);
+    const inTransit = assigned && !delivered && !returned;
+
+    if (tab === 'all' && !assigned && !ready) return false;
+    if (tab === 'ready' && !ready) return false;
+    if (tab === 'in-transit' && !inTransit) return false;
+    if (tab === 'delivered' && !delivered) return false;
+    if (tab === 'returned' && !returned) return false;
+
+    if (!q) return true;
+    const tracking =
+      options.carrier === 'redx'
+        ? order.redx?.trackingId ?? ''
+        : order.pathao?.consignmentId ?? '';
+    const area =
+      options.carrier === 'redx'
+        ? order.redx?.deliveryArea ?? order.city
+        : [order.pathao?.recipientZone, order.pathao?.recipientCity].filter(Boolean).join(' ') ||
+          order.city;
+    const hay = `${normalizeOrderId(order.orderId)} ${tracking} ${order.customerName} ${
+      order.phone ?? ''
+    } ${area}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  return [...list].sort((a, b) => {
+    const aAssigned = isOrderAssignedToCarrier(a, options.carrier) ? 1 : 0;
+    const bAssigned = isOrderAssignedToCarrier(b, options.carrier) ? 1 : 0;
+    if (aAssigned !== bAssigned) return bAssigned - aAssigned;
+    return (
+      Date.parse(b.updatedAt || b.placedAt || '') -
+      Date.parse(a.updatedAt || a.placedAt || '')
+    );
+  });
+}
+
+
+const REDX_CANONICAL_EVENT_MAP: Record<string, string> = {
+  'pickup-pending': 'Pickup_Pending',
+  pickuppending: 'Pickup_Pending',
+  'ready-for-pickup': 'Pickup_Pending',
+  readyforpickup: 'Pickup_Pending',
+  'pickup-processing': 'Pickup_Processing',
+  pickupprocessing: 'Pickup_Processing',
+  'picked-up': 'Picked_Up',
+  pickedup: 'Picked_Up',
+  picked: 'Picked_Up',
+  'ready-for-delivery': 'Ready_for_Delivery',
+  readyfordelivery: 'Ready_for_Delivery',
+  'delivery-in-progress': 'Delivery_in_Progress',
+  deliveryinprogress: 'Delivery_in_Progress',
+  'out-for-delivery': 'Out_for_Delivery',
+  outfordelivery: 'Out_for_Delivery',
+  'in-transit': 'In_Transit',
+  intransit: 'In_Transit',
+  delivered: 'Delivered',
+  'agent-hold': 'Agent_Hold',
+  agenthold: 'Agent_Hold',
+  hold: 'Agent_Hold',
+  'on-hold': 'Agent_Hold',
+  'agent-returning': 'Returning',
+  agentreturning: 'Returning',
+  returning: 'Returning',
+  returned: 'Returned',
+  return: 'Returned',
+  'partial-delivery': 'Partial_Delivery',
+  partialdelivery: 'Partial_Delivery',
+  cancelled: 'Cancelled',
+  canceled: 'Cancelled',
+  'delivery-failed': 'Delivery_Failed',
+  deliveryfailed: 'Delivery_Failed',
+};
+
+export function normalizeRedxCourierStatus(rawStatus: string | undefined): string {
+  const cleaned = (rawStatus ?? '').trim();
+  if (!cleaned) return 'Pickup_Pending';
+  const lower = cleaned.toLowerCase();
+  if (REDX_CANONICAL_EVENT_MAP[lower]) {
+    return REDX_CANONICAL_EVENT_MAP[lower];
+  }
+  const compact = lower.replace(/[\s_-]+/g, '');
+  if (REDX_CANONICAL_EVENT_MAP[compact]) {
+    return REDX_CANONICAL_EVENT_MAP[compact];
+  }
+  if (lower.includes('deliver') && lower.includes('fail')) return 'Delivery_Failed';
+  if (lower.includes('out for delivery') || lower.includes('delivery in progress')) {
+    return 'Delivery_in_Progress';
+  }
+  if (lower.includes('delivered')) return 'Delivered';
+  if (lower.includes('picked')) return 'Picked_Up';
+  if (lower.includes('return')) return 'Returned';
+  if (lower.includes('hold')) return 'Agent_Hold';
+  if (lower.includes('cancel')) return 'Cancelled';
+  return cleaned.replace(/\s+/g, '_').slice(0, 80);
+}
+
+export function formatRedxStatusLabel(courierStatus: string): string {
+  const canonical = normalizeRedxCourierStatus(courierStatus);
+  switch (canonical) {
+    case 'Pickup_Pending':
+      return 'Pickup Pending';
+    case 'Pickup_Processing':
+      return 'Pickup Processing';
+    case 'Picked_Up':
+      return 'Picked Up';
+    case 'In_Transit':
+      return 'In Transit';
+    case 'Ready_for_Delivery':
+      return 'At Delivery Hub';
+    case 'Delivery_in_Progress':
+    case 'Out_for_Delivery':
+      return 'Out for Delivery';
+    case 'Delivered':
+      return 'Delivered';
+    case 'Agent_Hold':
+      return 'On Hold';
+    case 'Returning':
+      return 'Returning';
+    case 'Returned':
+      return 'Returned';
+    case 'Partial_Delivery':
+      return 'Partial Delivery';
+    case 'Cancelled':
+      return 'Cancelled';
+    case 'Delivery_Failed':
+      return 'Delivery Failed';
+    default:
+      return canonical.replace(/[_-]+/g, ' ');
+  }
+}
+
+export function isRedxExceptionStatus(courierStatus: string): boolean {
+  const canonical = normalizeRedxCourierStatus(courierStatus);
+  return [
+    'Agent_Hold',
+    'Returning',
+    'Returned',
+    'Partial_Delivery',
+    'Cancelled',
+    'Delivery_Failed',
+  ].includes(canonical);
+}
+
+export function mapRedxStatusToOrderStatus(
+  courierStatus: string,
+  currentStatus?: OrderStatus
+): OrderStatus {
+  const canonical = normalizeRedxCourierStatus(courierStatus);
+  if (canonical === 'Delivered') {
+    return 'Delivered';
+  }
+  if (canonical === 'Delivery_in_Progress' || canonical === 'Out_for_Delivery') {
+    return currentStatus === 'Delivered' ? 'Delivered' : 'Out For Delivery';
+  }
+  if (
+    canonical === 'Pickup_Pending' ||
+    canonical === 'Pickup_Processing' ||
+    canonical === 'Picked_Up' ||
+    canonical === 'In_Transit' ||
+    canonical === 'Ready_for_Delivery' ||
+    canonical === 'Agent_Hold' ||
+    canonical === 'Returning' ||
+    canonical === 'Returned' ||
+    canonical === 'Partial_Delivery' ||
+    canonical === 'Cancelled' ||
+    canonical === 'Delivery_Failed'
+  ) {
+    if (currentStatus === 'Delivered' || currentStatus === 'Out For Delivery') {
+      return currentStatus;
+    }
+    return 'In Transit';
+  }
+  return currentStatus ? normalizeOrderStatus(currentStatus) : 'In Transit';
+}
+
 

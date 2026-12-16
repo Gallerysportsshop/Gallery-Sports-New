@@ -23,10 +23,20 @@ export type CommerceSubtab =
   | 'bundles'
   | 'flash-campaigns'
   | 'customers'
-  | 'team-roles';
+  | 'team-roles'
+  | 'pathao-courier'
+  | 'redx-courier';
 export type StorefrontSubtab = 'header-offer' | 'landing-copy' | 'about-policies';
 export type AssetsSubtab = 'site-logos' | 'partner-brands' | 'media-library';
-export type SystemSubtab = 'github-webhook' | 'backup-security';
+export type SystemSubtab =
+  | 'store-settings'
+  | 'courier-integration'
+  | 'github-webhook'
+  | 'backup-security';
+export type StoreSettingsSectionFilter =
+  | 'all'
+  | StorefrontSubtab
+  | AssetsSubtab;
 
 export type CmsSubtabId =
   | OverviewSubtab
@@ -116,6 +126,8 @@ export const CMS_MODULES: readonly CmsModuleDefinition[] = [
       { id: 'flash-campaigns', label: 'Flash Campaigns' },
       { id: 'customers', label: 'Customer Info' },
       { id: 'team-roles', label: 'Team & Roles' },
+      { id: 'pathao-courier', label: 'Pathao Courier' },
+      { id: 'redx-courier', label: 'RedX Courier' },
     ],
   },
   {
@@ -147,11 +159,14 @@ export const CMS_MODULES: readonly CmsModuleDefinition[] = [
   {
     id: 'system',
     sectionLabel: 'SYSTEM',
-    label: 'Sync & System',
-    title: 'Sync & System',
-    description: 'Publish live to GitHub, verify Pathao webhooks, and manage backups.',
-    defaultSubtab: 'github-webhook',
+    label: 'Settings',
+    title: 'Settings',
+    description:
+      'Manage storefront branding, landing content, courier API integrations, live publishing, and backups.',
+    defaultSubtab: 'store-settings',
     subtabs: [
+      { id: 'store-settings', label: 'Store Settings' },
+      { id: 'courier-integration', label: 'Courier Integration' },
       { id: 'github-webhook', label: 'GitHub & Webhook Sync' },
       { id: 'backup-security', label: 'Backup & Security' },
     ],
@@ -270,12 +285,14 @@ export function filterOrdersByCommerceQueue(
     return orders.filter(
       (order) =>
         order.status === 'Order Placed' ||
-        (order.status === 'Order Processing' && !order.pathao?.consignmentId)
+        (order.status === 'Order Processing' &&
+          !order.pathao?.consignmentId &&
+          !order.redx?.trackingId)
     );
   }
   return orders.filter(
     (order) =>
-      Boolean(order.pathao?.consignmentId) ||
+      Boolean(order.pathao?.consignmentId || order.redx?.trackingId) ||
       order.status === 'In Transit' ||
       order.status === 'Out For Delivery' ||
       order.status === 'Delivered'
@@ -304,7 +321,7 @@ export function computeOverviewKpis(
 ): OverviewKpiSummary {
   const totalOrders = orders.length;
   const pendingPathaoCount = orders.filter(
-    (o) => !o.pathao?.consignmentId && o.status !== 'Delivered'
+    (o) => !o.pathao?.consignmentId && !o.redx?.trackingId && o.status !== 'Delivered'
   ).length;
   const inTransitCount = orders.filter(
     (o) => o.status === 'In Transit' || o.status === 'Out For Delivery'
@@ -373,6 +390,10 @@ export function resolveCardPlacement(cardId: string, pageScope: string): LegacyC
   return { module: 'storefront', subtab: 'landing-copy' };
 }
 
+export function isStorefrontOrAssetCard(card: { pageScope: string }): boolean {
+  return card.pageScope !== 'shop';
+}
+
 export type SearchScopeFilter =
   | 'all'
   | 'orders'
@@ -424,6 +445,7 @@ export type SidebarExpandableGroup =
   | 'products'
   | 'people'
   | 'promotions'
+  | 'logistics'
   | 'content';
 
 export type SidebarExpandedGroups = Record<SidebarExpandableGroup, boolean>;
@@ -433,6 +455,7 @@ export const DEFAULT_SIDEBAR_EXPANDED_GROUPS: SidebarExpandedGroups = {
   products: false,
   people: false,
   promotions: false,
+  logistics: false,
   content: false,
 };
 
@@ -469,6 +492,12 @@ export function resolveSidebarGroupForRoute(
     (subtabId === 'customers' || subtabId === 'team-roles')
   ) {
     return 'people';
+  }
+  if (
+    moduleId === 'commerce' &&
+    (subtabId === 'pathao-courier' || subtabId === 'redx-courier')
+  ) {
+    return 'logistics';
   }
   if (moduleId === 'storefront' || moduleId === 'assets') {
     return 'content';

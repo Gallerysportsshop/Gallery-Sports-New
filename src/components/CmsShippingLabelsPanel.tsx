@@ -399,7 +399,7 @@ export function CmsShippingLabelsPanel({
               No shipping labels in this view
             </p>
             <p className="text-[12px] text-[#616161]">
-              Dispatch orders to Pathao or click "Create labels in bulk" above.
+              Dispatch orders to Pathao or RedX, or click "Create labels in bulk" above.
             </p>
           </div>
         ) : (

@@ -298,7 +298,7 @@ export function CmsOverviewPanel({
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-[12.5px] font-medium text-[#616161]">
-              Pending Pathao parcels
+              Pending courier parcels
             </span>
             <span className="w-7 h-7 rounded-[7px] bg-[#F1F1F1] text-[#303030] flex items-center justify-center">
               <Truck className="w-3.5 h-3.5" />
@@ -473,7 +473,7 @@ export function CmsOverviewPanel({
             <div>
               <h2 className="text-[14.5px] font-semibold text-[#1A1A1A]">Recent orders</h2>
               <p className="text-[12px] text-[#616161]">
-                Live checkout &amp; Pathao parcel status ({scopedOrders.length} in window)
+                Live checkout &amp; courier parcel status ({scopedOrders.length} in window)
               </p>
             </div>
 
@@ -530,6 +530,14 @@ export function CmsOverviewPanel({
                             <span aria-hidden="true">·</span>
                             <span className="text-[#008060] font-medium">
                               Pathao {order.pathao.courierStatusLabel}
+                            </span>
+                          </>
+                        )}
+                        {order.redx?.trackingId && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[#008060] font-medium">
+                              RedX {order.redx.courierStatusLabel}
                             </span>
                           </>
                         )}

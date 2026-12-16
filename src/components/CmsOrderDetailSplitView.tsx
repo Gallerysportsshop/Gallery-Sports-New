@@ -28,6 +28,7 @@ import {
   formatOrderStageLabel,
   getOrderStatusIndex,
   isPathaoExceptionStatus,
+  isRedxExceptionStatus,
   normalizeOrderId,
 } from '../data/customerPortalData';
 import {
@@ -48,6 +49,7 @@ interface CmsOrderDetailSplitViewProps {
   autoSendWhatsApp: boolean;
   isSaving: boolean;
   isDispatchingPathao: boolean;
+  isDispatchingRedx?: boolean;
   readOnly?: boolean;
   feedback?: { kind: 'success' | 'error'; message: string };
   onBack: () => void;
@@ -62,6 +64,7 @@ interface CmsOrderDetailSplitViewProps {
     patch: Record<string, unknown>
   ) => Promise<void>;
   onSendToPathao: (orderId: string) => Promise<void>;
+  onSendToRedx?: (orderId: string) => Promise<void>;
   onDeleteOrder?: (orderId: string) => Promise<void>;
 }
 
@@ -70,12 +73,14 @@ export function CmsOrderDetailSplitView({
   autoSendWhatsApp,
   isSaving,
   isDispatchingPathao,
+  isDispatchingRedx = false,
   readOnly = false,
   feedback,
   onBack,
   onUpdateStatus,
   onPatchDetails,
   onSendToPathao,
+  onSendToRedx,
   onDeleteOrder,
 }: CmsOrderDetailSplitViewProps) {
   const prefersReducedMotion = Boolean(useReducedMotion());
@@ -102,14 +107,17 @@ export function CmsOrderDetailSplitView({
   const stageStep = getOrderStatusIndex(order.status) + 1;
 
   const derivedLabel = deriveShippingLabelsFromOrders([
-    order.labelInfo || order.pathao?.consignmentId
+    order.labelInfo || order.pathao?.consignmentId || order.redx?.trackingId
       ? order
       : {
           ...order,
           labelInfo: {
             labelId: `#LBL-${orderId.replace(/[^0-9]/g, '').slice(-4) || '4090'}`,
-            carrier: 'Pathao Parcel',
-            trackingNumber: order.pathao?.consignmentId || `PTH-${orderId}`,
+            carrier: order.deliveryMethod === 'RedX Express' ? 'RedX Standard' : 'Pathao Parcel',
+            trackingNumber:
+              order.deliveryMethod === 'RedX Express'
+                ? `RDX-${orderId}`
+                : `PTH-${orderId}`,
             status: 'Ready to print',
             cost: order.city.toLowerCase().includes('dhaka') ? 80 : 150,
             createdAt: order.placedAt,
@@ -222,11 +230,11 @@ export function CmsOrderDetailSplitView({
             <Printer className="w-3.5 h-3.5" />
             <span>Print Label</span>
           </button>
-          {!order.pathao?.consignmentId && (
+          {!order.pathao?.consignmentId && !readOnly && (
             <button
               type="button"
               data-testid={`cms-order-send-pathao-${orderId}`}
-              disabled={isDispatchingPathao || isSaving}
+              disabled={isDispatchingPathao || isDispatchingRedx || isSaving}
               onClick={() => void onSendToPathao(orderId)}
               className="h-8 px-3.5 rounded-[8px] bg-[#1A1A1A] hover:bg-[#303030] text-white text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
@@ -236,6 +244,22 @@ export function CmsOrderDetailSplitView({
                 <Truck className="w-3.5 h-3.5" />
               )}
               <span>{isDispatchingPathao ? 'Booking Pathao...' : 'Book Pathao Courier'}</span>
+            </button>
+          )}
+          {!order.redx?.trackingId && onSendToRedx && !readOnly && (
+            <button
+              type="button"
+              data-testid={`cms-order-send-redx-${orderId}`}
+              disabled={isDispatchingRedx || isDispatchingPathao || isSaving}
+              onClick={() => void onSendToRedx(orderId)}
+              className="h-8 px-3.5 rounded-[8px] border border-[#1A1A1A] bg-white hover:bg-[#FAFAFA] text-[#1A1A1A] text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              {isDispatchingRedx ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Truck className="w-3.5 h-3.5 text-[#008060]" />
+              )}
+              <span>{isDispatchingRedx ? 'Booking RedX...' : 'Book RedX Courier'}</span>
             </button>
           )}
           <button
@@ -427,7 +451,7 @@ export function CmsOrderDetailSplitView({
                 <button
                   type="button"
                   data-testid={`cms-order-save-${orderId}`}
-                  disabled={isSaving || isDispatchingPathao}
+                  disabled={isSaving || isDispatchingPathao || isDispatchingRedx}
                   onClick={() =>
                     void onUpdateStatus(orderId, statusDraft, etaDraft, autoSendWhatsApp)
                   }
@@ -471,6 +495,40 @@ export function CmsOrderDetailSplitView({
                     : 'Prepaid (COD ৳0)'}
                   {typeof order.pathao.deliveryFee === 'number'
                     ? ` · Fee ${formatBdt(order.pathao.deliveryFee)}`
+                    : ''}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* RedX Consignment Card */}
+          {order.redx?.trackingId && (
+            <div
+              data-testid={`cms-order-redx-card-${orderId}`}
+              className={`rounded-[12px] border p-4 space-y-2.5 ${
+                isRedxExceptionStatus(order.redx.courierStatus)
+                  ? 'bg-[#FDE2E1]/40 border-red-200'
+                  : 'bg-white border-[#E3E3E3]'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-[13px] font-semibold text-[#1A1A1A]">
+                  <Truck className="w-4 h-4 text-[#008060]" />
+                  <span>RedX Tracking ID:</span>
+                  <code className="font-mono text-[12px] bg-[#F7F7F7] px-2 py-0.5 rounded border border-[#E3E3E3]">
+                    {order.redx.trackingId}
+                  </code>
+                  <span className="px-2 py-0.5 rounded-full bg-[#E3F5EE] text-[#008060] text-[11px] font-medium">
+                    {order.redx.courierStatusLabel}
+                  </span>
+                </div>
+                <span className="text-[12px] text-[#616161] tabular-nums">
+                  {order.redx.deliveryArea ? `${order.redx.deliveryArea} · ` : ''}
+                  {order.paymentMethod === 'cod'
+                    ? `COD ${formatBdt(order.total)}`
+                    : 'Prepaid (COD ৳0)'}
+                  {typeof order.redx.deliveryFee === 'number'
+                    ? ` · Fee ${formatBdt(order.redx.deliveryFee)}`
                     : ''}
                 </span>
               </div>

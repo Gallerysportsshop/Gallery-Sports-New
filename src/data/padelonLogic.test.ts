@@ -30,16 +30,26 @@ import {
   toggleLeaderBio,
 } from './aboutData';
 import {
+  DEFAULT_HERO_SLIDE_DURATION_SECONDS,
   DEFAULT_SITE_CONTENT,
+  MAX_HERO_SLIDES,
+  addHeroSlide,
   buildAnnouncementRepeatItems,
+  clampHeroDurationSeconds,
   createCategoryId,
   deleteBrandFromContent,
   deleteCategoryFromContent,
+  deleteHeroSlide,
   deleteProductFromContent,
+  getActiveHeroSlides,
   mergeSiteContent,
+  moveHeroSlide,
   recordLogoClick,
   resolveBrowserFaviconUrl,
   resolveBrowserTabTitle,
+  resolveHeroSlides,
+  toggleHeroSlideActive,
+  updateHeroSlide,
   upsertBrandInContent,
   upsertCategoryInContent,
   upsertProductInContent,
@@ -3388,6 +3398,736 @@ test('GET /api/orders/coupon-usage returns accurate usage counts without exposin
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+import {
+  formatRedxStatusLabel,
+  isRedxExceptionStatus,
+  mapRedxStatusToOrderStatus,
+  normalizeRedxCourierStatus,
+} from './orderStatusCore';
+import {
+  createRedxCourierClient,
+  validateRedxBaseUrl,
+} from '../server/redxClient';
+import { createLogisticsConfigStore } from '../server/logisticsConfigStore';
+
+test('RedX status mapping, sidebar logistics routes, and multi-carrier KPI/queue helpers work cleanly', () => {
+  assert.equal(normalizeRedxCourierStatus('pickup-pending'), 'Pickup_Pending');
+  assert.equal(normalizeRedxCourierStatus('delivery-in-progress'), 'Delivery_in_Progress');
+  assert.equal(normalizeRedxCourierStatus('delivered'), 'Delivered');
+  assert.equal(normalizeRedxCourierStatus('agent-returning'), 'Returning');
+
+  assert.equal(formatRedxStatusLabel('Pickup_Pending'), 'Pickup Pending');
+  assert.equal(formatRedxStatusLabel('Delivery_in_Progress'), 'Out for Delivery');
+  assert.equal(isRedxExceptionStatus('Agent_Hold'), true);
+  assert.equal(isRedxExceptionStatus('Delivered'), false);
+
+  assert.equal(mapRedxStatusToOrderStatus('picked-up', 'Order Processing'), 'In Transit');
+  assert.equal(mapRedxStatusToOrderStatus('delivery-in-progress', 'In Transit'), 'Out For Delivery');
+  assert.equal(mapRedxStatusToOrderStatus('delivered', 'Out For Delivery'), 'Delivered');
+
+  // Navigation & permissions
+  assert.equal(resolveSidebarGroupForRoute('commerce', 'pathao-courier'), 'logistics');
+  assert.equal(resolveSidebarGroupForRoute('commerce', 'redx-courier'), 'logistics');
+  assert.equal(resolvePermissionScopeForRoute('commerce', 'pathao-courier'), 'logistics');
+  assert.equal(resolvePermissionScopeForRoute('commerce', 'redx-courier'), 'logistics');
+  assert.equal(DEFAULT_MANAGER_PERMISSIONS.logistics, 'hidden');
+
+  // Multi-carrier queue and KPI summary treat RedX trackingId identically to Pathao consignmentId
+  const redxOrder = {
+    ...DEMO_SEED_ORDERS[0],
+    orderId: 'GS-RDX-1',
+    status: 'Order Processing' as const,
+    pathao: undefined,
+    redx: {
+      trackingId: '21A403T91234',
+      merchantOrderId: 'GS-RDX-1',
+      courierStatus: 'Pickup_Pending',
+      courierStatusLabel: 'Pickup Pending',
+      dispatchedAt: '2026-12-14T10:00:00.000Z',
+      updatedAt: '2026-12-14T10:00:00.000Z',
+      events: [],
+    },
+  };
+  assert.equal(filterOrdersByCommerceQueue([redxOrder], 'pending').length, 0);
+  assert.equal(filterOrdersByCommerceQueue([redxOrder], 'dispatched').length, 1);
+  const kpis = computeOverviewKpis([redxOrder], SHOP_PRODUCTS, DEFAULT_SITE_CONTENT.shopPage.hubs ?? []);
+  assert.equal(kpis.pendingPathaoCount, 0);
+});
+
+test('RedX OpenAPI client validates SSRF allowlist, creates parcels, tracks status, and verifies webhooks', async () => {
+  assert.equal(validateRedxBaseUrl('https://openapi.redx.com.bd/v1.0.0-beta').valid, true);
+  assert.equal(validateRedxBaseUrl('https://sandbox.redx.com.bd/v1.0.0-beta').valid, true);
+  assert.equal(validateRedxBaseUrl('http://openapi.redx.com.bd/v1.0.0-beta').valid, false);
+  assert.equal(validateRedxBaseUrl('https://127.0.0.1/redx').valid, false);
+  assert.equal(validateRedxBaseUrl('https://evil.example.com/v1').valid, false);
+
+  const calls: { url: string; method: string; body?: string; token?: string }[] = [];
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    calls.push({
+      url,
+      method: init?.method ?? 'GET',
+      body: typeof init?.body === 'string' ? init.body : undefined,
+      token: headers['API-ACCESS-TOKEN'],
+    });
+    if (url.endsWith('/pickup/stores')) {
+      return new Response(
+        JSON.stringify({
+          pickup_stores: [{ id: 101, name: 'Merul Badda Hub', area_name: 'Badda' }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (url.includes('/areas')) {
+      return new Response(
+        JSON.stringify({
+          areas: [{ id: 42, name: 'Banani', post_code: 1213, division_name: 'Dhaka' }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (url.endsWith('/parcel')) {
+      return new Response(JSON.stringify({ tracking_id: 'RDX-2612-8899' }), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (url.includes('/parcel/track/')) {
+      return new Response(
+        JSON.stringify({
+          tracking: [
+            {
+              status: 'delivered',
+              message_en: 'Parcel delivered to customer',
+              time: '2026-12-15T12:00:00.000Z',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    return new Response('{}', { status: 404 });
+  };
+
+  const unconfigured = createRedxCourierClient({ accessToken: '', webhookSecret: '' });
+  const unconfWebhook = unconfigured.verifyAndParseWebhook({
+    secretHeader: 'abc',
+    rawBody: '{}',
+    body: {},
+  });
+  assert.equal(unconfWebhook.ok, false);
+  if (!unconfWebhook.ok) assert.equal(unconfWebhook.status, 503);
+
+  const client = createRedxCourierClient(
+    {
+      baseUrl: 'https://sandbox.redx.com.bd/v1.0.0-beta',
+      accessToken: 'redx-test-token',
+      storeId: 101,
+      webhookSecret: 'redx-hook-secret',
+    },
+    fakeFetch
+  );
+
+  const conn = await client.testConnection();
+  assert.equal(conn.ok, true);
+  assert.equal(conn.pickupStores?.[0]?.id, 101);
+  assert.equal(calls[0]?.token, 'Bearer redx-test-token');
+
+  const shipped = await client.createOrderShipment({
+    ...DEMO_SEED_ORDERS[0],
+    orderId: 'GS-1099',
+    city: 'Banani, Dhaka',
+    paymentMethod: 'cod',
+    total: 1450,
+  });
+  assert.equal(shipped.ok, true);
+  if (shipped.ok) {
+    assert.equal(shipped.trackingId, 'RDX-2612-8899');
+    assert.equal(shipped.deliveryAreaId, 42);
+  }
+
+  const tracked = await client.trackParcel('RDX-2612-8899');
+  assert.equal(tracked.ok, true);
+  if (tracked.ok) {
+    assert.equal(tracked.courierStatus, 'Delivered');
+  }
+
+  const badHook = client.verifyAndParseWebhook({
+    secretHeader: 'wrong',
+    rawBody: '{}',
+    body: { tracking_id: 'RDX-2612-8899', status: 'delivered' },
+  });
+  assert.equal(badHook.ok, false);
+  if (!badHook.ok) assert.equal(badHook.status, 401);
+
+  const goodHook = client.verifyAndParseWebhook({
+    secretHeader: 'redx-hook-secret',
+    rawBody: '{}',
+    body: {
+      tracking_id: 'RDX-2612-8899',
+      merchant_invoice_id: 'GS-1099',
+      status: 'delivery-in-progress',
+      message_en: 'Rider on the way',
+    },
+  });
+  assert.equal(goodHook.ok, true);
+  if (goodHook.ok) {
+    assert.equal(goodHook.courierStatus, 'Delivery_in_Progress');
+    assert.equal(goodHook.merchantOrderId, 'GS-1099');
+  }
+});
+
+test('Logistics config store masks secrets, preserves existing credentials on blank saves, and wires RedX HTTP API', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gs-logistics-test-'));
+  const store = createLogisticsConfigStore({
+    storageFilePath: path.join(tempDir, 'logistics-secrets.json'),
+    env: {
+      PATHAO_CLIENT_ID: 'env-client-1234',
+      PATHAO_CLIENT_SECRET: 'env-secret-9999',
+      PATHAO_USERNAME: 'merchant@gallerysports.club',
+      PATHAO_PASSWORD: 'env-password',
+      PATHAO_STORE_ID: '7788',
+    },
+  });
+
+  const initialPathao = store.getCarrierStatus('pathao');
+  assert.equal(initialPathao.connected, true);
+  assert.equal(initialPathao.storeId, '7788');
+  assert.equal(initialPathao.clientIdPreview, 'env•••234');
+
+  store.updateCarrierCredentials('redx', {
+    environment: 'sandbox',
+    accessToken: 'redx-secret-5566',
+    webhookSecret: 'hook-8899',
+    storeId: '305',
+  });
+  // Blank secret fields must NOT wipe saved token
+  const afterBlank = store.updateCarrierCredentials('redx', {
+    environment: 'production',
+    accessToken: '',
+    storeId: '306',
+  });
+  assert.equal(afterBlank.connected, true);
+  assert.equal(afterBlank.environment, 'production');
+  assert.equal(afterBlank.storeId, '306');
+  assert.equal(afterBlank.accessTokenPreview, '••••5566');
+
+  // HTTP API test
+  const prevAdminPass = process.env.CMS_ADMIN_PASSWORD;
+  const prevSecret = process.env.CMS_SESSION_SECRET;
+  process.env.CMS_ADMIN_PASSWORD = 'test-admin-password-123';
+  process.env.CMS_SESSION_SECRET = 'test-session-secret-xyz';
+
+  const app = express();
+  registerApiRoutes(app, { dataDir: tempDir });
+  const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+
+  try {
+    const port = (server.address() as AddressInfo).port;
+    const base = `http://127.0.0.1:${port}`;
+
+    // Unauthenticated status call rejected
+    const unauth = await fetch(`${base}/api/admin/logistics/status`);
+    assert.equal(unauth.status, 401);
+
+    const loginRes = await fetch(`${base}/api/cms-auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'shoikotzaman@gmail.com',
+        password: 'test-admin-password-123',
+      }),
+    });
+    const loginData = (await loginRes.json()) as { token: string };
+    assert.ok(loginData.token);
+
+    // Admin status exposes masked status only — never raw secrets
+    const statusRes = await fetch(`${base}/api/admin/logistics/status`, {
+      headers: { Authorization: `Bearer ${loginData.token}` },
+    });
+    assert.equal(statusRes.status, 200);
+    const statusText = await statusRes.text();
+    assert.equal(statusText.includes('redx-secret-5566'), false);
+    assert.equal(statusText.includes('hook-8899'), false);
+
+    // Create an order and test RedX webhook live status update + public tracker exposure
+    await fetch(`${base}/api/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        orderId: 'GS-HOOK-REDX',
+        customerName: 'Nadia Rahman',
+        email: 'nadia@club.test',
+        phone: '+8801711009988',
+        address: 'Banani Road 12',
+        city: 'Dhaka',
+        paymentMethod: 'cod',
+        items: DEMO_SEED_ORDERS[0].items,
+        subtotal: 1200,
+        shipping: 80,
+        total: 1280,
+      }),
+    });
+
+    const badWebhook = await fetch(`${base}/api/webhooks/redx`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-redx-signature': 'bad-secret',
+      },
+      body: JSON.stringify({
+        tracking_id: 'RDX-9901',
+        merchant_invoice_id: 'GS-HOOK-REDX',
+        status: 'delivered',
+      }),
+    });
+    assert.equal(badWebhook.status, 401);
+
+    const validWebhook = await fetch(`${base}/api/webhooks/redx`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-redx-signature': 'hook-8899',
+      },
+      body: JSON.stringify({
+        tracking_id: 'RDX-9901',
+        merchant_invoice_id: 'GS-HOOK-REDX',
+        status: 'delivered',
+        message_en: 'Delivered successfully',
+      }),
+    });
+    assert.equal(validWebhook.status, 200);
+    const hookJson = (await validWebhook.json()) as {
+      matched: boolean;
+      orderStatus: string;
+      trackingId: string;
+    };
+    assert.equal(hookJson.matched, true);
+    assert.equal(hookJson.orderStatus, 'Delivered');
+    assert.equal(hookJson.trackingId, 'RDX-9901');
+
+    const trackedPublic = await fetch(`${base}/api/orders/track?orderId=GS-HOOK-REDX`);
+    assert.equal(trackedPublic.status, 200);
+    const trackedJson = (await trackedPublic.json()) as {
+      order: { redx?: { trackingId: string; courierStatus: string }; courierProvider?: string };
+    };
+    assert.equal(trackedJson.order.redx?.trackingId, 'RDX-9901');
+    assert.equal(trackedJson.order.courierProvider, 'redx');
+  } finally {
+    if (prevAdminPass === undefined) delete process.env.CMS_ADMIN_PASSWORD;
+    else process.env.CMS_ADMIN_PASSWORD = prevAdminPass;
+    if (prevSecret === undefined) delete process.env.CMS_SESSION_SECRET;
+    else process.env.CMS_SESSION_SECRET = prevSecret;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+import {
+  DEFAULT_LOGISTICS_SETTINGS,
+  computeCarrierLogisticsKpis,
+  filterOrdersForCourierTable,
+} from './orderStatusCore';
+import {
+  isStorefrontOrAssetCard,
+} from './cmsDashboardLogic';
+
+test('Logistics defaults preserve Pathao Store ID 119205, webhook URL, and carrier monitoring KPI/filter logic', () => {
+  assert.equal(DEFAULT_LOGISTICS_SETTINGS.pathao.storeId, '119205');
+  assert.equal(
+    DEFAULT_LOGISTICS_SETTINGS.pathao.webhookUrl,
+    'https://galerynew0.vercel.app/api/webhooks/pathao'
+  );
+
+  const pathaoDeliveredOrder = {
+    ...DEMO_SEED_ORDERS[0],
+    orderId: 'GS-PTH-DEL',
+    customerName: 'Amina Rahman',
+    phone: '01711000001',
+    city: 'Dhaka',
+    total: 2500,
+    paymentMethod: 'cod' as const,
+    courierProvider: 'pathao' as const,
+    status: 'Delivered' as const,
+    pathao: {
+      consignmentId: 'PTH-DEL-01',
+      merchantOrderId: 'GS-PTH-DEL',
+      courierStatus: 'Delivered',
+      courierStatusLabel: 'Delivered',
+      dispatchedAt: '2026-12-10T10:00:00.000Z',
+      updatedAt: '2026-12-12T10:00:00.000Z',
+      events: [],
+    },
+  };
+
+  const pathaoTransitOrder = {
+    ...DEMO_SEED_ORDERS[0],
+    orderId: 'GS-PTH-TRN',
+    customerName: 'Nabil Hasan',
+    phone: '01711000002',
+    city: 'Chattogram',
+    total: 1800,
+    paymentMethod: 'cod' as const,
+    courierProvider: 'pathao' as const,
+    status: 'In Transit' as const,
+    pathao: {
+      consignmentId: 'PTH-TRN-02',
+      merchantOrderId: 'GS-PTH-TRN',
+      courierStatus: 'In_Transit',
+      courierStatusLabel: 'In Transit',
+      dispatchedAt: '2026-12-13T10:00:00.000Z',
+      updatedAt: '2026-12-14T10:00:00.000Z',
+      events: [],
+    },
+  };
+
+  const readyOrder = {
+    ...DEMO_SEED_ORDERS[0],
+    orderId: 'GS-READY-1',
+    customerName: 'Farhana Yasmin',
+    phone: '01711000003',
+    city: 'Sylhet',
+    total: 1100,
+    paymentMethod: 'cod' as const,
+    status: 'Order Processing' as const,
+    pathao: undefined,
+    redx: undefined,
+  };
+
+  const returnedRedxOrder = {
+    ...DEMO_SEED_ORDERS[0],
+    orderId: 'GS-RDX-RET',
+    customerName: 'Tariq Karim',
+    phone: '01711000004',
+    city: 'Khulna',
+    total: 950,
+    paymentMethod: 'cod' as const,
+    courierProvider: 'redx' as const,
+    status: 'In Transit' as const,
+    pathao: undefined,
+    redx: {
+      trackingId: 'RDX-RET-04',
+      merchantOrderId: 'GS-RDX-RET',
+      courierStatus: 'Returned',
+      courierStatusLabel: 'Returned',
+      dispatchedAt: '2026-12-11T10:00:00.000Z',
+      updatedAt: '2026-12-14T10:00:00.000Z',
+      events: [],
+    },
+  };
+
+  const sampleOrders = [
+    pathaoDeliveredOrder,
+    pathaoTransitOrder,
+    readyOrder,
+    returnedRedxOrder,
+  ];
+
+  // Active Pathao KPI summary
+  const pathaoKpi = computeCarrierLogisticsKpis(sampleOrders, 'pathao', true);
+  assert.equal(pathaoKpi.totalParcels, 2);
+  assert.equal(pathaoKpi.totalOrderValueTaka, 4300);
+  assert.equal(pathaoKpi.inTransitCount, 1);
+  assert.equal(pathaoKpi.pendingCodValueTaka, 1800);
+  assert.equal(pathaoKpi.deliveredCount, 1);
+  assert.equal(pathaoKpi.deliveredValueTaka, 2500);
+  assert.equal(pathaoKpi.readyCount, 1);
+  assert.equal(pathaoKpi.returnedCount, 0);
+
+  // Pathao filters
+  assert.equal(
+    filterOrdersForCourierTable(sampleOrders, {
+      carrier: 'pathao',
+      isActive: true,
+      tab: 'all',
+      query: '',
+    }).length,
+    3
+  );
+  assert.equal(
+    filterOrdersForCourierTable(sampleOrders, {
+      carrier: 'pathao',
+      isActive: true,
+      tab: 'ready',
+      query: '',
+    }).length,
+    1
+  );
+  assert.equal(
+    filterOrdersForCourierTable(sampleOrders, {
+      carrier: 'pathao',
+      isActive: true,
+      tab: 'in-transit',
+      query: '',
+    }).length,
+    1
+  );
+  assert.equal(
+    filterOrdersForCourierTable(sampleOrders, {
+      carrier: 'pathao',
+      isActive: true,
+      tab: 'delivered',
+      query: '',
+    }).length,
+    1
+  );
+  assert.equal(
+    filterOrdersForCourierTable(sampleOrders, {
+      carrier: 'pathao',
+      isActive: true,
+      tab: 'all',
+      query: 'Chattogram',
+    }).length,
+    1
+  );
+
+  // Inactive carrier zeros out KPI strip and returns empty parcel list
+  const inactiveRedxKpi = computeCarrierLogisticsKpis(sampleOrders, 'redx', false);
+  assert.equal(inactiveRedxKpi.totalParcels, 0);
+  assert.equal(inactiveRedxKpi.totalOrderValueTaka, 0);
+  assert.equal(inactiveRedxKpi.inTransitCount, 0);
+  assert.equal(inactiveRedxKpi.pendingCodValueTaka, 0);
+  assert.equal(inactiveRedxKpi.deliveredCount, 0);
+  assert.equal(inactiveRedxKpi.deliveredValueTaka, 0);
+  assert.deepEqual(
+    filterOrdersForCourierTable(sampleOrders, {
+      carrier: 'redx',
+      isActive: false,
+      tab: 'all',
+      query: '',
+    }),
+    []
+  );
+
+  // Returned filter when active
+  const activeRedxKpi = computeCarrierLogisticsKpis(sampleOrders, 'redx', true);
+  assert.equal(activeRedxKpi.returnedCount, 1);
+  assert.equal(
+    filterOrdersForCourierTable(sampleOrders, {
+      carrier: 'redx',
+      isActive: true,
+      tab: 'returned',
+      query: '',
+    }).length,
+    1
+  );
+});
+
+test('Settings module routes default to store-settings and exclude product catalog cards', () => {
+  const systemMod = getModuleDefinition('system');
+  assert.equal(systemMod.label, 'Settings');
+  assert.equal(systemMod.defaultSubtab, 'store-settings');
+
+  assert.equal(isStorefrontOrAssetCard({ pageScope: 'shop' }), false);
+  assert.equal(isStorefrontOrAssetCard({ pageScope: 'home' }), true);
+  assert.equal(isStorefrontOrAssetCard({ pageScope: 'about' }), true);
+  assert.equal(isStorefrontOrAssetCard({ pageScope: 'policies' }), true);
+  assert.equal(isStorefrontOrAssetCard({ pageScope: 'global' }), true);
+});
+
+test('Courier disconnect endpoints clear RedX runtime secrets, enforce Bearer auth, and block inactive dispatch', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gs-disconnect-test-'));
+  const prevAdminPass = process.env.CMS_ADMIN_PASSWORD;
+  const prevSecret = process.env.CMS_SESSION_SECRET;
+  process.env.CMS_ADMIN_PASSWORD = 'DisconnectTestPass!2026';
+  process.env.CMS_SESSION_SECRET = 'disconnect-session-secret';
+
+  const app = express();
+  registerApiRoutes(app, { dataDir: tempDir });
+  const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+
+  try {
+    const port = (server.address() as AddressInfo).port;
+    const base = `http://127.0.0.1:${port}`;
+
+    // Unauthenticated disconnect rejected
+    const unauthDisconnect = await fetch(`${base}/api/admin/logistics/redx/disconnect`, {
+      method: 'POST',
+    });
+    assert.equal(unauthDisconnect.status, 401);
+
+    const loginRes = await fetch(`${base}/api/cms-auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'shoikotzaman@gmail.com',
+        password: 'DisconnectTestPass!2026',
+      }),
+    });
+    assert.equal(loginRes.status, 200);
+    const { token } = (await loginRes.json()) as { token: string };
+    const authHeaders = {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    };
+
+    // Initial status: Pathao Active (default Store ID 119205), RedX Not Active
+    const initialStatusRes = await fetch(`${base}/api/admin/logistics/status`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(initialStatusRes.status, 200);
+    const initialStatus = (await initialStatusRes.json()) as {
+      pathao: { active: boolean; storeId: string };
+      redx: { active: boolean; connected: boolean };
+    };
+    assert.equal(initialStatus.pathao.active, true);
+    assert.equal(initialStatus.pathao.storeId, '119205');
+    assert.equal(initialStatus.redx.active, false);
+
+    // Connect RedX then disconnect RedX
+    const saveRedxRes = await fetch(`${base}/api/admin/logistics/redx/credentials`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        environment: 'sandbox',
+        accessToken: 'redx-live-token-8888',
+        storeId: '501',
+      }),
+    });
+    assert.equal(saveRedxRes.status, 200);
+    const savedRedx = (await saveRedxRes.json()) as {
+      carrierStatus: { active: boolean; connected: boolean; storeId: string };
+    };
+    assert.equal(savedRedx.carrierStatus.active, true);
+    assert.equal(savedRedx.carrierStatus.storeId, '501');
+
+    const discRedxRes = await fetch(`${base}/api/admin/logistics/redx/disconnect`, {
+      method: 'POST',
+      headers: authHeaders,
+    });
+    assert.equal(discRedxRes.status, 200);
+    const discRedx = (await discRedxRes.json()) as {
+      carrierStatus: { active: boolean; connected: boolean; accessTokenPreview: string; storeId: string };
+    };
+    assert.equal(discRedx.carrierStatus.active, false);
+    assert.equal(discRedx.carrierStatus.connected, false);
+    assert.equal(discRedx.carrierStatus.accessTokenPreview, '');
+
+    // Booking an order with inactive RedX returns 409 Conflict
+    const orderCreateRes = await fetch(`${base}/api/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        orderId: 'GS-GUARD-1',
+        customerName: 'Rafiul Islam',
+        email: 'rafiul@club.test',
+        phone: '+8801711223344',
+        address: 'House 5, Road 7, Dhanmondi',
+        city: 'Dhaka',
+        paymentMethod: 'cod',
+        items: DEMO_SEED_ORDERS[0].items,
+        subtotal: 1200,
+        shipping: 80,
+        total: 1280,
+      }),
+    });
+    assert.equal(orderCreateRes.status, 201);
+
+    const blockedDispatch = await fetch(`${base}/api/admin/orders/GS-GUARD-1/redx`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({}),
+    });
+    assert.equal(blockedDispatch.status, 409);
+
+    // Invalid carrier name rejected cleanly
+    const invalidCarrier = await fetch(`${base}/api/admin/logistics/unknown/disconnect`, {
+      method: 'POST',
+      headers: authHeaders,
+    });
+    assert.equal(invalidCarrier.status, 400);
+  } finally {
+    if (prevAdminPass === undefined) delete process.env.CMS_ADMIN_PASSWORD;
+    else process.env.CMS_ADMIN_PASSWORD = prevAdminPass;
+    if (prevSecret === undefined) delete process.env.CMS_SESSION_SECRET;
+    else process.env.CMS_SESSION_SECRET = prevSecret;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('Hero Cover Slider seeds Slide 1 from backgroundImage, enforces 5-slide cap, 10s default duration, reorder/toggle/delete, and siteData export', () => {
+  // 1. Legacy single-image siteData auto-seeds Slide 1, 10s duration, autoPlay true
+  const legacyMerged = mergeSiteContent({
+    hero: {
+      backgroundImage: 'https://cdn.example.com/hero-1.jpg',
+    },
+  });
+  assert.equal(legacyMerged.hero.slideDurationSeconds, DEFAULT_HERO_SLIDE_DURATION_SECONDS);
+  assert.equal(legacyMerged.hero.slideDurationSeconds, 10);
+  assert.equal(legacyMerged.hero.autoPlaySlider, true);
+  const initialSlides = resolveHeroSlides(legacyMerged.hero);
+  assert.equal(initialSlides.length, 1);
+  assert.equal(initialSlides[0].image, 'https://cdn.example.com/hero-1.jpg');
+  assert.equal(initialSlides[0].active, true);
+
+  // 2. Duration clamps cleanly between 3s and 60s
+  assert.equal(clampHeroDurationSeconds(undefined), 10);
+  assert.equal(clampHeroDurationSeconds(1), 3);
+  assert.equal(clampHeroDurationSeconds(120), 60);
+  assert.equal(clampHeroDurationSeconds(15), 15);
+
+  // 3. Add up to 5 slides max and reject 6th addition
+  let heroState = legacyMerged.hero;
+  heroState = addHeroSlide(heroState, 'https://cdn.example.com/hero-2.jpg', 'Banner 2');
+  heroState = addHeroSlide(heroState, 'https://cdn.example.com/hero-3.jpg', 'Banner 3');
+  heroState = addHeroSlide(heroState, 'https://cdn.example.com/hero-4.jpg', 'Banner 4');
+  heroState = addHeroSlide(heroState, 'https://cdn.example.com/hero-5.jpg', 'Banner 5');
+  heroState = addHeroSlide(heroState, 'https://cdn.example.com/hero-6.jpg', 'Banner 6');
+  assert.equal(heroState.backgroundSlides?.length, MAX_HERO_SLIDES);
+  assert.equal(heroState.backgroundSlides?.length, 5);
+  assert.equal(getActiveHeroSlides(heroState).length, 5);
+
+  // 4. Reorder Move Up / Move Down and Toggle Active / Hidden
+  const secondSlideId = heroState.backgroundSlides![1].id;
+  heroState = moveHeroSlide(heroState, secondSlideId, 'up');
+  assert.equal(heroState.backgroundSlides![0].id, secondSlideId);
+  assert.equal(heroState.backgroundImage, 'https://cdn.example.com/hero-2.jpg');
+
+  heroState = toggleHeroSlideActive(heroState, secondSlideId);
+  assert.equal(heroState.backgroundSlides![0].active, false);
+  // Active slides drops to 4 and backgroundImage updates to first active slide (hero-1)
+  assert.equal(getActiveHeroSlides(heroState).length, 4);
+  assert.equal(heroState.backgroundImage, 'https://cdn.example.com/hero-1.jpg');
+
+  // 5. Update slide image & alt, then delete down to 1 minimum
+  heroState = updateHeroSlide(heroState, 'hero-slide-1', { alt: 'Updated Hero Alt' });
+  assert.equal(
+    heroState.backgroundSlides?.find((s) => s.id === 'hero-slide-1')?.alt,
+    'Updated Hero Alt'
+  );
+  for (const s of [...(heroState.backgroundSlides ?? [])]) {
+    heroState = deleteHeroSlide(heroState, s.id);
+  }
+  assert.equal(heroState.backgroundSlides?.length, 1);
+
+  // 6. Round-trip through generateSiteDataFileContent and mergeSiteContent
+  const fullContent = mergeSiteContent({
+    hero: {
+      ...heroState,
+      slideDurationSeconds: 12,
+      autoPlaySlider: false,
+      backgroundSlides: [
+        { id: 's1', image: 'https://cdn.example.com/a.jpg', alt: 'A', active: true },
+        { id: 's2', image: 'https://cdn.example.com/b.jpg', alt: 'B', active: true },
+      ],
+    },
+  });
+  const code = generateSiteDataFileContent(fullContent);
+  assert.ok(code.includes('"slideDurationSeconds": 12'));
+  assert.ok(code.includes('"autoPlaySlider": false'));
+  assert.ok(code.includes('https://cdn.example.com/b.jpg'));
+});
+
+
+
+
 
 
 

@@ -172,15 +172,16 @@ interface PathaoZoneEntry {
 }
 
 export function createPathaoCourierClient(
-  env: PathaoCourierEnv = process.env,
+  envOrGetter: PathaoCourierEnv | (() => PathaoCourierEnv) = process.env,
   fetchImpl: typeof fetch = fetch
 ) {
-  let cachedToken: { accessToken: string; expiresAtMs: number } | null = null;
+  let cachedToken: { accessToken: string; expiresAtMs: number; key: string } | null = null;
   let inFlightTokenPromise: Promise<{ ok: true; token: string } | { ok: false; status: number; error: string }> | null = null;
   let cachedCities: PathaoCityEntry[] | null = null;
   const cachedZonesByCity = new Map<number, PathaoZoneEntry[]>();
 
   const getConfig = () => {
+    const env = typeof envOrGetter === 'function' ? envOrGetter() : envOrGetter;
     const baseCheck = validatePathaoBaseUrl(env.PATHAO_BASE_URL);
     const clientId = isSkippedOrEmpty(env.PATHAO_CLIENT_ID)
       ? ''
@@ -249,7 +250,13 @@ export function createPathaoCourierClient(
       };
     }
 
-    if (!forceRefresh && cachedToken && Date.now() < cachedToken.expiresAtMs - 60_000) {
+    const tokenCacheKey = `${cfg.baseUrl}|${cfg.clientId}|${cfg.username}|${cfg.storeId}`;
+    if (
+      !forceRefresh &&
+      cachedToken &&
+      cachedToken.key === tokenCacheKey &&
+      Date.now() < cachedToken.expiresAtMs - 60_000
+    ) {
       return { ok: true, token: cachedToken.accessToken };
     }
 
@@ -294,6 +301,7 @@ export function createPathaoCourierClient(
         cachedToken = {
           accessToken: data.access_token,
           expiresAtMs: Date.now() + ttlSec * 1000,
+          key: tokenCacheKey,
         };
         return { ok: true as const, token: data.access_token };
       } catch (error) {
@@ -723,10 +731,39 @@ export function createPathaoCourierClient(
     };
   };
 
+  const testConnection = async (): Promise<{
+    ok: boolean;
+    status: number;
+    message: string;
+  }> => {
+    const cfg = getConfig();
+    if (!cfg.baseUrlValid) {
+      return {
+        ok: false,
+        status: 500,
+        message: cfg.baseUrlError || 'Invalid PATHAO_BASE_URL.',
+      };
+    }
+    const tokenRes = await issueAccessToken(true);
+    if (!tokenRes.ok) {
+      return {
+        ok: false,
+        status: tokenRes.status,
+        message: tokenRes.error,
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      message: `Connected to Pathao Courier (${cfg.baseUrl.includes('sandbox') ? 'Sandbox' : 'Production'}) · Store ID #${cfg.storeId}.`,
+    };
+  };
+
   return {
     isDispatchConfigured,
     isWebhookConfigured,
     issueAccessToken,
+    testConnection,
     createOrderShipment,
     verifyAndParseWebhook,
   };

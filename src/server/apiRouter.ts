@@ -1,11 +1,16 @@
 import express from 'express';
 import path from 'node:path';
-import { normalizeOrderId } from '../data/orderStatusCore.ts';
+import {
+  type CourierCarrierId,
+  normalizeOrderId,
+} from '../data/orderStatusCore.ts';
 import { createCmsAuthService } from './cmsAuth.ts';
 import { createContactMailer } from './contactMailer.ts';
 import { createCustomerStore } from './customerStore.ts';
+import { createLogisticsConfigStore } from './logisticsConfigStore.ts';
 import { createOrderStore, isValidOrderStatusInput } from './orderStore.ts';
 import { createPathaoCourierClient } from './pathaoCourier.ts';
+import { createRedxCourierClient } from './redxClient.ts';
 import { createWhatsAppNotifier } from './whatsappNotifier.ts';
 
 export interface ApiAppOptions {
@@ -21,6 +26,7 @@ export function registerApiRoutes(
   const ordersFilePath = path.resolve(safeDataDir, 'orders.json');
   const customersFilePath = path.resolve(safeDataDir, 'customers.json');
   const contactFilePath = path.resolve(safeDataDir, 'contact-inquiries.json');
+  const logisticsFilePath = path.resolve(safeDataDir, 'logistics-secrets.json');
 
   const authService = createCmsAuthService(process.env, {
     storageFilePath: authFilePath,
@@ -31,14 +37,24 @@ export function registerApiRoutes(
   const customerStore = createCustomerStore(process.env, {
     storageFilePath: customersFilePath,
   });
+  const logisticsConfigStore = createLogisticsConfigStore({
+    storageFilePath: logisticsFilePath,
+    env: process.env,
+  });
   const whatsappNotifier = createWhatsAppNotifier(process.env);
-  const pathaoCourier = createPathaoCourierClient(process.env);
+  const pathaoCourier = createPathaoCourierClient(() =>
+    logisticsConfigStore.getPathaoRuntimeEnv()
+  );
+  const redxCourier = createRedxCourierClient(() =>
+    logisticsConfigStore.getRedxRuntimeConfig()
+  );
   const contactMailer = createContactMailer(process.env, {
     storageFilePath: contactFilePath,
   });
 
   app.set('trust proxy', 1);
   app.use('/api/webhooks/pathao', express.text({ type: '*/*', limit: '100kb' }));
+  app.use('/api/webhooks/redx', express.text({ type: '*/*', limit: '100kb' }));
   app.use(
     express.json({
       limit: '100kb',
@@ -311,7 +327,9 @@ export function registerApiRoutes(
         status: found.status,
         stageDates: found.stageDates,
         estimatedDelivery: found.estimatedDelivery,
+        courierProvider: found.courierProvider,
         pathao: found.pathao,
+        redx: found.redx,
       },
     });
   });
@@ -374,6 +392,7 @@ export function registerApiRoutes(
       orders: orderStore.listAllOrders(q),
       cloudApiConfigured: whatsappNotifier.isCloudApiConfigured(),
       pathaoConfigured: pathaoCourier.isDispatchConfigured(),
+      redxConfigured: redxCourier.isDispatchConfigured(),
     });
   });
 
@@ -534,12 +553,121 @@ export function registerApiRoutes(
     });
   });
 
+  // Protected Admin Portal -> Courier Logistics Configuration, Testing & Webhook Logs
+  app.get('/api/admin/logistics/status', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verified = authService.verifyBearerToken(req.headers.authorization);
+    if (!verified.valid) {
+      res.status(401).json({ error: 'Admin authentication required.' });
+      return;
+    }
+    res.json({
+      pathao: logisticsConfigStore.getCarrierStatus('pathao'),
+      redx: logisticsConfigStore.getCarrierStatus('redx'),
+      pathaoWebhookEvents: logisticsConfigStore.listWebhookEvents('pathao').slice(0, 25),
+      redxWebhookEvents: logisticsConfigStore.listWebhookEvents('redx').slice(0, 25),
+    });
+  });
+
+  app.post('/api/admin/logistics/:carrier/credentials', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verified = authService.verifyBearerToken(req.headers.authorization);
+    if (!verified.valid) {
+      res.status(401).json({ error: 'Admin authentication required.' });
+      return;
+    }
+    const carrierRaw = req.params.carrier.trim().toLowerCase();
+    if (carrierRaw !== 'pathao' && carrierRaw !== 'redx') {
+      res.status(400).json({ error: 'Unsupported courier carrier.' });
+      return;
+    }
+    const carrier = carrierRaw as CourierCarrierId;
+    const body =
+      req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+        ? (req.body as Record<string, unknown>)
+        : {};
+    const status = logisticsConfigStore.updateCarrierCredentials(carrier, body);
+    res.json({
+      ok: true,
+      carrierStatus: status,
+    });
+  });
+
+  app.post('/api/admin/logistics/:carrier/test', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verified = authService.verifyBearerToken(req.headers.authorization);
+    if (!verified.valid) {
+      res.status(401).json({ error: 'Admin authentication required.' });
+      return;
+    }
+    const carrierRaw = req.params.carrier.trim().toLowerCase();
+    if (carrierRaw !== 'pathao' && carrierRaw !== 'redx') {
+      res.status(400).json({ error: 'Unsupported courier carrier.' });
+      return;
+    }
+    const carrier = carrierRaw as CourierCarrierId;
+
+    if (carrier === 'pathao') {
+      const result = await pathaoCourier.testConnection();
+      const status = logisticsConfigStore.recordTestOutcome(
+        'pathao',
+        result.ok,
+        result.message
+      );
+      res.status(result.ok ? 200 : result.status).json({
+        ok: result.ok,
+        message: result.message,
+        carrierStatus: status,
+      });
+      return;
+    }
+
+    const result = await redxCourier.testConnection();
+    const status = logisticsConfigStore.recordTestOutcome(
+      'redx',
+      result.ok,
+      result.message
+    );
+    res.status(result.ok ? 200 : result.status).json({
+      ok: result.ok,
+      message: result.message,
+      pickupStores: result.pickupStores,
+      carrierStatus: status,
+    });
+  });
+
+  app.post('/api/admin/logistics/:carrier/disconnect', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verified = authService.verifyBearerToken(req.headers.authorization);
+    if (!verified.valid) {
+      res.status(401).json({ error: 'Admin authentication required.' });
+      return;
+    }
+    const carrierRaw = req.params.carrier.trim().toLowerCase();
+    if (carrierRaw !== 'pathao' && carrierRaw !== 'redx') {
+      res.status(400).json({ error: 'Unsupported courier carrier.' });
+      return;
+    }
+    const status = logisticsConfigStore.disconnectCarrier(carrierRaw as CourierCarrierId);
+    res.json({
+      ok: true,
+      carrierStatus: status,
+    });
+  });
+
   // Protected Admin Portal -> Pathao Courier Dispatch ("Send to Pathao")
   app.post('/api/admin/orders/:orderId/pathao', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const verified = authService.verifyBearerToken(req.headers.authorization);
     if (!verified.valid) {
       res.status(401).json({ error: 'Admin authentication required.' });
+      return;
+    }
+    const pathaoStatus = logisticsConfigStore.getCarrierStatus('pathao');
+    if (!pathaoStatus.active) {
+      res.status(409).json({
+        error: 'Pathao Courier is currently Not Active. Enable it in Settings → Courier Integration.',
+      });
       return;
     }
 
@@ -610,6 +738,141 @@ export function registerApiRoutes(
     });
   });
 
+  // Protected Admin Portal -> RedX Courier Dispatch & Live Parcel Tracking
+  app.post('/api/admin/orders/:orderId/redx', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verified = authService.verifyBearerToken(req.headers.authorization);
+    if (!verified.valid) {
+      res.status(401).json({ error: 'Admin authentication required.' });
+      return;
+    }
+    const redxStatus = logisticsConfigStore.getCarrierStatus('redx');
+    if (!redxStatus.active) {
+      res.status(409).json({
+        error: 'RedX Courier is currently Not Active. Enable it in Settings → Courier Integration.',
+      });
+      return;
+    }
+
+    const existing = orderStore.findByOrderId(req.params.orderId);
+    if (!existing) {
+      res.status(404).json({ error: 'Order ID not found.' });
+      return;
+    }
+
+    if (existing.redx?.trackingId) {
+      res.status(409).json({
+        error: `Order #${existing.orderId} is already dispatched via RedX (${existing.redx.trackingId}).`,
+        order: existing,
+      });
+      return;
+    }
+
+    const body = (req.body ?? {}) as {
+      deliveryArea?: unknown;
+      deliveryAreaId?: unknown;
+      parcelWeightGrams?: unknown;
+      pickupStoreId?: unknown;
+      instruction?: unknown;
+    };
+
+    const areaIdOverride = Number(body.deliveryAreaId);
+    const weightGramsOverride = Number(body.parcelWeightGrams);
+    const pickupStoreOverride = Number(body.pickupStoreId);
+
+    const dispatchResult = await redxCourier.createOrderShipment(existing, {
+      deliveryArea: typeof body.deliveryArea === 'string' ? body.deliveryArea : undefined,
+      deliveryAreaId:
+        Number.isInteger(areaIdOverride) && areaIdOverride > 0 ? areaIdOverride : undefined,
+      parcelWeightGrams:
+        Number.isFinite(weightGramsOverride) &&
+        weightGramsOverride >= 100 &&
+        weightGramsOverride <= 20000
+          ? weightGramsOverride
+          : undefined,
+      pickupStoreId:
+        Number.isInteger(pickupStoreOverride) && pickupStoreOverride > 0
+          ? pickupStoreOverride
+          : undefined,
+      instruction: typeof body.instruction === 'string' ? body.instruction : undefined,
+    });
+
+    if (!dispatchResult.ok) {
+      res.status(dispatchResult.status).json({ error: dispatchResult.error });
+      return;
+    }
+
+    const attached = await orderStore.attachRedxDispatch(existing.orderId, {
+      trackingId: dispatchResult.trackingId,
+      merchantOrderId: dispatchResult.merchantOrderId,
+      courierStatus: dispatchResult.courierStatus,
+      deliveryFee: dispatchResult.deliveryFee,
+      storeId: dispatchResult.storeId,
+      deliveryArea: dispatchResult.deliveryArea,
+      deliveryAreaId: dispatchResult.deliveryAreaId,
+    });
+
+    if (!attached) {
+      res.status(404).json({ error: 'Order ID not found.' });
+      return;
+    }
+
+    res.status(200).json({
+      ok: true,
+      order: attached.order,
+      statusDisplay: 'Dispatched / In Transit',
+      trackingId: dispatchResult.trackingId,
+      courierStatus: dispatchResult.courierStatus,
+      githubSynced: attached.githubSynced,
+      githubError: attached.githubError,
+      redxConfigured: redxCourier.isDispatchConfigured(),
+    });
+  });
+
+  app.get('/api/admin/orders/:orderId/redx/track', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verified = authService.verifyBearerToken(req.headers.authorization);
+    if (!verified.valid) {
+      res.status(401).json({ error: 'Admin authentication required.' });
+      return;
+    }
+
+    const existing = orderStore.findByOrderId(req.params.orderId);
+    if (!existing) {
+      res.status(404).json({ error: 'Order ID not found.' });
+      return;
+    }
+    if (!existing.redx?.trackingId) {
+      res.status(400).json({ error: 'Order has not been dispatched to RedX yet.' });
+      return;
+    }
+
+    const trackResult = await redxCourier.trackParcel(existing.redx.trackingId);
+    if (!trackResult.ok) {
+      res.status(trackResult.status).json({ error: trackResult.error });
+      return;
+    }
+
+    const applied = await orderStore.applyRedxWebhookUpdate(
+      {
+        trackingId: existing.redx.trackingId,
+        merchantOrderId: existing.orderId,
+      },
+      {
+        courierStatus: trackResult.courierStatus,
+        event: 'api_track_sync',
+        timestamp: trackResult.timestamp,
+        note: trackResult.note,
+      }
+    );
+
+    res.json({
+      ok: true,
+      order: applied?.order ?? existing,
+      tracking: trackResult,
+    });
+  });
+
   // Pathao Courier Merchant Webhook (Verification Handshake 202 + Signature Verified Updates)
   app.post('/api/webhooks/pathao', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -627,6 +890,13 @@ export function registerApiRoutes(
     });
 
     if (!verified.ok) {
+      logisticsConfigStore.appendWebhookEvent({
+        carrier: 'pathao',
+        timestamp: new Date().toISOString(),
+        event: 'webhook_rejected',
+        outcome: 'rejected',
+        note: verified.error,
+      });
       res.status(verified.status).json({ error: verified.error });
       return;
     }
@@ -634,6 +904,13 @@ export function registerApiRoutes(
     res.setHeader('X-Pathao-Merchant-Webhook-Integration-Secret', verified.secret);
 
     if (verified.isHandshake) {
+      logisticsConfigStore.appendWebhookEvent({
+        carrier: 'pathao',
+        timestamp: new Date().toISOString(),
+        event: 'webhook_integration',
+        outcome: 'handshake',
+        note: 'Integration handshake verified (HTTP 202).',
+      });
       res.status(202).json({ status: 'accepted' });
       return;
     }
@@ -653,6 +930,15 @@ export function registerApiRoutes(
     );
 
     if (!updated) {
+      logisticsConfigStore.appendWebhookEvent({
+        carrier: 'pathao',
+        timestamp: verified.timestamp,
+        event: verified.event || verified.courierStatus,
+        trackingId: verified.consignmentId,
+        orderId: verified.merchantOrderId || undefined,
+        outcome: 'unmatched',
+        note: verified.note || 'Received event with no matching local order.',
+      });
       res.status(200).json({
         status: 'accepted',
         matched: false,
@@ -663,6 +949,16 @@ export function registerApiRoutes(
       return;
     }
 
+    logisticsConfigStore.appendWebhookEvent({
+      carrier: 'pathao',
+      timestamp: verified.timestamp,
+      event: verified.event || verified.courierStatus,
+      trackingId: updated.order.pathao?.consignmentId,
+      orderId: updated.order.orderId,
+      outcome: 'matched',
+      note: verified.note || updated.order.pathao?.courierStatusLabel || 'Order status synced.',
+    });
+
     res.status(200).json({
       status: 'accepted',
       matched: true,
@@ -670,6 +966,94 @@ export function registerApiRoutes(
       consignmentId: updated.order.pathao?.consignmentId,
       orderStatus: updated.order.status,
       courierStatus: updated.order.pathao?.courierStatus,
+      githubSynced: updated.githubSynced,
+    });
+  });
+
+  // RedX Courier Webhook Receiver (Secret Verified + Live Order Status Sync)
+  app.post('/api/webhooks/redx', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const rawSig = req.headers['x-redx-signature'] ?? req.headers['x-webhook-secret'];
+    const secretHeader = Array.isArray(rawSig) ? rawSig[0] : rawSig;
+    const rawAuth = req.headers.authorization;
+    const authorizationHeader = Array.isArray(rawAuth) ? rawAuth[0] : rawAuth;
+    const querySecret = typeof req.query.secret === 'string' ? req.query.secret : undefined;
+    const rawText = typeof req.body === 'string' ? req.body : '';
+    const rawBody =
+      (req as express.Request & { rawBody?: Buffer }).rawBody ??
+      Buffer.from(rawText, 'utf8');
+
+    const verified = redxCourier.verifyAndParseWebhook({
+      secretHeader,
+      authorizationHeader,
+      querySecret,
+      rawBody,
+      body: req.body,
+    });
+
+    if (!verified.ok) {
+      logisticsConfigStore.appendWebhookEvent({
+        carrier: 'redx',
+        timestamp: new Date().toISOString(),
+        event: 'webhook_rejected',
+        outcome: 'rejected',
+        note: verified.error,
+      });
+      res.status(verified.status).json({ error: verified.error });
+      return;
+    }
+
+    const updated = await orderStore.applyRedxWebhookUpdate(
+      {
+        trackingId: verified.trackingId,
+        merchantOrderId: verified.merchantOrderId,
+      },
+      {
+        courierStatus: verified.courierStatus,
+        event: verified.event,
+        timestamp: verified.timestamp,
+        note: verified.note,
+        deliveryFee: verified.deliveryFee,
+      }
+    );
+
+    if (!updated) {
+      logisticsConfigStore.appendWebhookEvent({
+        carrier: 'redx',
+        timestamp: verified.timestamp,
+        event: verified.event || verified.courierStatus,
+        trackingId: verified.trackingId,
+        orderId: verified.merchantOrderId || undefined,
+        outcome: 'unmatched',
+        note: verified.note || 'Received event with no matching local order.',
+      });
+      res.status(200).json({
+        status: 'accepted',
+        matched: false,
+        trackingId: verified.trackingId,
+        merchantOrderId: verified.merchantOrderId,
+        courierStatus: verified.courierStatus,
+      });
+      return;
+    }
+
+    logisticsConfigStore.appendWebhookEvent({
+      carrier: 'redx',
+      timestamp: verified.timestamp,
+      event: verified.event || verified.courierStatus,
+      trackingId: updated.order.redx?.trackingId,
+      orderId: updated.order.orderId,
+      outcome: 'matched',
+      note: verified.note || updated.order.redx?.courierStatusLabel || 'Order status synced.',
+    });
+
+    res.status(200).json({
+      status: 'accepted',
+      matched: true,
+      orderId: updated.order.orderId,
+      trackingId: updated.order.redx?.trackingId,
+      orderStatus: updated.order.status,
+      courierStatus: updated.order.redx?.courierStatus,
       githubSynced: updated.githubSynced,
     });
   });

@@ -5,6 +5,7 @@ import {
   formatOrderStageLabel,
   getOrderStatusIndex,
   isPathaoExceptionStatus,
+  isRedxExceptionStatus,
   normalizeOrderId,
 } from '../data/customerPortalData';
 
@@ -220,6 +221,71 @@ export function OrderStatusTrackerCard({ order }: OrderStatusTrackerCardProps) {
           {order.pathao.events.length > 0 && (
             <ul className="pt-1.5 border-t border-black/8 space-y-1 text-[11.5px] text-[#0A0A0A]/70">
               {order.pathao.events.slice(0, 4).map((evt, idx) => (
+                <li
+                  key={`${evt.status}-${evt.timestamp}-${idx}`}
+                  className="flex flex-wrap items-center justify-between gap-2"
+                >
+                  <span>
+                    <strong className="text-[#0A0A0A]">{evt.status}</strong>
+                    {evt.note ? ` — ${evt.note}` : ''}
+                  </span>
+                  <span className="tabular-nums text-[#0A0A0A]/50">
+                    {new Date(evt.timestamp).toLocaleString('en-US', {
+                      month: 'short',
+                      day: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {order.redx?.trackingId && (
+        <div
+          data-testid={`tracker-redx-status-${displayOrderId}`}
+          className={`mt-6 rounded-xl border p-4 space-y-2.5 ${
+            isRedxExceptionStatus(order.redx.courierStatus)
+              ? 'bg-red-50/75 border-red-200'
+              : 'bg-[#F8FAFC] border-black/10'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-[13px] font-semibold text-[#0A0A0A]">
+              <Truck className="w-4 h-4 text-[#008060] shrink-0" />
+              <span>RedX Courier Live Tracking</span>
+            </div>
+            <span
+              data-testid="tracker-redx-courier-badge"
+              className={`px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold ${
+                isRedxExceptionStatus(order.redx.courierStatus)
+                  ? 'bg-red-600 text-white'
+                  : 'bg-[#0A0A0A] text-[#FFFE54]'
+              }`}
+            >
+              {order.redx.courierStatusLabel}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#0A0A0A]/75">
+            <span>
+              Tracking ID:{' '}
+              <strong data-testid="tracker-redx-tracking" className="font-mono text-[#0A0A0A]">
+                {order.redx.trackingId}
+              </strong>
+            </span>
+            <span className="tabular-nums">
+              {order.redx.deliveryArea ? `${order.redx.deliveryArea} · ` : ''}
+              Status Code: {order.redx.courierStatus}
+            </span>
+          </div>
+
+          {order.redx.events.length > 0 && (
+            <ul className="pt-1.5 border-t border-black/8 space-y-1 text-[11.5px] text-[#0A0A0A]/70">
+              {order.redx.events.slice(0, 4).map((evt, idx) => (
                 <li
                   key={`${evt.status}-${evt.timestamp}-${idx}`}
                   className="flex flex-wrap items-center justify-between gap-2"

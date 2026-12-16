@@ -1,6 +1,12 @@
-import { ArrowRight } from 'lucide-react';
-import { motion } from 'motion/react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useCms } from '../context/CmsContext';
+import {
+  DEFAULT_HERO_SLIDE_DURATION_SECONDS,
+  clampHeroDurationSeconds,
+  getActiveHeroSlides,
+} from '../data/cmsData';
 import {
   DEFAULT_WHATSAPP_ORDER_NUMBER,
   buildWhatsAppTeamKitsUrl,
@@ -16,6 +22,8 @@ const AVATAR_POSITIONS = ['52% 18%', '46% 22%', '58% 15%', '50% 15%'] as const;
 export function HeroSection({ onShopCollection }: HeroSectionProps) {
   const { content } = useCms();
   const { hero } = content;
+  const prefersReducedMotion = Boolean(useReducedMotion());
+
   const whatsappUrl = buildWhatsAppTeamKitsUrl(
     hero.whatsappNumber || DEFAULT_WHATSAPP_ORDER_NUMBER,
     hero.whatsappMessage
@@ -26,12 +34,81 @@ export function HeroSection({ onShopCollection }: HeroSectionProps) {
       : '';
   const safeFallbackImage = sanitizeMediaUrl(hero.backgroundImage, false);
 
+  const carouselSlides = useMemo(() => {
+    const active = getActiveHeroSlides(hero)
+      .map((slide) => ({
+        ...slide,
+        safeSrc: sanitizeMediaUrl(slide.image, false) || slide.image,
+      }))
+      .filter((slide) => Boolean(slide.safeSrc));
+
+    if (active.length > 0) return active;
+
+    const fallbackSrc = safeFallbackImage || hero.backgroundImage;
+    return fallbackSrc
+      ? [
+          {
+            id: 'hero-slide-fallback',
+            image: fallbackSrc,
+            safeSrc: fallbackSrc,
+            alt: 'Padel player lunging for a forehand shot on a blue court',
+            active: true,
+          },
+        ]
+      : [];
+  }, [hero, safeFallbackImage]);
+
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
+
+  const normalizedIndex =
+    carouselSlides.length > 0 ? currentIndex % carouselSlides.length : 0;
+
+  useEffect(() => {
+    if (currentIndex >= carouselSlides.length && carouselSlides.length > 0) {
+      setCurrentIndex(0);
+    }
+  }, [carouselSlides.length, currentIndex]);
+
+  const durationMs =
+    clampHeroDurationSeconds(
+      hero.slideDurationSeconds ?? DEFAULT_HERO_SLIDE_DURATION_SECONDS
+    ) * 1000;
+  const hasMultipleSlides = !safeVideoUrl && carouselSlides.length > 1;
+  const autoPlayEnabled =
+    hasMultipleSlides && hero.autoPlaySlider !== false && !isPaused;
+
+  useEffect(() => {
+    if (!autoPlayEnabled) return;
+    const timer = window.setInterval(() => {
+      setCurrentIndex((prev) => (prev + 1) % carouselSlides.length);
+    }, durationMs);
+    return () => window.clearInterval(timer);
+  }, [autoPlayEnabled, carouselSlides.length, durationMs]);
+
+  const goPrev = () => {
+    if (carouselSlides.length <= 1) return;
+    setCurrentIndex(
+      (prev) => (prev - 1 + carouselSlides.length) % carouselSlides.length
+    );
+  };
+
+  const goNext = () => {
+    if (carouselSlides.length <= 1) return;
+    setCurrentIndex((prev) => (prev + 1) % carouselSlides.length);
+  };
+
+  const activeSlide = carouselSlides[normalizedIndex];
+
   return (
     <section
       id="top"
-      className="relative w-full min-h-[780px] h-[100svh] max-h-[960px] overflow-hidden bg-[#01233E] text-white flex flex-col justify-end"
+      data-testid="hero-section"
+      onMouseEnter={() => setIsPaused(true)}
+      onMouseLeave={() => setIsPaused(false)}
+      className="group/hero relative w-full min-h-[780px] h-[100svh] max-h-[960px] overflow-hidden bg-[#01233E] text-white flex flex-col justify-end"
     >
-      {/* Full-bleed Hero Photography or Video Banner */}
+      {/* Full-bleed Hero Photography Carousel or Video Banner */}
       {safeVideoUrl ? (
         <video
           key={safeVideoUrl}
@@ -46,26 +123,76 @@ export function HeroSection({ onShopCollection }: HeroSectionProps) {
           className="absolute inset-0 w-full h-full object-cover object-center scale-[1.01]"
         />
       ) : (
-        <img
-          src={safeFallbackImage || hero.backgroundImage}
-          alt="Padel player lunging for a forehand shot on a blue court"
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover object-[62%_center] md:object-center scale-[1.01]"
-        />
+        <div
+          aria-live="off"
+          data-testid="hero-background-carousel"
+          className="absolute inset-0 w-full h-full pointer-events-none"
+        >
+          <AnimatePresence initial={false} mode="sync">
+            {activeSlide && (
+              <motion.img
+                key={`${activeSlide.id}-${activeSlide.safeSrc}`}
+                data-testid={`hero-active-slide-${normalizedIndex + 1}`}
+                src={activeSlide.safeSrc}
+                alt={
+                  activeSlide.alt ||
+                  'Padel player lunging for a forehand shot on a blue court'
+                }
+                referrerPolicy="no-referrer"
+                initial={{ opacity: prefersReducedMotion ? 1 : 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: prefersReducedMotion ? 1 : 0 }}
+                transition={{
+                  duration: prefersReducedMotion ? 0 : 0.85,
+                  ease: [0.16, 1, 0.3, 1],
+                }}
+                className="absolute inset-0 w-full h-full object-cover object-[62%_center] md:object-center scale-[1.01]"
+              />
+            )}
+          </AnimatePresence>
+        </div>
       )}
 
       {/* Measured Blue-Gradient Scrim for crisp contrast on left & bottom */}
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-gradient-to-r from-[#022b58]/85 via-[#022b58]/35 to-transparent"
+        className="absolute inset-0 bg-gradient-to-r from-[#022b58]/85 via-[#022b58]/35 to-transparent pointer-events-none"
       />
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-gradient-to-t from-[#011c3a]/70 via-transparent to-[#011c3a]/25"
+        className="absolute inset-0 bg-gradient-to-t from-[#011c3a]/70 via-transparent to-[#011c3a]/25 pointer-events-none"
       />
 
+      {/* Subtle Left / Right Hover Arrows (only when >1 active slide) */}
+      {hasMultipleSlides && (
+        <>
+          <button
+            type="button"
+            data-testid="hero-slider-prev"
+            aria-label="Previous hero banner"
+            onClick={goPrev}
+            className="hidden sm:flex items-center justify-center absolute left-4 md:left-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-[#011c3a]/45 hover:bg-[#011c3a]/75 backdrop-blur-md border border-white/20 text-white opacity-0 group-hover/hero:opacity-100 focus:opacity-100 transition-opacity duration-200 cursor-pointer"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            data-testid="hero-slider-next"
+            aria-label="Next hero banner"
+            onClick={goNext}
+            className="hidden sm:flex items-center justify-center absolute right-4 md:right-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-[#011c3a]/45 hover:bg-[#011c3a]/75 backdrop-blur-md border border-white/20 text-white opacity-0 group-hover/hero:opacity-100 focus:opacity-100 transition-opacity duration-200 cursor-pointer"
+          >
+            <ChevronRight className="w-5 h-5" />
+          </button>
+        </>
+      )}
+
       {/* Content Container */}
-      <div className="relative z-10 w-full max-w-[1260px] mx-auto px-6 md:px-10 pt-28 pb-12 md:pb-16 flex flex-col justify-between h-full">
+      <div
+        className={`relative z-10 w-full max-w-[1260px] mx-auto px-6 md:px-10 pt-28 flex flex-col justify-between h-full ${
+          hasMultipleSlides ? 'pb-16 md:pb-20' : 'pb-12 md:pb-16'
+        }`}
+      >
         {/* Top-left Avatar Cluster & Community Blurb */}
         <motion.div
           initial={{ opacity: 0, y: 18 }}
@@ -134,6 +261,36 @@ export function HeroSection({ onShopCollection }: HeroSectionProps) {
           </div>
         </motion.div>
       </div>
+
+      {/* Subtle Bottom Pagination Indicators (only when >1 active slide) */}
+      {hasMultipleSlides && (
+        <div
+          data-testid="hero-slider-dots"
+          role="tablist"
+          aria-label="Hero cover banners"
+          className="absolute bottom-5 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[#011c3a]/45 backdrop-blur-md border border-white/15"
+        >
+          {carouselSlides.map((slide, idx) => {
+            const isActive = idx === normalizedIndex;
+            return (
+              <button
+                key={slide.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                data-testid={`hero-slider-dot-${idx + 1}`}
+                aria-label={`Show hero banner ${idx + 1} of ${carouselSlides.length}`}
+                onClick={() => setCurrentIndex(idx)}
+                className={`h-2 rounded-full transition-all duration-300 cursor-pointer ${
+                  isActive
+                    ? 'w-6 bg-[#FFFE54]'
+                    : 'w-2 bg-white/45 hover:bg-white/75'
+                }`}
+              />
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }

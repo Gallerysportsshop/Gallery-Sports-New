@@ -142,6 +142,7 @@ export const SHIPPING_CARRIERS: readonly ShippingCarrierName[] = [
 
 export const ORDER_DELIVERY_METHODS: readonly OrderDeliveryMethod[] = [
   'Pathao Express',
+  'RedX Express',
   'Inside Dhaka',
   'Outside Dhaka',
   'Hub Pickup',
@@ -198,9 +199,11 @@ export function resolveOrderFulfillmentStatus(
   ) {
     return order.fulfillmentStatus;
   }
-  const courier = order.pathao?.courierStatus;
+  const courier = order.pathao?.courierStatus || order.redx?.courierStatus;
   if (courier === 'Partial_Delivery') return 'Partial';
-  if (courier === 'Return') return 'Restocked';
+  if (courier === 'Return' || courier === 'Returned' || courier === 'Returning') {
+    return 'Restocked';
+  }
   if (
     order.status === 'Delivered' ||
     order.status === 'In Transit' ||
@@ -216,12 +219,14 @@ export function resolveOrderDeliveryMethod(
 ): OrderDeliveryMethod {
   if (
     order.deliveryMethod === 'Pathao Express' ||
+    order.deliveryMethod === 'RedX Express' ||
     order.deliveryMethod === 'Inside Dhaka' ||
     order.deliveryMethod === 'Outside Dhaka' ||
     order.deliveryMethod === 'Hub Pickup'
   ) {
     return order.deliveryMethod;
   }
+  if (order.redx?.trackingId && !order.pathao?.consignmentId) return 'RedX Express';
   if (order.pathao?.consignmentId) return 'Pathao Express';
   if (order.city.trim().toLowerCase().includes('dhaka')) return 'Inside Dhaka';
   return 'Outside Dhaka';
@@ -350,7 +355,7 @@ export function filterAndSortOrders(
     }
 
     if (q) {
-      const hay = `${normalizeOrderId(order.orderId)} ${order.customerName} ${order.email} ${order.phone ?? ''} ${order.city} ${order.pathao?.consignmentId ?? ''} ${ordChannel}`.toLowerCase();
+      const hay = `${normalizeOrderId(order.orderId)} ${order.customerName} ${order.email} ${order.phone ?? ''} ${order.city} ${order.pathao?.consignmentId ?? ''} ${order.redx?.trackingId ?? ''} ${ordChannel}`.toLowerCase();
       if (!hay.includes(q) && !normalizeOrderId(order.orderId).includes(qId)) {
         return false;
       }
@@ -425,6 +430,23 @@ export function buildOrderActivityTimeline(order: CustomerOrderRecord): OrderAct
         actor: 'Pathao Courier',
         message: `${evt.status}${evt.note ? ` — ${evt.note}` : ''}`,
         tone: evt.status.includes('Failed') || evt.status.includes('Cancelled') ? 'danger' : 'success',
+      });
+    });
+  }
+
+  if (order.redx?.events?.length) {
+    order.redx.events.forEach((evt, idx) => {
+      entries.push({
+        id: `redx-${evt.status}-${idx}`,
+        timestamp: evt.timestamp,
+        actor: 'RedX Courier',
+        message: `${evt.status}${evt.note ? ` — ${evt.note}` : ''}`,
+        tone:
+          evt.status.includes('Failed') ||
+          evt.status.includes('Cancelled') ||
+          evt.status.includes('Returned')
+            ? 'danger'
+            : 'success',
       });
     });
   }
@@ -605,6 +627,8 @@ export function buildOrderPayloadFromDraft(
     .toLowerCase()
     .includes('pathao')
     ? 'Pathao Express'
+    : draft.shippingLabel.toLowerCase().includes('redx')
+    ? 'RedX Express'
     : draft.shippingLabel.toLowerCase().includes('pickup')
     ? 'Hub Pickup'
     : draft.city.trim().toLowerCase().includes('dhaka')
@@ -699,7 +723,11 @@ export function buildLabelIdForOrder(orderId: string, indexFallback = 0): string
 
 export function resolveLabelStatusFromOrder(order: CustomerOrderRecord): ShippingLabelStatus {
   if (order.labelInfo?.status === 'Voided') return 'Voided';
-  if (order.status === 'Delivered' || order.pathao?.courierStatus === 'Delivered') {
+  if (
+    order.status === 'Delivered' ||
+    order.pathao?.courierStatus === 'Delivered' ||
+    order.redx?.courierStatus === 'Delivered'
+  ) {
     return 'Delivered';
   }
   if (order.labelInfo?.status) {
@@ -708,7 +736,8 @@ export function resolveLabelStatusFromOrder(order: CustomerOrderRecord): Shippin
   if (
     order.status === 'In Transit' ||
     order.status === 'Out For Delivery' ||
-    (order.pathao?.courierStatus && order.pathao.courierStatus !== 'Order_Created')
+    (order.pathao?.courierStatus && order.pathao.courierStatus !== 'Order_Created') ||
+    (order.redx?.courierStatus && order.redx.courierStatus !== 'Pickup_Pending')
   ) {
     return 'In transit';
   }
@@ -722,20 +751,26 @@ export function deriveShippingLabelsFromOrders(
 
   orders.forEach((order, idx) => {
     const hasPathao = Boolean(order.pathao?.consignmentId);
+    const hasRedx = Boolean(order.redx?.trackingId);
     const hasExplicitLabel = Boolean(order.labelInfo?.labelId);
-    if (!hasPathao && !hasExplicitLabel) return;
+    if (!hasPathao && !hasRedx && !hasExplicitLabel) return;
 
     const cleanOrderId = normalizeOrderId(order.orderId);
     const labelId = order.labelInfo?.labelId || buildLabelIdForOrder(cleanOrderId, idx);
-    const service: ShippingCarrierName = order.labelInfo?.carrier || 'Pathao Parcel';
+    const service: ShippingCarrierName =
+      order.labelInfo?.carrier ||
+      (hasRedx && !hasPathao ? 'RedX Standard' : 'Pathao Parcel');
     const trackingNumber =
       order.labelInfo?.trackingNumber ||
+      order.redx?.trackingId ||
       order.pathao?.consignmentId ||
       `TRK-${cleanOrderId}`;
     const status = resolveLabelStatusFromOrder(order);
     const cost =
       typeof order.labelInfo?.cost === 'number'
         ? order.labelInfo.cost
+        : typeof order.redx?.deliveryFee === 'number'
+        ? order.redx.deliveryFee
         : typeof order.pathao?.deliveryFee === 'number'
         ? order.pathao.deliveryFee
         : order.city.toLowerCase().includes('dhaka')
@@ -754,7 +789,11 @@ export function deriveShippingLabelsFromOrders(
       phone: order.phone || 'N/A',
       address: order.address,
       city: order.city,
-      createdAt: order.labelInfo?.createdAt || order.pathao?.dispatchedAt || order.placedAt,
+      createdAt:
+        order.labelInfo?.createdAt ||
+        order.redx?.dispatchedAt ||
+        order.pathao?.dispatchedAt ||
+        order.placedAt,
       service,
       trackingNumber,
       status,
@@ -832,7 +871,8 @@ export function buildBulkLabelInfoForOrder(
   return {
     labelId: buildLabelIdForOrder(cleanId, seqIdx),
     carrier,
-    trackingNumber: order.pathao?.consignmentId || `${prefix}-${digits}90`,
+    trackingNumber:
+      order.redx?.trackingId || order.pathao?.consignmentId || `${prefix}-${digits}90`,
     status: order.status === 'Delivered' ? 'Delivered' : 'Ready to print',
     cost,
     createdAt: new Date().toISOString(),
@@ -914,6 +954,7 @@ export function buildOrdersCsv(orders: readonly CustomerOrderRecord[]): string {
     'Fulfillment',
     'Delivery',
     'Pathao Consignment',
+    'RedX Tracking ID',
   ];
   const rows = orders.map((order) => [
     `#${normalizeOrderId(order.orderId)}`,
@@ -927,6 +968,7 @@ export function buildOrdersCsv(orders: readonly CustomerOrderRecord[]): string {
     resolveOrderFulfillmentStatus(order),
     resolveOrderDeliveryMethod(order),
     order.pathao?.consignmentId ?? '',
+    order.redx?.trackingId ?? '',
   ]);
   return [header, ...rows].map((row) => row.map(escapeCsvCell).join(',')).join('\n');
 }

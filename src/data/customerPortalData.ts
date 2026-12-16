@@ -13,9 +13,12 @@ import {
   formatOrderDayLabel,
   formatOrderStageLabel,
   formatPathaoStatusLabel,
+  formatRedxStatusLabel,
   getOrderStatusIndex,
   isPathaoExceptionStatus,
+  isRedxExceptionStatus,
   mapPathaoStatusToOrderStatus,
+  mapRedxStatusToOrderStatus,
   mergeOrdersWithServer,
   normalizeOrderId,
   normalizeOrderStatus,
@@ -23,6 +26,7 @@ import {
   type OrderStatus,
   type PathaoTrackingEvent,
   type PathaoTrackingInfo,
+  type RedXTrackingInfo,
   type WhatsAppNotificationRecord,
 } from './orderStatusCore';
 
@@ -34,9 +38,12 @@ export {
   formatOrderDayLabel,
   formatOrderStageLabel,
   formatPathaoStatusLabel,
+  formatRedxStatusLabel,
   getOrderStatusIndex,
   isPathaoExceptionStatus,
+  isRedxExceptionStatus,
   mapPathaoStatusToOrderStatus,
+  mapRedxStatusToOrderStatus,
   mergeOrdersWithServer,
   normalizeOrderId,
   normalizeOrderStatus,
@@ -44,6 +51,7 @@ export {
   type OrderStatus,
   type PathaoTrackingEvent,
   type PathaoTrackingInfo,
+  type RedXTrackingInfo,
   type WhatsAppNotificationRecord,
 };
 

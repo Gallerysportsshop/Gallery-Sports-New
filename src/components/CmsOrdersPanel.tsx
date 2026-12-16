@@ -74,6 +74,7 @@ export function CmsOrdersPanel({
 
   const [savingId, setSavingId] = useState<string | null>(null);
   const [dispatchingId, setDispatchingId] = useState<string | null>(null);
+  const [dispatchingRedxId, setDispatchingRedxId] = useState<string | null>(null);
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
   const [confirmingBulkDelete, setConfirmingBulkDelete] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
@@ -349,6 +350,69 @@ export function CmsOrdersPanel({
     }
   };
 
+  const handleSendToRedx = async (orderId: string) => {
+    if (!adminToken) return;
+    const normalizedId = normalizeOrderId(orderId);
+    setDispatchingRedxId(normalizedId);
+    try {
+      const response = await fetch(
+        `/api/admin/orders/${encodeURIComponent(normalizedId)}/redx`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({}),
+        }
+      );
+
+      const data = (await response.json().catch(() => ({}))) as {
+        order?: CustomerOrderRecord;
+        trackingId?: string;
+        error?: unknown;
+      };
+
+      if (!response.ok || !data.order) {
+        setSaveFeedback((prev) => ({
+          ...prev,
+          [normalizedId]: {
+            kind: 'error',
+            message: extractSafeErrorMessage(
+              data?.error,
+              'Failed to dispatch order to RedX Courier.'
+            ),
+          },
+        }));
+        return;
+      }
+
+      setOrders((prev) =>
+        prev.map((item) =>
+          normalizeOrderId(item.orderId) === normalizedId ? data.order! : item
+        )
+      );
+      const tid = data.trackingId || data.order.redx?.trackingId || '';
+      setSaveFeedback((prev) => ({
+        ...prev,
+        [normalizedId]: {
+          kind: 'success',
+          message: `Booked RedX Courier (${tid}) · Dispatched / In Transit`,
+        },
+      }));
+    } catch {
+      setSaveFeedback((prev) => ({
+        ...prev,
+        [normalizedId]: {
+          kind: 'error',
+          message: 'Network error while dispatching order to RedX Courier.',
+        },
+      }));
+    } finally {
+      setDispatchingRedxId(null);
+    }
+  };
+
   const handleDeleteOrder = async (orderId: string) => {
     if (!adminToken || readOnly) return;
     const normalizedId = normalizeOrderId(orderId);
@@ -463,11 +527,13 @@ export function CmsOrdersPanel({
         readOnly={readOnly}
         isSaving={savingId === normalizeOrderId(selectedOrder.orderId)}
         isDispatchingPathao={dispatchingId === normalizeOrderId(selectedOrder.orderId)}
+        isDispatchingRedx={dispatchingRedxId === normalizeOrderId(selectedOrder.orderId)}
         feedback={saveFeedback[normalizeOrderId(selectedOrder.orderId)]}
         onBack={() => setSelectedOrderId(null)}
         onUpdateStatus={handleUpdateOrderStatus}
         onPatchDetails={handlePatchOrderDetails}
         onSendToPathao={handleSendToPathao}
+        onSendToRedx={handleSendToRedx}
         onDeleteOrder={handleDeleteOrder}
       />
     );

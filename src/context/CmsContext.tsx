@@ -18,8 +18,9 @@ const CmsContext = createContext<CmsContextValue | null>(null);
 
 export function CmsProvider({ children }: { children: ReactNode }) {
   // Always load live codebase SITE_DATA (src/data/siteData.ts) as the single source of truth
-  const [content, setContent] = useState<SiteContent>(() => SITE_DATA);
-  const [publishedSnapshot, setPublishedSnapshot] = useState<SiteContent>(() => SITE_DATA);
+  const [initialNormalized] = useState<SiteContent>(() => mergeSiteContent(SITE_DATA));
+  const [content, setContent] = useState<SiteContent>(initialNormalized);
+  const [publishedSnapshot, setPublishedSnapshot] = useState<SiteContent>(initialNormalized);
 
   useEffect(() => {
     // Clear any legacy visitor localStorage overrides from earlier builds

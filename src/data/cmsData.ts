@@ -28,7 +28,23 @@ import {
   mergePromotionsConfig,
   type PromotionsConfig,
 } from './promotionsLogic';
+import {
+  DEFAULT_LOGISTICS_SETTINGS,
+  type LogisticsSettingsConfig,
+} from './orderStatusCore';
 import { SITE_DATA } from './siteData';
+
+export interface HeroSlideItem {
+  id: string;
+  image: string;
+  alt?: string;
+  active: boolean;
+}
+
+export const MAX_HERO_SLIDES = 5;
+export const DEFAULT_HERO_SLIDE_DURATION_SECONDS = 10;
+export const MIN_HERO_SLIDE_DURATION_SECONDS = 3;
+export const MAX_HERO_SLIDE_DURATION_SECONDS = 60;
 
 export interface HeroContent {
   topBlurb: string;
@@ -37,6 +53,9 @@ export interface HeroContent {
   primaryCtaLabel: string;
   secondaryCtaLabel: string;
   backgroundImage: string;
+  backgroundSlides?: HeroSlideItem[];
+  slideDurationSeconds?: number;
+  autoPlaySlider?: boolean;
   backgroundMediaType?: 'image' | 'video';
   backgroundVideoUrl?: string;
   avatarImages: string[];
@@ -247,6 +266,7 @@ export interface SiteContent {
   policies?: PolicyPageItem[];
   people?: PeopleContentConfig;
   promotions?: PromotionsConfig;
+  logistics?: LogisticsSettingsConfig;
 }
 
 export const DEFAULT_SITE_CONTENT: SiteContent = SITE_DATA;
@@ -366,20 +386,37 @@ export function mergeSiteContent(raw: unknown): SiteContent {
           ? input.brandMarquee.brands
           : DEFAULT_SITE_CONTENT.brandMarquee.brands,
     },
-    hero: {
-      ...DEFAULT_SITE_CONTENT.hero,
-      ...(input.hero ?? {}),
-      backgroundMediaType:
-        input.hero?.backgroundMediaType === 'video' ? 'video' : 'image',
-      backgroundVideoUrl:
-        typeof input.hero?.backgroundVideoUrl === 'string'
-          ? input.hero.backgroundVideoUrl
-          : DEFAULT_SITE_CONTENT.hero.backgroundVideoUrl ?? '',
-      avatarImages:
-        Array.isArray(input.hero?.avatarImages) && input.hero.avatarImages.length > 0
-          ? input.hero.avatarImages
-          : DEFAULT_SITE_CONTENT.hero.avatarImages,
-    },
+    hero: (() => {
+      const mergedHero: HeroContent = {
+        ...DEFAULT_SITE_CONTENT.hero,
+        ...(input.hero ?? {}),
+        backgroundMediaType:
+          input.hero?.backgroundMediaType === 'video' ? 'video' : 'image',
+        backgroundVideoUrl:
+          typeof input.hero?.backgroundVideoUrl === 'string'
+            ? input.hero.backgroundVideoUrl
+            : DEFAULT_SITE_CONTENT.hero.backgroundVideoUrl ?? '',
+        avatarImages:
+          Array.isArray(input.hero?.avatarImages) && input.hero.avatarImages.length > 0
+            ? input.hero.avatarImages
+            : DEFAULT_SITE_CONTENT.hero.avatarImages,
+        slideDurationSeconds: clampHeroDurationSeconds(
+          input.hero?.slideDurationSeconds ??
+            DEFAULT_SITE_CONTENT.hero.slideDurationSeconds
+        ),
+        autoPlaySlider:
+          typeof input.hero?.autoPlaySlider === 'boolean'
+            ? input.hero.autoPlaySlider
+            : typeof DEFAULT_SITE_CONTENT.hero.autoPlaySlider === 'boolean'
+            ? DEFAULT_SITE_CONTENT.hero.autoPlaySlider
+            : true,
+      };
+      const normalizedSlides = normalizeHeroSlides(
+        input.hero?.backgroundSlides ?? DEFAULT_SITE_CONTENT.hero.backgroundSlides,
+        mergedHero.backgroundImage || DEFAULT_SITE_CONTENT.hero.backgroundImage
+      );
+      return syncHeroBackgroundImageWithSlides(mergedHero, normalizedSlides);
+    })(),
     impact: {
       ...DEFAULT_SITE_CONTENT.impact,
       ...(input.impact ?? {}),
@@ -530,6 +567,18 @@ export function mergeSiteContent(raw: unknown): SiteContent {
     promotions: mergePromotionsConfig(
       input.promotions ?? DEFAULT_SITE_CONTENT.promotions
     ),
+    logistics: {
+      pathao: {
+        ...DEFAULT_LOGISTICS_SETTINGS.pathao,
+        ...(DEFAULT_SITE_CONTENT.logistics?.pathao ?? {}),
+        ...(input.logistics?.pathao ?? {}),
+      },
+      redx: {
+        ...DEFAULT_LOGISTICS_SETTINGS.redx,
+        ...(DEFAULT_SITE_CONTENT.logistics?.redx ?? {}),
+        ...(input.logistics?.redx ?? {}),
+      },
+    },
   };
 }
 
@@ -687,4 +736,209 @@ export function deleteHubFromContent(
     products: updatedProducts,
   };
 }
+
+export function clampHeroDurationSeconds(raw: unknown): number {
+  const num = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(num)) {
+    return DEFAULT_HERO_SLIDE_DURATION_SECONDS;
+  }
+  return Math.min(
+    MAX_HERO_SLIDE_DURATION_SECONDS,
+    Math.max(MIN_HERO_SLIDE_DURATION_SECONDS, Math.round(num))
+  );
+}
+
+export function normalizeHeroSlides(
+  rawSlides: unknown,
+  fallbackBackgroundImage: string
+): HeroSlideItem[] {
+  const fallbackImg =
+    typeof fallbackBackgroundImage === 'string' ? fallbackBackgroundImage.trim() : '';
+
+  if (Array.isArray(rawSlides) && rawSlides.length > 0) {
+    const seenIds = new Set<string>();
+    const cleaned: HeroSlideItem[] = [];
+    for (let idx = 0; idx < rawSlides.length && cleaned.length < MAX_HERO_SLIDES; idx++) {
+      const item = rawSlides[idx];
+      if (!item || typeof item !== 'object') continue;
+      const candidate = item as Partial<HeroSlideItem>;
+      const rawId =
+        typeof candidate.id === 'string' && candidate.id.trim()
+          ? candidate.id.trim()
+          : `hero-slide-${idx + 1}`;
+      let uniqueId = rawId;
+      let suffix = 2;
+      while (seenIds.has(uniqueId)) {
+        uniqueId = `${rawId}-${suffix}`;
+        suffix += 1;
+      }
+      seenIds.add(uniqueId);
+      const image = typeof candidate.image === 'string' ? candidate.image.trim() : '';
+      const alt =
+        typeof candidate.alt === 'string' && candidate.alt.trim()
+          ? candidate.alt.trim()
+          : `Gallery Sports hero banner ${cleaned.length + 1}`;
+      cleaned.push({
+        id: uniqueId,
+        image,
+        alt,
+        active: typeof candidate.active === 'boolean' ? candidate.active : true,
+      });
+    }
+    if (cleaned.length > 0) {
+      return cleaned;
+    }
+  }
+
+  if (fallbackImg) {
+    return [
+      {
+        id: 'hero-slide-1',
+        image: fallbackImg,
+        alt: 'Gallery Sports hero banner 1',
+        active: true,
+      },
+    ];
+  }
+
+  return [];
+}
+
+export function resolveHeroSlides(
+  hero: Pick<HeroContent, 'backgroundSlides' | 'backgroundImage'>
+): HeroSlideItem[] {
+  return normalizeHeroSlides(hero.backgroundSlides, hero.backgroundImage);
+}
+
+export function getActiveHeroSlides(
+  hero: Pick<HeroContent, 'backgroundSlides' | 'backgroundImage'>
+): HeroSlideItem[] {
+  const slides = resolveHeroSlides(hero);
+  const active = slides.filter((s) => s.active && s.image.trim().length > 0);
+  if (active.length > 0) {
+    return active;
+  }
+  const fallbackImg =
+    typeof hero.backgroundImage === 'string' ? hero.backgroundImage.trim() : '';
+  if (fallbackImg) {
+    return [
+      {
+        id: 'hero-slide-fallback',
+        image: fallbackImg,
+        alt: 'Gallery Sports hero banner',
+        active: true,
+      },
+    ];
+  }
+  return [];
+}
+
+export function syncHeroBackgroundImageWithSlides(
+  hero: HeroContent,
+  nextSlides: HeroSlideItem[]
+): HeroContent {
+  const boundedSlides = nextSlides.slice(0, MAX_HERO_SLIDES);
+  const primaryActive = boundedSlides.find((s) => s.active && s.image.trim().length > 0);
+  const firstWithImage = boundedSlides.find((s) => s.image.trim().length > 0);
+  const syncedPrimaryImage =
+    primaryActive?.image.trim() ||
+    firstWithImage?.image.trim() ||
+    hero.backgroundImage ||
+    '';
+
+  return {
+    ...hero,
+    backgroundImage: syncedPrimaryImage,
+    backgroundSlides: boundedSlides,
+    slideDurationSeconds: clampHeroDurationSeconds(hero.slideDurationSeconds),
+    autoPlaySlider: hero.autoPlaySlider !== false,
+  };
+}
+
+export function createNextHeroSlideId(existing: readonly HeroSlideItem[]): string {
+  const existingIds = new Set(existing.map((s) => s.id));
+  let idx = existing.length + 1;
+  while (existingIds.has(`hero-slide-${idx}`)) {
+    idx += 1;
+  }
+  return `hero-slide-${idx}`;
+}
+
+export function addHeroSlide(
+  hero: HeroContent,
+  image = '',
+  alt?: string
+): HeroContent {
+  const current = resolveHeroSlides(hero);
+  if (current.length >= MAX_HERO_SLIDES) {
+    return syncHeroBackgroundImageWithSlides(hero, current);
+  }
+  const id = createNextHeroSlideId(current);
+  const nextSlides: HeroSlideItem[] = [
+    ...current,
+    {
+      id,
+      image: image.trim(),
+      alt: alt?.trim() || `Gallery Sports hero banner ${current.length + 1}`,
+      active: true,
+    },
+  ];
+  return syncHeroBackgroundImageWithSlides(hero, nextSlides);
+}
+
+export function updateHeroSlide(
+  hero: HeroContent,
+  slideId: string,
+  patch: Partial<HeroSlideItem>
+): HeroContent {
+  const current = resolveHeroSlides(hero);
+  const nextSlides = current.map((slide) =>
+    slide.id === slideId ? { ...slide, ...patch, id: slide.id } : slide
+  );
+  return syncHeroBackgroundImageWithSlides(hero, nextSlides);
+}
+
+export function moveHeroSlide(
+  hero: HeroContent,
+  slideId: string,
+  direction: 'up' | 'down'
+): HeroContent {
+  const current = resolveHeroSlides(hero);
+  const index = current.findIndex((s) => s.id === slideId);
+  if (index === -1) {
+    return syncHeroBackgroundImageWithSlides(hero, current);
+  }
+  const targetIndex = direction === 'up' ? index - 1 : index + 1;
+  if (targetIndex < 0 || targetIndex >= current.length) {
+    return syncHeroBackgroundImageWithSlides(hero, current);
+  }
+  const nextSlides = [...current];
+  const [moved] = nextSlides.splice(index, 1);
+  nextSlides.splice(targetIndex, 0, moved);
+  return syncHeroBackgroundImageWithSlides(hero, nextSlides);
+}
+
+export function toggleHeroSlideActive(
+  hero: HeroContent,
+  slideId: string
+): HeroContent {
+  const current = resolveHeroSlides(hero);
+  const nextSlides = current.map((slide) =>
+    slide.id === slideId ? { ...slide, active: !slide.active } : slide
+  );
+  return syncHeroBackgroundImageWithSlides(hero, nextSlides);
+}
+
+export function deleteHeroSlide(
+  hero: HeroContent,
+  slideId: string
+): HeroContent {
+  const current = resolveHeroSlides(hero);
+  if (current.length <= 1) {
+    return syncHeroBackgroundImageWithSlides(hero, current);
+  }
+  const nextSlides = current.filter((s) => s.id !== slideId);
+  return syncHeroBackgroundImageWithSlides(hero, nextSlides);
+}
+
 
