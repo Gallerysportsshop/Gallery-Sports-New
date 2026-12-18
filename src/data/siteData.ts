@@ -900,7 +900,7 @@ export const SITE_DATA: SiteContent = {
     ],
     "shippingSettings": {
       "senderName": "Gallery Sports® Bangladesh",
-      "senderPhone": "+880 1753-557125",
+      "senderPhone": "+8801753557125",
       "senderAddress": "",
       "defaultCarrier": "Pathao Parcel",
       "insideDhakaRate": 80,
