@@ -239,35 +239,35 @@ export const SITE_DATA: SiteContent = {
     }
   ],
   "howToJoinHeader": {
-    "badge": "How to join",
-    "title": "Simple steps to get on court"
+    "badge": "How to order",
+    "title": "Simple steps to get on your desired item"
   },
   "joinSteps": [
     {
       "number": "01",
-      "title": "Choose your court",
-      "description": "Select from championship panoramic indoor or sunlit outdoor courts suited to your match style.",
+      "title": "Explore Products",
+      "description": "Browse our collection of sportswear, jerseys, footwear, and accessories.",
       "image": "/src/assets/images/padel_action_blur_1796308796512.jpg",
       "objectPosition": "center 20%"
     },
     {
       "number": "02",
-      "title": "Book your session",
-      "description": "Pick your preferred date, time slot, and coaching add-ons in seconds with instant confirmation.",
+      "title": "Add to Cart",
+      "description": "Choose your favourite products, select the right size, and add them to your cart.",
       "image": "/src/assets/images/padel_racket_court_1796308796639.jpg",
       "objectPosition": "center center"
     },
     {
       "number": "03",
-      "title": "Arrive & get ready",
-      "description": "Check in at the clubhouse lounge, grab fresh balls or a pro racket rental, and warm up court-side.",
+      "title": "Place Your Order",
+      "description": "Enter your delivery details, choose your payment method, and confirm your order.",
       "image": "/src/assets/images/padel_coach_portrait_1796308798566.jpg",
       "objectPosition": "center 15%"
     },
     {
       "number": "04",
-      "title": "Play & improve",
-      "description": "Hit the court with friends or coaches, track your rally progress, and unwind at our social terrace.",
+      "title": "Get Your Gear",
+      "description": "Sit back and relax while we deliver your order straight to your doorstep.",
       "image": "/src/assets/images/padel_female_player_1796308797166.jpg",
       "objectPosition": "center center"
     }
