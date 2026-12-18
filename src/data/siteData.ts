@@ -240,7 +240,7 @@ export const SITE_DATA: SiteContent = {
   ],
   "howToJoinHeader": {
     "badge": "How to order",
-    "title": "Simple steps to get on your desired item"
+    "title": "Simple Steps to Shop with Us"
   },
   "joinSteps": [
     {
