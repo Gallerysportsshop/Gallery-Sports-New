@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { Search, ShoppingBag, User, Zap } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCms } from '../context/CmsContext';
-import { buildAnnouncementRepeatItems, recordLogoClick } from '../data/cmsData';
+import {
+  buildAnnouncementRepeatItems,
+  recordLogoClick,
+  shouldShowTopOfferMarquee,
+} from '../data/cmsData';
 import {
   formatCountdownHms,
   parsePromotionTimeMs,
@@ -67,9 +71,12 @@ export function Navbar({
       ? global.announcementTexts
       : [global.announcementText || ''];
   const cleanedAnnouncements = announcementSource.map((t) => t.trim()).filter(Boolean);
-  const showAnnouncement = Boolean(
-    !showFlashBanner && global.showAnnouncementBar && cleanedAnnouncements.length > 0
-  );
+  const showAnnouncement = shouldShowTopOfferMarquee({
+    route: currentRoute,
+    showAnnouncementBar: global.showAnnouncementBar,
+    announcementTexts: cleanedAnnouncements,
+    showFlashBanner,
+  });
   const showTopStrip = showFlashBanner || showAnnouncement;
   const marqueeItems = showAnnouncement
     ? buildAnnouncementRepeatItems(cleanedAnnouncements, 8)

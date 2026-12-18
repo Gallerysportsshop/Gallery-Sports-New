@@ -48,6 +48,7 @@ import {
   resolveBrowserFaviconUrl,
   resolveBrowserTabTitle,
   resolveHeroSlides,
+  shouldShowTopOfferMarquee,
   toggleHeroSlideActive,
   updateHeroSlide,
   upsertBrandInContent,
@@ -4123,6 +4124,65 @@ test('Hero Cover Slider seeds Slide 1 from backgroundImage, enforces 5-slide cap
   assert.ok(code.includes('"slideDurationSeconds": 12'));
   assert.ok(code.includes('"autoPlaySlider": false'));
   assert.ok(code.includes('https://cdn.example.com/b.jpg'));
+});
+
+test('shouldShowTopOfferMarquee renders Top Offer Marquee Bar exclusively on the home route', () => {
+  const baseTexts = ['100% Authentic Sports Gear', 'Fast Shipping Within 72 Hours'];
+  assert.equal(
+    shouldShowTopOfferMarquee({
+      route: 'home',
+      showAnnouncementBar: true,
+      announcementTexts: baseTexts,
+    }),
+    true
+  );
+
+  // Hidden on all non-home routes
+  for (const nonHomeRoute of [
+    'about',
+    'shop',
+    'contact',
+    'cms',
+    'privacy-policy',
+    'delivery-policy',
+    'return-policy',
+  ]) {
+    assert.equal(
+      shouldShowTopOfferMarquee({
+        route: nonHomeRoute,
+        showAnnouncementBar: true,
+        announcementTexts: baseTexts,
+      }),
+      false
+    );
+  }
+
+  // Respects admin toggle, empty copy, and active flash banner precedence on home
+  assert.equal(
+    shouldShowTopOfferMarquee({
+      route: 'home',
+      showAnnouncementBar: false,
+      announcementTexts: baseTexts,
+    }),
+    false
+  );
+  assert.equal(
+    shouldShowTopOfferMarquee({
+      route: 'home',
+      showAnnouncementBar: true,
+      announcementTexts: ['   ', ''],
+    }),
+    false
+  );
+  assert.equal(
+    shouldShowTopOfferMarquee({
+      route: 'home',
+      showAnnouncementBar: true,
+      announcementTexts: baseTexts,
+      showFlashBanner: true,
+    }),
+    false
+  );
 });
 
 

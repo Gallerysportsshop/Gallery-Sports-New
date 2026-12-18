@@ -193,81 +193,121 @@ export function HeroSection({ onShopCollection }: HeroSectionProps) {
           hasMultipleSlides ? 'pb-16 md:pb-20' : 'pb-12 md:pb-16'
         }`}
       >
-        {/* Top-left Avatar Cluster & Community Blurb */}
+        {/* Top-left Avatar Cluster Badge & Community Stat Blurb */}
         <motion.div
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1], delay: 0.1 }}
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 22, scale: 0.94 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.72, ease: [0.16, 1, 0.3, 1], delay: 0.08 }}
           className="mt-14 md:mt-28 max-w-[270px]"
         >
-          <div className="inline-flex items-center px-2.5 py-1.5 rounded-full bg-white/12 backdrop-blur-md border border-white/15 mb-3">
+          <motion.div
+            data-testid="hero-avatar-badge"
+            animate={prefersReducedMotion ? undefined : { y: [0, -5, 0] }}
+            transition={{
+              duration: 4.6,
+              repeat: Infinity,
+              ease: 'easeInOut',
+              delay: 0.8,
+            }}
+            className="inline-flex items-center px-2.5 py-1.5 rounded-full bg-white/12 backdrop-blur-md border border-white/15 mb-3 shadow-[0_8px_24px_rgba(1,23,41,0.18)]"
+          >
             <div className="flex items-center -space-x-2">
               {hero.avatarImages.map((src, idx) => (
-                <img
+                <motion.img
                   key={idx}
                   src={src}
                   alt={`Member portrait ${idx + 1}`}
                   referrerPolicy="no-referrer"
+                  initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.78 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{
+                    duration: 0.48,
+                    delay: 0.14 + idx * 0.06,
+                    ease: [0.16, 1, 0.3, 1],
+                  }}
                   style={{ objectPosition: AVATAR_POSITIONS[idx] ?? 'center' }}
                   className="w-8 h-8 rounded-full object-cover border-[1.5px] border-white/75"
                 />
               ))}
             </div>
-          </div>
-          <p className="text-[13px] leading-[1.45] text-white/90 font-normal">
+          </motion.div>
+          <motion.p
+            data-testid="hero-community-stat"
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1], delay: 0.24 }}
+            className="text-[13px] leading-[1.45] text-white/90 font-normal"
+          >
             {hero.topBlurb}
-          </p>
+          </motion.p>
         </motion.div>
 
         {/* Bottom-left Headline, Subcopy, and Dual CTA Buttons */}
-        <motion.div
-          initial={{ opacity: 0, y: 24 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1], delay: 0.18 }}
-          className="max-w-[660px]"
-        >
-          <h1 className="text-[42px] sm:text-[54px] lg:text-[68px] font-normal leading-[1.1] tracking-[-0.027em] text-white text-balance">
+        <div className="max-w-[660px]">
+          <motion.h1
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 24 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1], delay: 0.16 }}
+            className="text-[42px] sm:text-[54px] lg:text-[68px] font-normal leading-[1.1] tracking-[-0.027em] text-white text-balance"
+          >
             {hero.headline}
-          </h1>
-          <p className="mt-4 max-w-[400px] text-[15px] leading-[1.55] text-white/85 font-normal">
+          </motion.h1>
+          <motion.p
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1], delay: 0.24 }}
+            className="mt-4 max-w-[400px] text-[15px] leading-[1.55] text-white/85 font-normal"
+          >
             {hero.subtitle}
-          </p>
+          </motion.p>
 
-          <div className="mt-7 flex flex-wrap items-center gap-3.5">
-            <button
+          <motion.div
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 18, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: 0.68, ease: [0.16, 1, 0.3, 1], delay: 0.32 }}
+            className="mt-7 flex flex-wrap items-center gap-3.5"
+          >
+            <motion.button
               type="button"
               data-testid="hero-shop-cta"
               onClick={onShopCollection}
-              className="group inline-flex items-center gap-3 pl-5 pr-1.5 py-1.5 rounded-full bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A] text-[14px] font-medium transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0"
+              whileHover={prefersReducedMotion ? undefined : { y: -2 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="group inline-flex items-center gap-3 pl-5 pr-1.5 py-1.5 rounded-full bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A] text-[14px] font-medium transition-colors duration-200 cursor-pointer whitespace-nowrap shrink-0"
             >
               <span>{hero.primaryCtaLabel}</span>
               <span className="w-9 h-9 rounded-full bg-[#0A0A0A] text-white flex items-center justify-center transition-transform duration-200 group-hover:translate-x-0.5">
                 <ArrowRight className="w-4 h-4" />
               </span>
-            </button>
+            </motion.button>
 
-            <a
+            <motion.a
               href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
               data-testid="hero-whatsapp-cta"
-              className="group inline-flex items-center gap-3 pl-5 pr-1.5 py-1.5 rounded-full bg-white hover:bg-white/95 text-[#0A0A0A] text-[14px] font-medium transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0"
+              whileHover={prefersReducedMotion ? undefined : { y: -2 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="group inline-flex items-center gap-3 pl-5 pr-1.5 py-1.5 rounded-full bg-white hover:bg-white/95 text-[#0A0A0A] text-[14px] font-medium transition-colors duration-200 cursor-pointer whitespace-nowrap shrink-0"
             >
               <span>{hero.secondaryCtaLabel}</span>
               <span className="w-9 h-9 rounded-full bg-[#FFFE54] text-[#0A0A0A] flex items-center justify-center transition-transform duration-200 group-hover:translate-x-0.5">
                 <ArrowRight className="w-4 h-4" />
               </span>
-            </a>
-          </div>
-        </motion.div>
+            </motion.a>
+          </motion.div>
+        </div>
       </div>
 
       {/* Subtle Bottom Pagination Indicators (only when >1 active slide) */}
       {hasMultipleSlides && (
-        <div
+        <motion.div
           data-testid="hero-slider-dots"
           role="tablist"
           aria-label="Hero cover banners"
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 14, scale: 0.95 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1], delay: 0.38 }}
           className="absolute bottom-5 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[#011c3a]/45 backdrop-blur-md border border-white/15"
         >
           {carouselSlides.map((slide, idx) => {
@@ -289,7 +329,7 @@ export function HeroSection({ onShopCollection }: HeroSectionProps) {
               />
             );
           })}
-        </div>
+        </motion.div>
       )}
     </section>
   );

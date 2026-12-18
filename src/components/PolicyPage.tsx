@@ -41,7 +41,7 @@ export function PolicyPage({ slug, onNavigate }: PolicyPageProps) {
   return (
     <main data-testid={`policy-page-${activePolicy.id}`} className="w-full bg-white text-[#0A0A0A]">
       {/* Architectural White Header matching website typography + reference clean blog page header */}
-      <section className="w-full bg-white border-b border-black/[0.08] pt-32 sm:pt-36 md:pt-40 pb-10 sm:pb-12 px-6 md:px-10">
+      <section className="w-full bg-white border-b border-black/[0.08] pt-20 sm:pt-24 md:pt-28 pb-10 sm:pb-12 px-6 md:px-10">
         <motion.div
           key={`header-${activePolicy.id}`}
           initial={prefersReducedMotion ? false : { opacity: 0, y: 16 }}

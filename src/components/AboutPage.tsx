@@ -20,7 +20,7 @@ export function AboutPage({ onBookTour, onExploreShop }: AboutPageProps) {
       {/* Top White + Brand Yellow Frosted Glass Leadership Stage */}
       <section
         aria-label="Founder and Director Showcase"
-        className="relative w-full overflow-hidden bg-white text-[#0A0A0A] pt-28 sm:pt-32 md:pt-36 pb-20 md:pb-24"
+        className="relative w-full overflow-hidden bg-white text-[#0A0A0A] pt-20 sm:pt-24 md:pt-28 pb-20 md:pb-24"
       >
         {/* Soft brand-yellow ambient glassmorphic glow orbs over pure white canvas */}
         <div

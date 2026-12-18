@@ -1,5 +1,5 @@
 import { ArrowRight, BarChart2 } from 'lucide-react';
-import { motion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import { useCms } from '../context/CmsContext';
 import { AnimatedCounter } from './AnimatedCounter';
 
@@ -17,6 +17,7 @@ export function AboutImpactSection({
 }: AboutImpactSectionProps) {
   const { content } = useCms();
   const { impact } = content;
+  const prefersReducedMotion = Boolean(useReducedMotion());
 
   return (
     <section id="about" className="w-full bg-white pt-4 md:pt-6 pb-20 md:pb-24 px-6 md:px-10">
@@ -127,13 +128,31 @@ export function AboutImpactSection({
             />
 
             <div className="relative z-10">
-              <span className="inline-block px-3.5 py-1.5 rounded-full bg-black/30 backdrop-blur-md border border-white/15 text-[12px] text-white/95">
+              <motion.span
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 12, scale: 0.94 }}
+                whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                viewport={{ once: true, amount: 0.25 }}
+                transition={{ duration: 0.55, delay: 0.14, ease: [0.16, 1, 0.3, 1] }}
+                className="inline-block px-3.5 py-1.5 rounded-full bg-black/30 backdrop-blur-md border border-white/15 text-[12px] text-white/95"
+              >
                 {impact.middleCardBadge}
-              </span>
+              </motion.span>
             </div>
 
             <div className="relative z-10 flex flex-col gap-4 mt-8">
-              <div className="self-end bg-black/35 backdrop-blur-md border border-white/20 rounded-2xl p-4 w-[148px]">
+              <motion.div
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 18, scale: 0.95 }}
+                whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                viewport={{ once: true, amount: 0.2 }}
+                animate={prefersReducedMotion ? undefined : { y: [0, -4, 0] }}
+                transition={{
+                  duration: 0.65,
+                  delay: 0.18,
+                  ease: [0.16, 1, 0.3, 1],
+                  y: { duration: 4.8, repeat: Infinity, ease: 'easeInOut', delay: 0.9 },
+                }}
+                className="self-end bg-black/35 backdrop-blur-md border border-white/20 rounded-2xl p-4 w-[148px] shadow-[0_12px_28px_rgba(0,0,0,0.22)]"
+              >
                 <span className="w-7 h-7 rounded-full border border-white/40 flex items-center justify-center mb-3">
                   <span className="w-3 h-3 rounded-full bg-[#FFFE54]" />
                 </span>
@@ -145,7 +164,7 @@ export function AboutImpactSection({
                   />
                 </div>
                 <p className="text-[11px] text-white/80 mt-1.5">{impact.middleCardStatLabel}</p>
-              </div>
+              </motion.div>
 
               <div className="text-[22px] leading-[1.2] font-normal tracking-[-0.02em]">
                 <p>{impact.middleCardTitleLine1}</p>

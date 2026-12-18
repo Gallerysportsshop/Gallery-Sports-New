@@ -97,7 +97,7 @@ export function ContactPage({ selectedPlan, onBackHome }: ContactPageProps) {
   };
 
   return (
-    <main className="w-full bg-white pt-28 md:pt-36 pb-20 md:pb-28 px-6 md:px-10">
+    <main className="w-full bg-white pt-20 md:pt-28 pb-20 md:pb-28 px-6 md:px-10">
       <div className="max-w-[1160px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
         {/* Left Column: Title + Portrait Action Image */}
         <motion.div

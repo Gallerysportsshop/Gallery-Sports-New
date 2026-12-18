@@ -283,6 +283,20 @@ export function buildAnnouncementRepeatItems(
   return Array.from({ length: targetCount }, (_, i) => sourceItems[i % sourceItems.length]);
 }
 
+export function shouldShowTopOfferMarquee(options: {
+  route: string;
+  showAnnouncementBar: boolean;
+  announcementTexts: readonly string[];
+  showFlashBanner?: boolean;
+}): boolean {
+  if (options.route !== 'home') return false;
+  if (options.showFlashBanner) return false;
+  if (!options.showAnnouncementBar) return false;
+  return options.announcementTexts.some(
+    (item) => typeof item === 'string' && item.trim().length > 0
+  );
+}
+
 export function recordLogoClick(
   previousTimestamps: number[],
   nowMs: number,
