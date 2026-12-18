@@ -267,8 +267,8 @@ export const SITE_DATA: SiteContent = {
     }
   ],
   "whyUs": {
-    "badge": "Why choose us",
-    "title": "Beyond courts, an experience",
+    "badge": "Why shop with us",
+    "title": "Beyond Sports, a Lifestyle",
     "slides": [
       {
         "id": "slide-1",
@@ -292,10 +292,10 @@ export const SITE_DATA: SiteContent = {
     "trophyImage": "/assets/padel/trophy.png",
     "trophyTarget": 24,
     "trophySuffix": "+",
-    "trophyLabel": "Tournaments hosted",
+    "trophyLabel": "All Your Sports Needs",
     "membersTarget": 3850,
     "membersSuffix": "+",
-    "membersLabel": "Active members",
+    "membersLabel": "Multiple Product Categories",
     "membersAvatars": [
       "/src/assets/images/hero_padel_player_1796308796653.jpg",
       "/src/assets/images/padel_female_player_1796308797166.jpg",
