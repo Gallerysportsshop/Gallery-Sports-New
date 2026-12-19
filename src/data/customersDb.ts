@@ -3,4 +3,21 @@ export type { StoredCustomerAccount };
 
 // Live customer accounts database (password hashes only — never plaintext passwords).
 // Synced automatically from the server (when GITHUB_TOKEN is set) or via Admin Portal GitHub Sync.
-export const CUSTOMERS_DB: StoredCustomerAccount[] = [];
+export const CUSTOMERS_DB: StoredCustomerAccount[] = [
+  {
+    "id": "cust-a0c7a67c",
+    "fullName": "aman",
+    "email": "aman.cl.softvence@gmail.com",
+    "phone": "",
+    "address": "",
+    "city": "",
+    "membershipTier": "Customer",
+    "memberSince": "Dec 2026",
+    "passwordHash": {
+      "salt": "2c35d0a0c81a8323511bfafa0e87dc9a",
+      "hash": "de6ecabf2b44dcc6a7a543c4e5f3f08f7f055bc060e707a1a687b0cbaa2d33d9ae13025b94c7d9c8c476d54d40590803d15e7caad1f7639d6081c7de43f70fca"
+    },
+    "createdAt": "2026-12-19T03:35:30.413Z",
+    "updatedAt": "2026-12-19T03:35:30.413Z"
+  }
+];
