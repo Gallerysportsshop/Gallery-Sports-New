@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useCms } from '../context/CmsContext';
 import { nextSlideIndex, prevSlideIndex } from '../data/padelonData';
+import { ScrollReveal } from './ScrollReveal';
 
 export function ServicesSection() {
   const { content } = useCms();
@@ -24,7 +25,7 @@ export function ServicesSection() {
     >
       <div className="max-w-[1200px] mx-auto">
         {/* Top Split Header */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
+        <ScrollReveal className="flex flex-col md:flex-row md:items-end justify-between gap-6">
           <div>
             <span className="inline-block px-3.5 py-1 rounded-full border border-black/15 text-[11px] font-medium tracking-[0.06em] uppercase text-[#0A0A0A]">
               {servicesHeader.badge}
@@ -37,10 +38,10 @@ export function ServicesSection() {
           <p className="max-w-[330px] text-[14px] md:text-[15px] leading-[1.55] text-[#0A0A0A]/80">
             {servicesHeader.subtitle}
           </p>
-        </div>
+        </ScrollReveal>
 
         {/* Bottom Counter + Controls + Horizontal Carousel */}
-        <div className="mt-12 md:mt-16 grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
+        <ScrollReveal delay={0.08} className="mt-12 md:mt-16 grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
           {/* Left Column: Index Counter & Prev/Next Arrows */}
           <div className="lg:col-span-4 flex flex-row lg:flex-col justify-between items-center lg:items-start lg:min-h-[410px]">
             <div className="flex items-baseline">
@@ -114,7 +115,7 @@ export function ServicesSection() {
               ))}
             </motion.div>
           </div>
-        </div>
+        </ScrollReveal>
       </div>
     </section>
   );

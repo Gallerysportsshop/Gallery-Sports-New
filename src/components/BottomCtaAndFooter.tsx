@@ -1,6 +1,7 @@
 import { ArrowRight, Globe, Mail } from 'lucide-react';
 import { useCms } from '../context/CmsContext';
 import { DEFAULT_POLICIES, normalizePoliciesList } from '../data/policyData';
+import { ScrollReveal, StaggerGroup, StaggerItem } from './ScrollReveal';
 
 type FooterRoute =
   | 'home'
@@ -136,7 +137,7 @@ export function BottomCtaAndFooter({
 
           <div className="relative z-10 w-full max-w-[1200px] mx-auto px-6 md:px-10 py-16 md:py-20 flex flex-col lg:flex-row lg:items-end justify-between gap-10">
             {/* Left Copy & Dual CTA Pills */}
-            <div className="max-w-[520px] self-start lg:self-center">
+            <ScrollReveal className="max-w-[520px] self-start lg:self-center">
               <h2 className="text-[38px] sm:text-[46px] md:text-[52px] font-medium leading-[1.08] tracking-[-0.03em] text-white text-balance">
                 {global.ctaTitle}
               </h2>
@@ -167,10 +168,10 @@ export function BottomCtaAndFooter({
                   </span>
                 </button>
               </div>
-            </div>
+            </ScrollReveal>
 
             {/* Bottom-Right Floating White Community Card */}
-            <div className="w-full max-w-[274px] rounded-[20px] bg-white text-[#0A0A0A] p-3 shadow-2xl self-start lg:self-end">
+            <ScrollReveal delay={0.12} className="w-full max-w-[274px] rounded-[20px] bg-white text-[#0A0A0A] p-3 shadow-2xl self-start lg:self-end transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1">
               <div className="w-full h-[192px] rounded-[14px] overflow-hidden bg-[#ECEEF1] relative">
                 <video
                   src="/assets/padel/community-loop.mp4"
@@ -196,7 +197,7 @@ export function BottomCtaAndFooter({
                   {global.ctaCardButtonLabel}
                 </button>
               </div>
-            </div>
+            </ScrollReveal>
           </div>
         </section>
       )}
@@ -207,9 +208,9 @@ export function BottomCtaAndFooter({
         className="w-full overflow-hidden bg-white text-[#0A0A0A] border-t border-black/[0.08]"
       >
         <div className="max-w-[1140px] mx-auto px-6 md:px-10 xl:px-0 pt-14 md:pt-16 pb-12 md:pb-14">
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-10 md:gap-8 items-start">
+          <StaggerGroup staggerDelay={0.06} className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-10 md:gap-8 items-start">
             {/* Left Column: Compact Logo Mark + Description + Email */}
-            <div className="sm:col-span-2 md:col-span-4 flex flex-col items-start">
+            <StaggerItem y={16} className="sm:col-span-2 md:col-span-4 flex flex-col items-start">
               <a
                 href="#top"
                 aria-label={`${global.brandName} home`}
@@ -258,10 +259,10 @@ export function BottomCtaAndFooter({
                 <Mail className="w-4 h-4 shrink-0" strokeWidth={1.85} aria-hidden="true" />
                 <span>{footerEmail}</span>
               </a>
-            </div>
+            </StaggerItem>
 
             {/* Second Column: Tracked Navigation List */}
-            <div className="md:col-span-2 flex flex-col items-start">
+            <StaggerItem y={16} className="md:col-span-2 flex flex-col items-start">
               <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-[#0A0A0A]/45 mb-4">
                 Navigation
               </p>
@@ -287,10 +288,10 @@ export function BottomCtaAndFooter({
                   </a>
                 ))}
               </nav>
-            </div>
+            </StaggerItem>
 
             {/* Third Column: Store Policies matching reference section */}
-            <div className="md:col-span-3 flex flex-col items-start">
+            <StaggerItem y={16} className="md:col-span-3 flex flex-col items-start">
               <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-[#0A0A0A]/45 mb-4">
                 Policies
               </p>
@@ -314,10 +315,10 @@ export function BottomCtaAndFooter({
                   </a>
                 ))}
               </nav>
-            </div>
+            </StaggerItem>
 
             {/* Right Column: Tracked Connect Social Icon Buttons */}
-            <div className="sm:col-span-2 md:col-span-3 flex flex-col items-start">
+            <StaggerItem y={16} className="sm:col-span-2 md:col-span-3 flex flex-col items-start">
               <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-[#0A0A0A]/45 mb-4">
                 Connect
               </p>
@@ -331,14 +332,14 @@ export function BottomCtaAndFooter({
                     aria-label={social.label}
                     title={social.label}
                     data-testid={`footer-social-${social.id}`}
-                    className="w-10 h-10 rounded-lg border border-black/[0.08] bg-[#F7F7F5] hover:bg-white hover:border-black/20 hover:shadow-xs transition-all flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A]"
+                    className="w-10 h-10 rounded-lg border border-black/[0.08] bg-[#F7F7F5] hover:bg-white hover:border-black/20 hover:-translate-y-0.5 hover:shadow-xs transition-all duration-200 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A]"
                   >
                     {renderSocialIcon(social.id, social.label)}
                   </a>
                 ))}
               </div>
-            </div>
-          </div>
+            </StaggerItem>
+          </StaggerGroup>
         </div>
 
         {/* Clean Minimal Bottom Copyright Bar on White */}

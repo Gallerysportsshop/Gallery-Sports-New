@@ -3,6 +3,7 @@ import { Minus, Plus } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCms } from '../context/CmsContext';
 import { toggleFaqItem } from '../data/padelonData';
+import { ScrollReveal, StaggerGroup, StaggerItem } from './ScrollReveal';
 
 export function FaqSection() {
   const { content } = useCms();
@@ -13,7 +14,7 @@ export function FaqSection() {
     <section id="faq" className="w-full bg-white py-20 md:py-24 px-6 md:px-10">
       <div className="max-w-[1200px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
         {/* Left Column: Heading + Community Photo Card */}
-        <div className="lg:col-span-5">
+        <ScrollReveal className="lg:col-span-5">
           <span className="inline-block px-3.5 py-1 rounded-full border border-black/12 text-[12px] font-normal text-[#0A0A0A]/80">
             {faqHeader.badge}
           </span>
@@ -41,16 +42,16 @@ export function FaqSection() {
               <p className="mt-1.5 text-[12px] text-white/85">{faqHeader.cardSubtitle}</p>
             </div>
           </div>
-        </div>
+        </ScrollReveal>
 
         {/* Right Column: Animated FAQ Accordion Cards */}
-        <div className="lg:col-span-7 flex flex-col gap-3.5">
+        <StaggerGroup staggerDelay={0.055} className="lg:col-span-7 flex flex-col gap-3.5">
           {faqs.map((item) => {
             const isOpen = openId === item.id;
             return (
+              <StaggerItem key={item.id} y={14}>
               <div
-                key={item.id}
-                className="rounded-2xl bg-[#F4F6F8] px-6 py-5 transition-colors"
+                className="rounded-2xl bg-[#F4F6F8] px-6 py-5 transition-colors hover:bg-[#EDF0F3]"
               >
                 <button
                   type="button"
@@ -96,9 +97,10 @@ export function FaqSection() {
                   )}
                 </AnimatePresence>
               </div>
+              </StaggerItem>
             );
           })}
-        </div>
+        </StaggerGroup>
       </div>
     </section>
   );

@@ -248,7 +248,7 @@ function ShopProductCard({
         }
         onMouseEnter={() => onHoverChange(true)}
         onMouseLeave={() => onHoverChange(false)}
-        className="group relative pt-3 flex flex-col will-change-transform"
+        className="group relative pt-3 flex flex-col will-change-transform transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1"
       >
         {/* Hanging Electric Lime Price Tag Protruding Above Card Edge */}
         <HangingPriceTag

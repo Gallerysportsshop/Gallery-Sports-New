@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCms } from '../context/CmsContext';
+import { ScrollReveal } from './ScrollReveal';
 
 export function TestimonialsSection() {
   const { content } = useCms();
@@ -12,7 +13,7 @@ export function TestimonialsSection() {
 
   return (
     <section id="testimonials" className="w-full bg-white py-20 md:py-24 px-6 md:px-10">
-      <div className="max-w-[920px] mx-auto text-center">
+      <ScrollReveal className="max-w-[920px] mx-auto text-center">
         <div className="min-h-[140px] flex items-center justify-center">
           <AnimatePresence mode="wait">
             <motion.h4
@@ -37,8 +38,8 @@ export function TestimonialsSection() {
                 type="button"
                 aria-pressed={isActive}
                 onClick={() => setActiveIndex(idx)}
-                className={`flex flex-col items-center text-center transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#01233E] rounded-xl p-2 ${
-                  isActive ? 'opacity-100 scale-100' : 'opacity-40 hover:opacity-75'
+                className={`flex flex-col items-center text-center transition-all duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#01233E] rounded-xl p-2 ${
+                  isActive ? 'opacity-100 scale-100' : 'opacity-45 hover:opacity-80 hover:-translate-y-0.5'
                 }`}
               >
                 <img
@@ -56,7 +57,7 @@ export function TestimonialsSection() {
             );
           })}
         </div>
-      </div>
+      </ScrollReveal>
     </section>
   );
 }

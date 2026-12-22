@@ -8,6 +8,7 @@ import {
   getFeaturedProducts,
 } from '../data/shopData';
 import { resolveEffectiveProductPricing } from '../data/promotionsLogic';
+import { ScrollReveal } from './ScrollReveal';
 
 interface FeaturedProductsSectionProps {
   onSelectProduct: (product: ShopProduct) => void;
@@ -67,14 +68,14 @@ export function FeaturedProductsSection({
     >
       <div className="max-w-[1200px] mx-auto">
         {/* Centered Header */}
-        <div className="text-center max-w-[560px] mx-auto">
+        <ScrollReveal className="text-center max-w-[560px] mx-auto">
           <span className="inline-block px-3.5 py-1 rounded-full border border-black/12 text-[12px] font-normal text-[#0A0A0A]/80">
             {headerBadge}
           </span>
           <h2 className="mt-4 text-[38px] md:text-[52px] font-medium leading-[1.08] tracking-[-0.03em] text-[#0A0A0A] text-balance">
             {headerTitle}
           </h2>
-        </div>
+        </ScrollReveal>
 
         {featuredProducts.length === 0 ? (
           <div
@@ -132,7 +133,7 @@ export function FeaturedProductsSection({
                       data-testid={`featured-card-${product.id}`}
                       onClick={() => onSelectProduct(product)}
                       aria-label={`View featured product ${product.name}`}
-                      className="relative shrink-0 w-[84%] sm:w-[calc(50%-10px)] lg:w-[calc(33.3333%-13.33px)] h-[400px] md:h-[430px] rounded-2xl overflow-hidden bg-[#ECEAE2] group text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#01233E]"
+                      className="relative shrink-0 w-[84%] sm:w-[calc(50%-10px)] lg:w-[calc(33.3333%-13.33px)] h-[400px] md:h-[430px] rounded-2xl overflow-hidden bg-[#ECEAE2] group text-left cursor-pointer transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1.5 hover:shadow-[0_20px_38px_-14px_rgba(1,24,44,0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#01233E]"
                     >
                       <img
                         src={product.image}

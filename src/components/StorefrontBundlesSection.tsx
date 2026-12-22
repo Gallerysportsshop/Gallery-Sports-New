@@ -9,6 +9,7 @@ import {
   type ProductBundleCombo,
   resolveBundleDetails,
 } from '../data/promotionsLogic';
+import { ScrollReveal, StaggerGroup, StaggerItem } from './ScrollReveal';
 
 export interface AddBundlePayload {
   bundleId: string;
@@ -235,7 +236,7 @@ export function StorefrontBundlesSection({
       }
     >
       <div className={variant === 'shop' ? '' : 'max-w-[1200px] mx-auto'}>
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <ScrollReveal className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#D1F7C4] text-[#008060] text-[12px] font-semibold">
               <Layers className="w-3.5 h-3.5" />
@@ -248,9 +249,9 @@ export function StorefrontBundlesSection({
               Pair curated court gear sets together and unlock instant combo savings.
             </p>
           </div>
-        </div>
+        </ScrollReveal>
 
-        <div className="mt-7 grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <StaggerGroup staggerDelay={0.075} className="mt-7 grid grid-cols-1 lg:grid-cols-2 gap-5">
           {resolvedCombos.map((combo) => {
             const dynamicRegular = combo.products.reduce(
               (s, p) => s + resolveProductPrice(p, resolveItemVariant(combo.bundle.id, p)),
@@ -260,10 +261,10 @@ export function StorefrontBundlesSection({
             const isAdded = justAddedBundleId === combo.bundle.id;
 
             return (
+              <StaggerItem key={combo.bundle.id}>
               <article
-                key={combo.bundle.id}
                 data-testid={`combo-deal-card-${combo.bundle.id}`}
-                className="rounded-2xl border border-black/10 bg-white p-5 flex flex-col justify-between gap-4 shadow-[0_2px_12px_rgba(0,0,0,0.03)]"
+                className="h-full rounded-2xl border border-black/10 bg-white p-5 flex flex-col justify-between gap-4 shadow-[0_2px_12px_rgba(0,0,0,0.03)] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1 hover:shadow-[0_16px_32px_-12px_rgba(1,24,44,0.12)]"
               >
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -391,9 +392,10 @@ export function StorefrontBundlesSection({
                   </button>
                 </div>
               </article>
+              </StaggerItem>
             );
           })}
-        </div>
+        </StaggerGroup>
       </div>
     </section>
   );

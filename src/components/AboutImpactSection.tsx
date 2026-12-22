@@ -2,6 +2,7 @@ import { ArrowRight, BarChart2 } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { useCms } from '../context/CmsContext';
 import { AnimatedCounter } from './AnimatedCounter';
+import { MOTION_EASE_OUT, REVEAL_VIEWPORT, StaggerGroup, StaggerItem } from './ScrollReveal';
 
 interface AboutImpactSectionProps {
   onNavigateToCoaches: () => void;
@@ -26,8 +27,8 @@ export function AboutImpactSection({
         <motion.h2
           initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.2 }}
-          transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+          viewport={REVEAL_VIEWPORT}
+          transition={{ duration: 0.55, ease: MOTION_EASE_OUT }}
           className="max-w-[960px] mx-auto pt-8 sm:pt-11 text-center text-[30px] sm:text-[42px] lg:text-[52px] font-medium leading-[1.2] tracking-[-0.03em] text-[#0A0A0A]"
         >
           {impact.statementPart1}{' '}
@@ -63,9 +64,9 @@ export function AboutImpactSection({
           <motion.div
             initial={{ opacity: 0, y: 24 }}
             whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.15 }}
-            transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-            className="bg-[#01233E] text-white rounded-3xl p-7 flex flex-col justify-between min-h-[360px]"
+            viewport={REVEAL_VIEWPORT}
+            transition={{ duration: 0.5, ease: MOTION_EASE_OUT }}
+            className="bg-[#01233E] text-white rounded-3xl p-7 flex flex-col justify-between min-h-[360px] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1"
           >
             <div>
               <p className="text-[11px] font-semibold tracking-[0.06em] uppercase text-[#FFFE54]">
@@ -112,15 +113,15 @@ export function AboutImpactSection({
           <motion.div
             initial={{ opacity: 0, y: 24 }}
             whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.15 }}
-            transition={{ duration: 0.55, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
-            className="relative rounded-3xl overflow-hidden min-h-[360px] p-6 flex flex-col justify-between text-white bg-[#042644]"
+            viewport={REVEAL_VIEWPORT}
+            transition={{ duration: 0.5, delay: 0.07, ease: MOTION_EASE_OUT }}
+            className="relative rounded-3xl overflow-hidden min-h-[360px] p-6 flex flex-col justify-between text-white bg-[#042644] group transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1"
           >
             <img
               src={impact.middleCardImage}
               alt="Gallery Sports authentic athletic gear"
               referrerPolicy="no-referrer"
-              className="absolute inset-0 w-full h-full object-cover"
+              className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
             />
             <div
               aria-hidden="true"
@@ -131,8 +132,8 @@ export function AboutImpactSection({
               <motion.span
                 initial={prefersReducedMotion ? false : { opacity: 0, y: 12, scale: 0.94 }}
                 whileInView={{ opacity: 1, y: 0, scale: 1 }}
-                viewport={{ once: true, amount: 0.25 }}
-                transition={{ duration: 0.55, delay: 0.14, ease: [0.16, 1, 0.3, 1] }}
+                viewport={REVEAL_VIEWPORT}
+                transition={{ duration: 0.5, delay: 0.12, ease: MOTION_EASE_OUT }}
                 className="inline-block px-3.5 py-1.5 rounded-full bg-black/30 backdrop-blur-md border border-white/15 text-[12px] text-white/95"
               >
                 {impact.middleCardBadge}
@@ -143,7 +144,7 @@ export function AboutImpactSection({
               <motion.div
                 initial={prefersReducedMotion ? false : { opacity: 0, y: 18, scale: 0.95 }}
                 whileInView={{ opacity: 1, y: 0, scale: 1 }}
-                viewport={{ once: true, amount: 0.2 }}
+                viewport={REVEAL_VIEWPORT}
                 animate={prefersReducedMotion ? undefined : { y: [0, -4, 0] }}
                 transition={{
                   duration: 0.65,
@@ -177,9 +178,9 @@ export function AboutImpactSection({
           <motion.div
             initial={{ opacity: 0, y: 24 }}
             whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.15 }}
-            transition={{ duration: 0.55, delay: 0.16, ease: [0.16, 1, 0.3, 1] }}
-            className="bg-[#F4F6F8] text-[#0A0A0A] rounded-3xl p-7 flex flex-col justify-between min-h-[360px]"
+            viewport={REVEAL_VIEWPORT}
+            transition={{ duration: 0.5, delay: 0.14, ease: MOTION_EASE_OUT }}
+            className="bg-[#F4F6F8] text-[#0A0A0A] rounded-3xl p-7 flex flex-col justify-between min-h-[360px] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1"
           >
             <div className="flex items-start justify-between">
               <div>
@@ -212,7 +213,7 @@ export function AboutImpactSection({
                       key={index}
                       initial={{ scaleY: 0.25, opacity: 0.4 }}
                       whileInView={{ scaleY: 1, opacity: 1 }}
-                      viewport={{ once: true, amount: 0.3 }}
+                      viewport={REVEAL_VIEWPORT}
                       transition={{
                         duration: 0.45,
                         delay: index * 0.025,
@@ -254,9 +255,12 @@ export function AboutImpactSection({
             {impact.numbersHeading}
           </h4>
 
-          <div className="mt-10 grid grid-cols-2 md:grid-cols-4 gap-8">
+          <StaggerGroup
+            staggerDelay={0.07}
+            className="mt-10 grid grid-cols-2 md:grid-cols-4 gap-8"
+          >
             {impact.numbersMetrics.map((metric, idx) => (
-              <div key={idx}>
+              <StaggerItem key={idx} y={18}>
                 <div className="text-[40px] md:text-[48px] font-medium leading-none tracking-[-0.03em]">
                   <AnimatedCounter
                     target={metric.target}
@@ -265,9 +269,9 @@ export function AboutImpactSection({
                   />
                 </div>
                 <p className="mt-2.5 text-[13px] text-[#0A0A0A]/65">{metric.label}</p>
-              </div>
+              </StaggerItem>
             ))}
-          </div>
+          </StaggerGroup>
         </div>
       </div>
     </section>

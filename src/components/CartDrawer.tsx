@@ -280,9 +280,9 @@ export function CartDrawer({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/55"
+            className="fixed inset-0 bg-black/55 backdrop-blur-[2px]"
           />
 
           {/* Slide-over Panel */}
@@ -290,8 +290,8 @@ export function CartDrawer({
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
-            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-10 w-full max-w-[460px] h-full bg-white text-[#0A0A0A] shadow-2xl flex flex-col"
+            transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+            className="relative z-10 w-full max-w-[460px] h-full bg-white text-[#0A0A0A] shadow-2xl flex flex-col will-change-transform"
           >
             {/* Header */}
             <div className="px-6 py-5 border-b border-black/10 flex items-center justify-between gap-4">

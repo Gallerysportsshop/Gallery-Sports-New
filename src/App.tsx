@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
 import { AboutImpactSection } from './components/AboutImpactSection';
 import { AboutPage } from './components/AboutPage';
 import { BottomCtaAndFooter } from './components/BottomCtaAndFooter';
@@ -426,25 +426,32 @@ function AppShell() {
 
   if (route === 'cms') {
     return (
-      <CmsAuthGate
-        session={cmsSession}
-        onSessionChange={setCmsSession}
-        onBackToSite={() => navigate('home')}
+      <motion.div
+        key="cms-route"
+        initial={prefersReducedMotion ? false : { opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: prefersReducedMotion ? 0 : 0.28, ease: [0.22, 1, 0.36, 1] }}
       >
-        {(activeSession) => (
-          <AppErrorBoundary
-            scopeLabel="CMS Studio"
-            onNavigateHome={() => navigate('home')}
-          >
-            <CmsPortal
-              adminEmail={activeSession.email}
-              adminToken={activeSession.token}
-              onLockPortal={handleLockCmsPortal}
-              onBackToSite={() => navigate('home')}
-            />
-          </AppErrorBoundary>
-        )}
-      </CmsAuthGate>
+        <CmsAuthGate
+          session={cmsSession}
+          onSessionChange={setCmsSession}
+          onBackToSite={() => navigate('home')}
+        >
+          {(activeSession) => (
+            <AppErrorBoundary
+              scopeLabel="CMS Studio"
+              onNavigateHome={() => navigate('home')}
+            >
+              <CmsPortal
+                adminEmail={activeSession.email}
+                adminToken={activeSession.token}
+                onLockPortal={handleLockCmsPortal}
+                onBackToSite={() => navigate('home')}
+              />
+            </AppErrorBoundary>
+          )}
+        </CmsAuthGate>
+      </motion.div>
     );
   }
 
@@ -466,16 +473,18 @@ function AppShell() {
         onOpenCart={() => setCartOpen(true)}
       />
 
-      <motion.div
-        key={route}
-        initial={prefersReducedMotion || route === 'home' ? false : { opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={
-          prefersReducedMotion || route === 'home'
-            ? { duration: 0 }
-            : { duration: 0.34, ease: [0.16, 1, 0.3, 1] }
-        }
-      >
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={route === 'product-detail' ? `${route}-${activeProductId ?? ''}` : route}
+          initial={prefersReducedMotion || route === 'home' ? false : { opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+          transition={
+            prefersReducedMotion
+              ? { duration: 0 }
+              : { duration: 0.28, ease: [0.22, 1, 0.36, 1] }
+          }
+        >
         {route === 'contact' ? (
           <>
             <ContactPage
@@ -581,7 +590,8 @@ function AppShell() {
             <BottomCtaAndFooter onNavigate={(r, h) => navigate(r, h)} />
           </main>
         )}
-      </motion.div>
+        </motion.div>
+      </AnimatePresence>
 
       <ProductSearchModal
         isOpen={searchOpen}
@@ -632,8 +642,10 @@ function AppShell() {
 
 export default function App() {
   return (
-    <CmsProvider>
-      <AppShell />
-    </CmsProvider>
+    <MotionConfig reducedMotion="user">
+      <CmsProvider>
+        <AppShell />
+      </CmsProvider>
+    </MotionConfig>
   );
 }

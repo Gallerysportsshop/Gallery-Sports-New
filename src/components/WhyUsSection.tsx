@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCms } from '../context/CmsContext';
 import { AnimatedCounter } from './AnimatedCounter';
+import { ScrollReveal, StaggerGroup, StaggerItem } from './ScrollReveal';
 
 export function WhyUsSection() {
   const { content } = useCms();
@@ -14,19 +15,19 @@ export function WhyUsSection() {
     <section id="experience" className="w-full bg-white py-16 md:py-24 px-6 md:px-10">
       <div className="max-w-[1200px] mx-auto">
         {/* Centered Header */}
-        <div className="text-center max-w-[600px] mx-auto">
+        <ScrollReveal className="text-center max-w-[600px] mx-auto">
           <span className="inline-block px-3.5 py-1 rounded-full border border-black/12 text-[12px] font-normal text-[#0A0A0A]/80">
             {whyUs.badge}
           </span>
           <h2 className="mt-4 text-[38px] md:text-[52px] font-medium leading-[1.08] tracking-[-0.03em] text-[#0A0A0A] text-balance">
             {whyUs.title}
           </h2>
-        </div>
+        </ScrollReveal>
 
         {/* Top Asymmetric Row: Slideshow (7 cols) + 2 Stat Cards (5 cols) */}
-        <div className="mt-12 grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <StaggerGroup staggerDelay={0.08} className="mt-12 grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Interactive Photo Slideshow */}
-          <div className="lg:col-span-7 relative h-[340px] sm:h-[400px] lg:h-[430px] rounded-2xl overflow-hidden bg-[#01233E]">
+          <StaggerItem className="lg:col-span-7 relative h-[340px] sm:h-[400px] lg:h-[430px] rounded-2xl overflow-hidden bg-[#01233E]">
             {activeSlide && (
               <AnimatePresence mode="wait">
                 <motion.img
@@ -64,12 +65,12 @@ export function WhyUsSection() {
                 />
               ))}
             </div>
-          </div>
+          </StaggerItem>
 
           {/* Right Stacked Bento Stat Cards */}
-          <div className="lg:col-span-5 flex flex-col gap-5">
+          <StaggerItem className="lg:col-span-5 flex flex-col gap-5">
             {/* Deep Navy Tournaments Card */}
-            <div className="relative flex-1 min-h-[200px] rounded-2xl bg-[#01233E] text-white p-7 flex flex-col items-center justify-center text-center overflow-hidden">
+            <div className="relative flex-1 min-h-[200px] rounded-2xl bg-[#01233E] text-white p-7 flex flex-col items-center justify-center text-center overflow-hidden transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1">
               <svg
                 aria-hidden="true"
                 viewBox="0 0 320 200"
@@ -94,7 +95,7 @@ export function WhyUsSection() {
             </div>
 
             {/* Brand Yellow Active Members Card */}
-            <div className="relative flex-1 min-h-[200px] rounded-2xl bg-[#FFFE54] text-[#0A0A0A] p-7 flex flex-col items-center justify-center text-center overflow-hidden">
+            <div className="relative flex-1 min-h-[200px] rounded-2xl bg-[#FFFE54] text-[#0A0A0A] p-7 flex flex-col items-center justify-center text-center overflow-hidden transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1">
               <svg
                 aria-hidden="true"
                 viewBox="0 0 240 240"
@@ -129,17 +130,17 @@ export function WhyUsSection() {
                 <p className="mt-2 text-[13px] text-[#0A0A0A]/75">{whyUs.membersLabel}</p>
               </div>
             </div>
-          </div>
-        </div>
+          </StaggerItem>
+        </StaggerGroup>
 
         {/* Bottom Asymmetric Row: Social Play (4 cols) + Expert Coaching (8 cols) */}
-        <div className="mt-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div className="lg:col-span-4 relative h-[210px] rounded-2xl overflow-hidden flex items-center justify-center text-center text-white bg-[#01233E] group">
+        <StaggerGroup staggerDelay={0.08} className="mt-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <StaggerItem className="lg:col-span-4 relative h-[210px] rounded-2xl overflow-hidden flex items-center justify-center text-center text-white bg-[#01233E] group transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1">
             <img
               src={whyUs.socialPlayImage}
               alt={whyUs.socialPlayTitle}
               referrerPolicy="no-referrer"
-              className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+              className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
             />
             <div aria-hidden="true" className="absolute inset-0 bg-black/40" />
             <div className="relative z-10 px-4">
@@ -148,15 +149,15 @@ export function WhyUsSection() {
               </h4>
               <p className="mt-1 text-[13px] text-white/90">{whyUs.socialPlaySubtitle}</p>
             </div>
-          </div>
+          </StaggerItem>
 
-          <div className="lg:col-span-8 relative h-[210px] rounded-2xl overflow-hidden flex items-center justify-center text-center text-white bg-[#01233E] group">
+          <StaggerItem className="lg:col-span-8 relative h-[210px] rounded-2xl overflow-hidden flex items-center justify-center text-center text-white bg-[#01233E] group transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1">
             <img
               src={whyUs.coachingImage}
               alt={whyUs.coachingTitle}
               referrerPolicy="no-referrer"
               style={{ objectPosition: 'center 25%' }}
-              className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+              className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
             />
             <div aria-hidden="true" className="absolute inset-0 bg-black/45" />
             <div className="relative z-10 px-4">
@@ -165,8 +166,8 @@ export function WhyUsSection() {
               </h3>
               <p className="mt-1 text-[14px] text-white/90">{whyUs.coachingSubtitle}</p>
             </div>
-          </div>
-        </div>
+          </StaggerItem>
+        </StaggerGroup>
       </div>
     </section>
   );
