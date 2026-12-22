@@ -662,9 +662,102 @@ export function createCustomerStore(
     };
   };
 
+  const upsertGoogleCustomer = async ({
+    email,
+    fullName,
+    nowMs = Date.now(),
+  }: {
+    email: string;
+    fullName: string;
+    nowMs?: number;
+  }): Promise<CustomerAuthResult> => {
+    const cleanEmail = typeof email === 'string' ? normalizeEmail(email).slice(0, 160) : '';
+    if (!cleanEmail || !isEmail(cleanEmail)) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'A valid Google email address is required.',
+      };
+    }
+
+    const cleanName =
+      (typeof fullName === 'string' ? fullName.trim() : '') ||
+      cleanEmail.split('@')[0]?.replace(/[._-]+/g, ' ') ||
+      'Customer';
+
+    const existingIndex = accounts.findIndex(
+      (acc) => acc.email && normalizeEmail(acc.email) === cleanEmail
+    );
+
+    if (existingIndex >= 0) {
+      const existing = accounts[existingIndex];
+      const nextAccount =
+        existing.fullName && existing.fullName.trim().length >= 2
+          ? existing
+          : {
+              ...existing,
+              fullName: cleanName.slice(0, 100),
+              updatedAt: new Date(nowMs).toISOString(),
+            };
+      if (nextAccount !== existing) {
+        accounts = [
+          ...accounts.slice(0, existingIndex),
+          nextAccount,
+          ...accounts.slice(existingIndex + 1),
+        ];
+        persistLocal();
+      }
+      const { token, expiresAt } = signToken(nextAccount.id, nowMs);
+      return {
+        ok: true,
+        status: 200,
+        token,
+        expiresAt,
+        customer: sanitizeCustomerProfile(nextAccount),
+      };
+    }
+
+    const nowIso = new Date(nowMs).toISOString();
+    const memberSince = new Date(nowMs).toLocaleDateString('en-US', {
+      month: 'short',
+      year: 'numeric',
+    });
+
+    const created: StoredCustomerAccount = {
+      id: `cust-${crypto.randomUUID().slice(0, 8)}`,
+      fullName: cleanName.slice(0, 100),
+      email: cleanEmail,
+      phone: '',
+      address: '',
+      city: '',
+      membershipTier: 'Customer',
+      memberSince,
+      // Store an unguessable random scrypt hash so password login stays locked unless set explicitly
+      passwordHash: hashPasswordScrypt(crypto.randomBytes(32).toString('hex')),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    accounts = [created, ...accounts];
+    persistLocal();
+
+    const syncRes = await syncCustomersToGitHubIfConfigured(accounts, env, fetchImpl);
+    const { token, expiresAt } = signToken(created.id, nowMs);
+
+    return {
+      ok: true,
+      status: 201,
+      token,
+      expiresAt,
+      customer: sanitizeCustomerProfile(created),
+      githubSynced: syncRes.synced,
+    };
+  };
+
   return {
     signupCustomer,
     loginCustomer,
+    upsertGoogleCustomer,
     verifyCustomerToken,
     updateCustomerProfile,
     deleteCustomerAccount,

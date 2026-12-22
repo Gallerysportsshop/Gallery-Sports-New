@@ -424,6 +424,44 @@ export function createCmsAuthService(
     };
   };
 
+  const issueOAuthSession = ({
+    email,
+    clientIp = 'local',
+    nowMs = Date.now(),
+  }: {
+    email: string;
+    clientIp?: string;
+    nowMs?: number;
+  }): AuthActionResult => {
+    if (isRateLimited(clientIp, nowMs)) {
+      return {
+        ok: false,
+        status: 429,
+        error: 'Too many attempts. Please wait 15 minutes and try again.',
+      };
+    }
+
+    if (typeof email !== 'string' || !isAuthorizedAdminEmail(email, env)) {
+      recordFailedAttempt(clientIp, nowMs);
+      return {
+        ok: false,
+        status: 403,
+        error: 'Access denied: This Google account is not authorized for Gallery Sports® Studio.',
+      };
+    }
+
+    clearAttempts(clientIp);
+    const activeEmail = normalizeEmail(email);
+    const { token, expiresAt } = signSessionToken(activeEmail, nowMs);
+    return {
+      ok: true,
+      status: 200,
+      token,
+      email: activeEmail,
+      expiresAt,
+    };
+  };
+
   const logout = (authHeader: string | undefined): { ok: true } => {
     const verified = verifyBearerToken(authHeader);
     if (verified.valid) {
@@ -436,6 +474,7 @@ export function createCmsAuthService(
     getStatus,
     claimAdminPassword,
     login,
+    issueOAuthSession,
     verifyBearerToken,
     logout,
   };

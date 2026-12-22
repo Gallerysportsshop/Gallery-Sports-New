@@ -17,6 +17,8 @@ type NavRoute =
   | 'home'
   | 'about'
   | 'shop'
+  | 'product-detail'
+  | 'track-order'
   | 'contact'
   | 'cms'
   | 'privacy-policy'
@@ -86,6 +88,7 @@ export function Navbar({
     { label: global.navHomeLabel, hash: '#top' },
     { label: global.navAboutLabel, route: 'about' as const },
     { label: global.navShopLabel, route: 'shop' as const },
+    { label: 'Track Order', route: 'track-order' as const },
     { label: global.navContactLabel, route: 'contact' as const },
   ];
 

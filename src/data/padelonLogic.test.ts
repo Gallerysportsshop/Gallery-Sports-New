@@ -85,6 +85,33 @@ import {
   upsertPolicyInContent,
 } from './policyData';
 import {
+  DEFAULT_AUTH_SHOWCASE_CONFIG,
+  MAX_AUTH_SLIDES,
+  addAuthSlide,
+  deleteAuthSlide,
+  getActiveAuthSlides,
+  mergeAuthShowcaseConfig,
+  moveAuthSlide,
+  toggleAuthSlideActive,
+  updateAuthSlide,
+} from './authShowcaseData';
+import {
+  ADMIN_ACCESS_DENIED_MESSAGE,
+  consumeGoogleOAuthState,
+  consumeOAuthHandoff,
+  createGoogleOAuthState,
+  createOAuthHandoff,
+  isGoogleOAuthConfigured,
+} from '../server/googleOAuth';
+import {
+  addProductReviewRecord,
+  buildProductPath,
+  computeReviewSummary,
+  parseProductIdFromPath,
+  shouldShowApparelSizeGuide,
+  validateProductReviewInput,
+} from './productReviewsLogic';
+import {
   CONTACT_FORM_FIXED_SUBJECT,
   DEFAULT_CONTACT_RECIPIENT,
   buildContactMailPayload,
@@ -4183,6 +4210,402 @@ test('shouldShowTopOfferMarquee renders Top Offer Marquee Bar exclusively on the
     }),
     false
   );
+});
+
+test('productReviewsLogic builds and parses shareable product URLs safely', () => {
+  assert.equal(buildProductPath('gs-jersey-01'), '/shop/gs-jersey-01');
+  assert.equal(buildProductPath('  '), '/shop');
+  assert.equal(parseProductIdFromPath('/shop/gs-jersey-01'), 'gs-jersey-01');
+  assert.equal(parseProductIdFromPath('/shop/gs%20jersey%20pro/'), 'gs jersey pro');
+  assert.equal(parseProductIdFromPath('/shop'), null);
+  assert.equal(parseProductIdFromPath('/track-order'), null);
+});
+
+test('shouldShowApparelSizeGuide detects apparel categories and letter sizes', () => {
+  assert.equal(
+    shouldShowApparelSizeGuide({
+      name: 'Pro Matchday Jersey',
+      category: 'Jerseys',
+      variants: ['Red', 'Blue'],
+    }),
+    true
+  );
+  assert.equal(
+    shouldShowApparelSizeGuide({
+      name: 'Compression Training Tee',
+      category: 'Training Gear',
+      variants: ['M', 'L', 'XL'],
+    }),
+    true
+  );
+  assert.equal(
+    shouldShowApparelSizeGuide({
+      name: 'Carbon Badminton Racket',
+      category: 'Rackets',
+      variants: ['4U G5', '3U G4'],
+    }),
+    false
+  );
+});
+
+test('product review validation, insertion, and summary computation work accurately', () => {
+  assert.equal(
+    validateProductReviewInput({ authorName: 'A', rating: 5, comment: 'Great jersey quality!' }).ok,
+    false
+  );
+  assert.equal(
+    validateProductReviewInput({ authorName: 'Tariq', rating: 5, comment: 'Short' }).ok,
+    false
+  );
+  assert.equal(
+    validateProductReviewInput({
+      authorName: 'Tariq',
+      rating: 5,
+      comment: 'Breathable fabric and quick delivery!',
+    }).ok,
+    true
+  );
+
+  const empty = computeReviewSummary([]);
+  assert.equal(empty.count, 0);
+  assert.equal(empty.averageRating, 0);
+
+  let store = addProductReviewRecord(
+    {},
+    {
+      productId: 'p1',
+      authorName: 'Tariq',
+      rating: 5,
+      comment: 'Excellent jersey fit and stitching.',
+      sizeFit: 'True to size',
+    },
+    new Date('2026-12-21T10:00:00Z')
+  );
+  store = addProductReviewRecord(
+    store,
+    {
+      productId: 'p1',
+      authorName: 'Nadia',
+      rating: 4,
+      comment: 'Comfortable fabric for weekend matches.',
+      sizeFit: 'Runs small',
+    },
+    new Date('2026-12-21T11:00:00Z')
+  );
+
+  const summary = computeReviewSummary(store.p1);
+  assert.equal(summary.count, 2);
+  assert.equal(summary.averageRating, 4.5);
+  assert.equal(summary.breakdown[5], 1);
+  assert.equal(summary.breakdown[4], 1);
+});
+
+test('SITE_DATA homepage sections contain zero leftover Padelon court-booking copy', () => {
+  const sectionsToCheck = [
+    SITE_DATA.impact,
+    SITE_DATA.servicesHeader,
+    SITE_DATA.services,
+    SITE_DATA.howToJoinHeader,
+    SITE_DATA.joinSteps,
+    SITE_DATA.whyUs,
+    SITE_DATA.testimonials,
+    SITE_DATA.faqHeader,
+    SITE_DATA.faqs,
+    SITE_DATA.aboutPage.storyDescription,
+    SITE_DATA.aboutPage.bookTourButtonLabel,
+  ];
+  const combined = JSON.stringify(sectionsToCheck).replace(/data:image\/[^"']+/g, '[img]');
+  assert.equal(
+    /padelon|court booking|book a court|padel court|racket rental|book your session/i.test(
+      combined
+    ),
+    false
+  );
+});
+
+test('Google OAuth state binding, single-use handoff tickets, and strict admin allowlist enforcement work securely', async () => {
+  assert.equal(isGoogleOAuthConfigured({}), false);
+  assert.equal(
+    isGoogleOAuthConfigured({ GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'csec' }),
+    true
+  );
+
+  // State binding rejects wrong nonce and prevents replay
+  const { state, nonce } = createGoogleOAuthState('admin');
+  assert.equal(consumeGoogleOAuthState(state, 'wrong-nonce').valid, false);
+
+  const { state: s2, nonce: n2 } = createGoogleOAuthState('admin');
+  const first = consumeGoogleOAuthState(s2, n2);
+  assert.equal(first.valid, true);
+  if (first.valid) assert.equal(first.portal, 'admin');
+  assert.equal(consumeGoogleOAuthState(s2, n2).valid, false);
+
+  // Handoff ticket is portal-scoped and single-use
+  const ticket = createOAuthHandoff('customer', { token: 'tok-123' });
+  assert.equal(consumeOAuthHandoff(ticket, 'admin'), null);
+  assert.deepEqual(consumeOAuthHandoff(ticket, 'customer'), { token: 'tok-123' });
+  assert.equal(consumeOAuthHandoff(ticket, 'customer'), null);
+
+  // Admin OAuth strictly blocks unauthorized Google emails
+  const auth = createCmsAuthService({});
+  const denied = auth.issueOAuthSession({ email: 'stranger@gmail.com' });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.status, 403);
+  assert.equal(denied.error, ADMIN_ACCESS_DENIED_MESSAGE);
+
+  const allowed = auth.issueOAuthSession({ email: 'shoikotzaman@gmail.com' });
+  assert.equal(allowed.ok, true);
+  assert.equal(allowed.email, 'shoikotzaman@gmail.com');
+  assert.ok(allowed.token);
+
+  // Customer Google upsert creates profile once and links existing accounts without duplication
+  const store = createCustomerStore({}, { initialCustomers: [] });
+  const firstCust = await store.upsertGoogleCustomer({
+    email: 'buyer@example.com',
+    fullName: 'Rafi Ahmed',
+  });
+  assert.equal(firstCust.ok, true);
+  assert.equal(firstCust.status, 201);
+  assert.equal(firstCust.customer?.email, 'buyer@example.com');
+  assert.equal(firstCust.customer?.fullName, 'Rafi Ahmed');
+  assert.equal(store.listPublicAdminCustomers().length, 1);
+
+  const returningCust = await store.upsertGoogleCustomer({
+    email: 'BUYER@EXAMPLE.COM',
+    fullName: 'Rafi A.',
+  });
+  assert.equal(returningCust.ok, true);
+  assert.equal(returningCust.status, 200);
+  assert.equal(returningCust.customer?.id, firstCust.customer?.id);
+  assert.equal(store.listPublicAdminCustomers().length, 1);
+});
+
+test('Express Google preview routes honor allowlist blocking and auto-register customers', async () => {
+  const expressMod = await import('express');
+  const os = await import('node:os');
+  const pathMod = await import('node:path');
+  const fsMod = await import('node:fs');
+  const { registerApiRoutes } = await import('../server/apiRouter');
+
+  const tmpDir = fsMod.mkdtempSync(pathMod.join(os.tmpdir(), 'gs-oauth-test-'));
+  const prevCid = process.env.GOOGLE_CLIENT_ID;
+  const prevSec = process.env.GOOGLE_CLIENT_SECRET;
+  const prevPwd = process.env.CMS_ADMIN_PASSWORD;
+  const prevNodeEnv = process.env.NODE_ENV;
+  delete process.env.GOOGLE_CLIENT_ID;
+  delete process.env.GOOGLE_CLIENT_SECRET;
+  delete process.env.CMS_ADMIN_PASSWORD;
+  process.env.NODE_ENV = 'test';
+
+  const app = expressMod.default();
+  registerApiRoutes(app, { dataDir: tmpDir });
+  const server = app.listen(0);
+  const addr = server.address() as { port: number };
+  const base = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const statusRes = await fetch(`${base}/api/auth/google/status`);
+    const statusBody = (await statusRes.json()) as {
+      configured: boolean;
+      provider?: string;
+      previewAllowed: boolean;
+    };
+    assert.equal(statusBody.configured, true);
+    assert.equal(statusBody.provider, 'firebase');
+    assert.equal(statusBody.previewAllowed, false);
+
+    // Firebase Google route rejects missing or forged ID tokens
+    const missingTokRes = await fetch(`${base}/api/auth/firebase/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ portal: 'admin', idToken: '' }),
+    });
+    assert.equal(missingTokRes.status, 400);
+
+    const forgedTokRes = await fetch(`${base}/api/auth/firebase/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ portal: 'customer', idToken: 'not.a.jwt' }),
+    });
+    assert.equal(forgedTokRes.status, 401);
+
+    // Unauthorized email blocked from Studio Admin
+    const denyRes = await fetch(`${base}/api/cms-auth/google-preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'unauthorized@gmail.com' }),
+    });
+    assert.equal(denyRes.status, 403);
+    const denyBody = (await denyRes.json()) as { error: string };
+    assert.equal(denyBody.error, ADMIN_ACCESS_DENIED_MESSAGE);
+
+    // Authorized allowlist email succeeds
+    const allowRes = await fetch(`${base}/api/cms-auth/google-preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'shoikotzaman@gmail.com' }),
+    });
+    assert.equal(allowRes.status, 200);
+    const allowBody = (await allowRes.json()) as { token: string; email: string };
+    assert.ok(allowBody.token);
+    assert.equal(allowBody.email, 'shoikotzaman@gmail.com');
+
+    // Customer preview creates real customer linked to /api/admin/customers
+    const custRes = await fetch(`${base}/api/customers/google-preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'shopper@gmail.com', fullName: 'Nabila Karim' }),
+    });
+    assert.equal(custRes.status, 201);
+
+    const listRes = await fetch(`${base}/api/admin/customers`, {
+      headers: { Authorization: `Bearer ${allowBody.token}` },
+    });
+    assert.equal(listRes.status, 200);
+    const listBody = (await listRes.json()) as { customers: Array<{ email: string }> };
+    assert.ok(listBody.customers.some((c) => c.email === 'shopper@gmail.com'));
+  } finally {
+    server.close();
+    fsMod.rmSync(tmpDir, { recursive: true, force: true });
+    if (prevCid === undefined) delete process.env.GOOGLE_CLIENT_ID;
+    else process.env.GOOGLE_CLIENT_ID = prevCid;
+    if (prevSec === undefined) delete process.env.GOOGLE_CLIENT_SECRET;
+    else process.env.GOOGLE_CLIENT_SECRET = prevSec;
+    if (prevPwd === undefined) delete process.env.CMS_ADMIN_PASSWORD;
+    else process.env.CMS_ADMIN_PASSWORD = prevPwd;
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
+  }
+});
+
+test('authShowcaseData supports editing, reordering, toggling, adding/deleting up to 5 slides, and siteData export for Customer & Admin login screens', () => {
+  const base = mergeAuthShowcaseConfig(undefined);
+  assert.equal(base.customer.slides.length, 3);
+  assert.equal(base.admin.slides.length, 3);
+
+  // Add up to MAX_AUTH_SLIDES cap
+  let cust = addAuthSlide(base.customer, 'cust');
+  cust = addAuthSlide(cust, 'cust');
+  assert.equal(cust.slides.length, MAX_AUTH_SLIDES);
+  const capped = addAuthSlide(cust, 'cust');
+  assert.equal(capped.slides.length, MAX_AUTH_SLIDES);
+
+  // Update text and image
+  const targetId = cust.slides[0].id;
+  cust = updateAuthSlide(cust, targetId, {
+    headline: 'Custom Headline\nLine Two',
+    description: 'Custom subtitle',
+    image: 'https://cdn.example.com/login-1.jpg',
+  });
+  assert.equal(cust.slides[0].headline, 'Custom Headline\nLine Two');
+  assert.equal(cust.slides[0].image, 'https://cdn.example.com/login-1.jpg');
+
+  // Reorder down
+  const moved = moveAuthSlide(cust, targetId, 'down');
+  assert.equal(moved.slides[1].id, targetId);
+
+  // Toggle hidden filters out from active slides (keeping at least 1 if all hidden)
+  const hidden = toggleAuthSlideActive(moved, targetId);
+  assert.equal(getActiveAuthSlides(hidden).some((s) => s.id === targetId), false);
+
+  // Delete reduces count but refuses to drop below 1
+  const deleted = deleteAuthSlide(hidden, targetId);
+  assert.equal(deleted.slides.length, MAX_AUTH_SLIDES - 1);
+
+  // Persists through mergeSiteContent & generateSiteDataFileContent
+  const merged = mergeSiteContent({
+    ...DEFAULT_SITE_CONTENT,
+    authShowcase: {
+      customer: { ...hidden, cardTitle: 'Shopper Sign In' },
+      admin: {
+        ...DEFAULT_AUTH_SHOWCASE_CONFIG.admin,
+        cardTitle: 'Admin Studio Login',
+      },
+    },
+  });
+  assert.equal(merged.authShowcase?.customer.cardTitle, 'Shopper Sign In');
+  assert.equal(merged.authShowcase?.admin.cardTitle, 'Admin Studio Login');
+
+  const code = generateSiteDataFileContent(merged);
+  assert.ok(code.includes('"Shopper Sign In"'));
+  assert.ok(code.includes('"Admin Studio Login"'));
+  assert.ok(code.includes('https://cdn.example.com/login-1.jpg'));
+});
+
+test('verifyFirebaseIdToken validates RS256 signatures, project claims, expiry, and email_verified', async () => {
+  const { generateKeyPairSync, createSign } = await import('node:crypto');
+  const { verifyFirebaseIdToken } = await import('../server/firebaseVerify.ts');
+
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  });
+  const signJwt = (header: Record<string, unknown>, payload: Record<string, unknown>) => {
+    const h = Buffer.from(JSON.stringify(header)).toString('base64url');
+    const p = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const s = createSign('RSA-SHA256');
+    s.update(`${h}.${p}`, 'utf8');
+    s.end();
+    return `${h}.${p}.${s.sign(privateKey).toString('base64url')}`;
+  };
+
+  const nowMs = Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+  const certs = { 'test-kid-1': publicKey };
+  const basePayload = {
+    aud: 'gallery-sports',
+    iss: 'https://securetoken.google.com/gallery-sports',
+    sub: 'firebase-uid-123',
+    iat: nowSec - 10,
+    exp: nowSec + 3600,
+    email: 'shoikotzaman@gmail.com',
+    email_verified: true,
+    name: 'Shoikot Zaman',
+  };
+
+  // Valid token passes
+  const validTok = signJwt({ alg: 'RS256', kid: 'test-kid-1' }, basePayload);
+  const okRes = await verifyFirebaseIdToken(validTok, { certsOverride: certs, nowMs });
+  assert.equal(okRes.ok, true);
+  if (okRes.ok) {
+    assert.equal(okRes.identity.email, 'shoikotzaman@gmail.com');
+    assert.equal(okRes.identity.uid, 'firebase-uid-123');
+    assert.equal(okRes.identity.name, 'Shoikot Zaman');
+  }
+
+  // Expired token rejected
+  const expTok = signJwt({ alg: 'RS256', kid: 'test-kid-1' }, { ...basePayload, exp: nowSec - 5 });
+  const expRes = await verifyFirebaseIdToken(expTok, { certsOverride: certs, nowMs });
+  assert.equal(expRes.ok, false);
+
+  // Wrong project rejected
+  const wrongAud = signJwt(
+    { alg: 'RS256', kid: 'test-kid-1' },
+    { ...basePayload, aud: 'other-project', iss: 'https://securetoken.google.com/other-project' }
+  );
+  const audRes = await verifyFirebaseIdToken(wrongAud, { certsOverride: certs, nowMs });
+  assert.equal(audRes.ok, false);
+
+  // Unverified email rejected
+  const unverified = signJwt(
+    { alg: 'RS256', kid: 'test-kid-1' },
+    { ...basePayload, email_verified: false }
+  );
+  const unvRes = await verifyFirebaseIdToken(unverified, { certsOverride: certs, nowMs });
+  assert.equal(unvRes.ok, false);
+  if (!unvRes.ok) assert.equal(unvRes.status, 403);
+
+  // Tampered payload rejected
+  const parts = validTok.split('.');
+  const tamperedPayload = Buffer.from(
+    JSON.stringify({ ...basePayload, email: 'attacker@gmail.com' })
+  ).toString('base64url');
+  const tamperRes = await verifyFirebaseIdToken(`${parts[0]}.${tamperedPayload}.${parts[2]}`, {
+    certsOverride: certs,
+    nowMs,
+  });
+  assert.equal(tamperRes.ok, false);
 });
 
 

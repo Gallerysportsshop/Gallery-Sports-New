@@ -6,6 +6,7 @@ type FooterRoute =
   | 'home'
   | 'about'
   | 'shop'
+  | 'track-order'
   | 'contact'
   | 'cms'
   | 'privacy-policy'
@@ -114,6 +115,7 @@ export function BottomCtaAndFooter({
     { label: global.navHomeLabel, hash: '#top' },
     { label: global.navAboutLabel, route: 'about' as const },
     { label: global.navShopLabel, route: 'shop' as const },
+    { label: 'Track Order', route: 'track-order' as const },
     { label: global.navContactLabel, route: 'contact' as const },
   ];
 
@@ -123,7 +125,7 @@ export function BottomCtaAndFooter({
         <section className="relative w-full min-h-[540px] md:min-h-[600px] overflow-hidden bg-[#01233E] text-white flex items-center">
           <img
             src={global.ctaBackgroundImage}
-            alt="Overhead view of blue padel court with racket and balls"
+            alt="Gallery Sports matchday gear backdrop"
             referrerPolicy="no-referrer"
             className="absolute inset-0 w-full h-full object-cover"
           />
@@ -177,7 +179,7 @@ export function BottomCtaAndFooter({
                   loop
                   muted
                   playsInline
-                  aria-label="Community padel players rallying on court"
+                  aria-label="Gallery Sports community athletes highlight"
                   className="w-full h-full object-cover"
                 />
               </div>

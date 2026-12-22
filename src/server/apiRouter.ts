@@ -7,6 +7,24 @@ import {
 import { createCmsAuthService } from './cmsAuth.ts';
 import { createContactMailer } from './contactMailer.ts';
 import { createCustomerStore } from './customerStore.ts';
+import { verifyFirebaseIdToken } from './firebaseVerify.ts';
+import {
+  ADMIN_ACCESS_DENIED_MESSAGE,
+  GOOGLE_CALLBACK_PATH,
+  GOOGLE_HANDOFF_COOKIE,
+  GOOGLE_STATE_COOKIE,
+  type GoogleOAuthPortal,
+  buildGoogleAuthorizeUrl,
+  consumeGoogleOAuthState,
+  consumeOAuthHandoff,
+  createGoogleOAuthState,
+  createOAuthHandoff,
+  exchangeGoogleCodeForUser,
+  getCookieFromRequest,
+  isAllowedOAuthOrigin,
+  isGoogleOAuthConfigured,
+  renderGoogleOAuthCallbackHtml,
+} from './googleOAuth.ts';
 import { createLogisticsConfigStore } from './logisticsConfigStore.ts';
 import { createOrderStore, isValidOrderStatusInput } from './orderStore.ts';
 import { createPathaoCourierClient } from './pathaoCourier.ts';
@@ -139,6 +157,306 @@ export function registerApiRoutes(
   app.post('/api/cms-auth/logout', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json(authService.logout(req.headers.authorization));
+  });
+
+  // Google OAuth 2.0 Popup Sign-In (Customer & Strict Allowlist Admin)
+  const isPreviewFallbackAllowed = (): boolean =>
+    !isGoogleOAuthConfigured(process.env) && process.env.NODE_ENV !== 'production';
+
+  const isValidPortal = (val: unknown): val is GoogleOAuthPortal =>
+    val === 'customer' || val === 'admin';
+
+  app.get('/api/auth/google/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      configured: true,
+      provider: 'firebase',
+      previewAllowed: false,
+      adminPreviewAllowed: false,
+    });
+  });
+
+  app.post('/api/auth/firebase/google', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = (req.body ?? {}) as { idToken?: unknown; portal?: unknown };
+    const portal = body.portal;
+    if (!isValidPortal(portal)) {
+      res.status(400).json({ error: 'Invalid portal specified.' });
+      return;
+    }
+
+    const idToken = typeof body.idToken === 'string' ? body.idToken : '';
+    const verified = await verifyFirebaseIdToken(idToken);
+    if (!verified.ok) {
+      res.status(verified.status).json({ error: verified.error });
+      return;
+    }
+
+    if (portal === 'admin') {
+      const adminSession = authService.issueOAuthSession({
+        email: verified.identity.email,
+        clientIp: getClientIp(req),
+      });
+      if (!adminSession.ok) {
+        res.status(adminSession.status).json({
+          error: adminSession.error || ADMIN_ACCESS_DENIED_MESSAGE,
+        });
+        return;
+      }
+      res.status(200).json({
+        token: adminSession.token,
+        email: adminSession.email,
+        expiresAt: adminSession.expiresAt,
+      });
+      return;
+    }
+
+    const custResult = await customerStore.upsertGoogleCustomer({
+      email: verified.identity.email,
+      fullName: verified.identity.name,
+    });
+    if (!custResult.ok) {
+      res.status(custResult.status).json({
+        error: custResult.error || 'Could not complete Google sign-in.',
+      });
+      return;
+    }
+    res.status(custResult.status).json({
+      token: custResult.token,
+      customer: custResult.customer,
+      expiresAt: custResult.expiresAt,
+      githubSynced: custResult.githubSynced ?? false,
+    });
+  });
+
+  app.get('/api/auth/google/url', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const portal = req.query.portal;
+    if (!isValidPortal(portal)) {
+      res.status(400).json({ error: 'Invalid portal specified.' });
+      return;
+    }
+    if (!isGoogleOAuthConfigured(process.env)) {
+      res.status(501).json({
+        configured: false,
+        error: 'Google OAuth credentials are not connected yet.',
+      });
+      return;
+    }
+
+    const { state, nonce } = createGoogleOAuthState(portal);
+    res.cookie(GOOGLE_STATE_COOKIE, nonce, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'none',
+      path: GOOGLE_CALLBACK_PATH,
+      maxAge: 10 * 60 * 1000,
+    });
+
+    res.json({
+      url: buildGoogleAuthorizeUrl({ state, env: process.env }),
+    });
+  });
+
+  app.get([GOOGLE_CALLBACK_PATH, `${GOOGLE_CALLBACK_PATH}/`], async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const oauthError = typeof req.query.error === 'string' ? req.query.error : undefined;
+    const code = typeof req.query.code === 'string' ? req.query.code : undefined;
+    const state = typeof req.query.state === 'string' ? req.query.state : undefined;
+    const stateNonce = getCookieFromRequest(req, GOOGLE_STATE_COOKIE);
+
+    res.clearCookie(GOOGLE_STATE_COOKIE, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'none',
+      path: GOOGLE_CALLBACK_PATH,
+    });
+
+    const verifiedState = consumeGoogleOAuthState(state, stateNonce);
+    if (oauthError || !code || !verifiedState.valid) {
+      res
+        .status(400)
+        .type('html')
+        .send(
+          renderGoogleOAuthCallbackHtml({
+            success: false,
+            portal: verifiedState.valid ? verifiedState.portal : 'customer',
+            errorMessage: oauthError ? 'Google sign-in was cancelled.' : 'Invalid or expired OAuth session.',
+          })
+        );
+      return;
+    }
+
+    const portal = verifiedState.portal;
+    const userResult = await exchangeGoogleCodeForUser({ code, env: process.env });
+    if (!userResult.ok) {
+      res
+        .status(500)
+        .type('html')
+        .send(
+          renderGoogleOAuthCallbackHtml({
+            success: false,
+            portal,
+            errorMessage: userResult.error,
+          })
+        );
+      return;
+    }
+
+    if (portal === 'admin') {
+      const adminSession = authService.issueOAuthSession({
+        email: userResult.profile.email,
+        clientIp: getClientIp(req),
+      });
+      if (!adminSession.ok) {
+        res
+          .status(adminSession.status === 429 ? 429 : 403)
+          .type('html')
+          .send(
+            renderGoogleOAuthCallbackHtml({
+              success: false,
+              portal: 'admin',
+              errorMessage: adminSession.error || ADMIN_ACCESS_DENIED_MESSAGE,
+            })
+          );
+        return;
+      }
+
+      const handoff = createOAuthHandoff('admin', {
+        token: adminSession.token,
+        email: adminSession.email,
+        expiresAt: adminSession.expiresAt,
+      });
+      res.cookie(GOOGLE_HANDOFF_COOKIE, handoff, {
+        httpOnly: true,
+        secure: true,
+        sameSite: 'none',
+        path: '/api/auth/google/exchange',
+        maxAge: 2 * 60 * 1000,
+      });
+      res.type('html').send(renderGoogleOAuthCallbackHtml({ success: true, portal: 'admin' }));
+      return;
+    }
+
+    const custResult = await customerStore.upsertGoogleCustomer({
+      email: userResult.profile.email,
+      fullName: userResult.profile.name,
+    });
+    if (!custResult.ok) {
+      res
+        .status(500)
+        .type('html')
+        .send(
+          renderGoogleOAuthCallbackHtml({
+            success: false,
+            portal: 'customer',
+            errorMessage: custResult.error || 'Could not sign in with Google.',
+          })
+        );
+      return;
+    }
+
+    const handoff = createOAuthHandoff('customer', {
+      token: custResult.token,
+      customer: custResult.customer,
+      expiresAt: custResult.expiresAt,
+      githubSynced: custResult.githubSynced ?? false,
+    });
+    res.cookie(GOOGLE_HANDOFF_COOKIE, handoff, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'none',
+      path: '/api/auth/google/exchange',
+      maxAge: 2 * 60 * 1000,
+    });
+    res.type('html').send(renderGoogleOAuthCallbackHtml({ success: true, portal: 'customer' }));
+  });
+
+  app.post('/api/auth/google/exchange', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const originHeader = req.headers.origin;
+    const isDevLocalHost =
+      process.env.NODE_ENV !== 'production' &&
+      typeof originHeader === 'string' &&
+      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(originHeader);
+    if (!isAllowedOAuthOrigin(originHeader, process.env) && !isDevLocalHost) {
+      res.status(403).json({ error: 'Forbidden origin.' });
+      return;
+    }
+
+    const body = (req.body ?? {}) as { portal?: unknown };
+    if (!isValidPortal(body.portal)) {
+      res.status(400).json({ error: 'Invalid portal.' });
+      return;
+    }
+
+    const ticket = getCookieFromRequest(req, GOOGLE_HANDOFF_COOKIE);
+    res.clearCookie(GOOGLE_HANDOFF_COOKIE, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'none',
+      path: '/api/auth/google/exchange',
+    });
+
+    const payload = consumeOAuthHandoff(ticket, body.portal);
+    if (!payload) {
+      res.status(401).json({ error: 'No pending Google sign-in session found.' });
+      return;
+    }
+
+    res.json(payload);
+  });
+
+  // Safe Preview Fallback Endpoints (disabled automatically when real Google OAuth keys are set or in production)
+  app.post('/api/customers/google-preview', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isPreviewFallbackAllowed()) {
+      res.status(403).json({
+        error: 'Preview Google sign-in is disabled. Please use the official Google Sign-In popup.',
+      });
+      return;
+    }
+    const body = (req.body ?? {}) as { email?: unknown; fullName?: unknown };
+    const result = await customerStore.upsertGoogleCustomer({
+      email: typeof body.email === 'string' ? body.email : '',
+      fullName: typeof body.fullName === 'string' ? body.fullName : '',
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.status(result.status).json({
+      token: result.token,
+      customer: result.customer,
+      expiresAt: result.expiresAt,
+      githubSynced: result.githubSynced ?? false,
+    });
+  });
+
+  app.post('/api/cms-auth/google-preview', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isPreviewFallbackAllowed() || authService.getStatus().mode === 'env') {
+      res.status(403).json({
+        error:
+          'Preview Google sign-in is disabled for Studio Admin. Connect GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET or sign in with your admin password.',
+      });
+      return;
+    }
+    const body = (req.body ?? {}) as { email?: unknown };
+    const email = typeof body.email === 'string' ? body.email : '';
+    const result = authService.issueOAuthSession({
+      email,
+      clientIp: getClientIp(req),
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.status(result.status).json({
+      token: result.token,
+      email: result.email,
+      expiresAt: result.expiresAt,
+    });
   });
 
   // Real Customer Authentication & Profile Management (GitHub DB synced)

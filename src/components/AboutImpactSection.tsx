@@ -44,14 +44,14 @@ export function AboutImpactSection({
           <span className="relative inline-block align-baseline mx-1 sm:mx-2 w-[78px] sm:w-[104px] lg:w-[124px] h-[32px] sm:h-[43px] lg:h-[51px]">
             <img
               src={impact.playerPillImage}
-              alt="Padel player holding racket"
+              alt="Athlete in performance sportswear"
               className="pointer-events-none select-none absolute -bottom-[2px] sm:-bottom-[3px] left-0 w-full h-auto"
             />
           </span>{' '}
           {impact.statementPart3}{' '}
           <img
             src={impact.racketPillImage}
-            alt="Padel racket and yellow balls"
+            alt="Sports gear and match equipment"
             className="inline-block align-middle mx-1 sm:mx-2 w-[82px] sm:w-[108px] lg:w-[131px] h-[32px] sm:h-[42px] lg:h-[51px] object-cover rounded-full -translate-y-[2px] select-none"
           />{' '}
           {impact.statementPart4}
@@ -83,7 +83,7 @@ export function AboutImpactSection({
                     <img
                       key={idx}
                       src={avatarUrl}
-                      alt={`Coach ${idx + 1}`}
+                      alt={`Gallery Sports athlete ${idx + 1}`}
                       referrerPolicy="no-referrer"
                       className="w-9 h-9 rounded-full object-cover object-top border-2 border-[#01233E]"
                     />
@@ -118,7 +118,7 @@ export function AboutImpactSection({
           >
             <img
               src={impact.middleCardImage}
-              alt="Carbon padel racket and balls on royal blue turf"
+              alt="Gallery Sports authentic athletic gear"
               referrerPolicy="no-referrer"
               className="absolute inset-0 w-full h-full object-cover"
             />

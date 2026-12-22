@@ -46,6 +46,7 @@ interface ShopPageProps {
   ) => void;
   onAddBundleToCart?: (payload: AddBundlePayload) => void;
   onOpenCart: () => void;
+  onOpenProductPage?: (product: ShopProduct) => void;
 }
 
 const PRICE_FILTERS: { id: PriceRangeFilter; label: string }[] = [
@@ -414,6 +415,7 @@ export function ShopPage({
   onAddToCart,
   onAddBundleToCart,
   onOpenCart,
+  onOpenProductPage,
 }: ShopPageProps) {
   const { content } = useCms();
   const { title: shopTitle, categories: shopCategories, products: shopProducts } = content.shopPage;
@@ -987,6 +989,21 @@ export function ShopPage({
                         <span className="text-red-600">Stock Out</span>
                       )}
                     </div>
+
+                    {onOpenProductPage && (
+                      <button
+                        type="button"
+                        data-testid="quick-view-full-page-btn"
+                        onClick={() => {
+                          const target = activeProduct;
+                          setQuickViewProduct(null);
+                          onOpenProductPage(target);
+                        }}
+                        className="mt-3 text-[13px] font-medium text-[#01233E] hover:underline cursor-pointer"
+                      >
+                        View full page, size guide &amp; reviews →
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-3 pt-2">

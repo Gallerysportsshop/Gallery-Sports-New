@@ -32,6 +32,10 @@ import {
   DEFAULT_LOGISTICS_SETTINGS,
   type LogisticsSettingsConfig,
 } from './orderStatusCore';
+import {
+  type AuthShowcaseConfig,
+  mergeAuthShowcaseConfig,
+} from './authShowcaseData';
 import { SITE_DATA } from './siteData';
 
 export interface HeroSlideItem {
@@ -267,6 +271,7 @@ export interface SiteContent {
   people?: PeopleContentConfig;
   promotions?: PromotionsConfig;
   logistics?: LogisticsSettingsConfig;
+  authShowcase?: AuthShowcaseConfig;
 }
 
 export const DEFAULT_SITE_CONTENT: SiteContent = SITE_DATA;
@@ -593,6 +598,9 @@ export function mergeSiteContent(raw: unknown): SiteContent {
         ...(input.logistics?.redx ?? {}),
       },
     },
+    authShowcase: mergeAuthShowcaseConfig(
+      input.authShowcase ?? DEFAULT_SITE_CONTENT.authShowcase
+    ),
   };
 }
 

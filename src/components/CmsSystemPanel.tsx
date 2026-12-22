@@ -15,6 +15,7 @@ import {
   SlidersHorizontal,
   Upload,
 } from 'lucide-react';
+import type { AuthShowcaseConfig } from '../data/authShowcaseData';
 import type { HeroContent, SiteContent } from '../data/cmsData';
 import {
   type StoreSettingsSectionFilter,
@@ -28,6 +29,7 @@ import type {
   CourierPublicSettings,
   LogisticsSettingsConfig,
 } from '../data/orderStatusCore';
+import { CmsAuthShowcaseManager } from './CmsAuthShowcaseManager';
 import { CmsCourierIntegrationSection } from './CmsCourierIntegrationSection';
 import { CmsGitHubSyncPanel, PublishStatusState } from './CmsGitHubSyncPanel';
 import { CmsHeroSliderManager } from './CmsHeroSliderManager';
@@ -67,6 +69,7 @@ interface CmsSystemPanelProps {
   onChangeStoreSection: (next: StoreSettingsSectionFilter) => void;
   onEditCard: (cardId: string) => void;
   onUpdateHero?: (nextHero: HeroContent) => void;
+  onUpdateAuthShowcase?: (nextAuthShowcase: AuthShowcaseConfig) => void;
   onAddNewBrand: () => void;
   onSaveCarrierPublicSettings: (
     carrier: CourierCarrierId,
@@ -109,6 +112,7 @@ export function CmsSystemPanel({
   onChangeStoreSection,
   onEditCard,
   onUpdateHero,
+  onUpdateAuthShowcase,
   onAddNewBrand,
   onSaveCarrierPublicSettings,
   onChangeSettings,
@@ -276,6 +280,14 @@ export function CmsSystemPanel({
               hero={content.hero}
               onUpdateHero={onUpdateHero}
               onEditHeroCopy={() => onEditCard('hero-main')}
+            />
+          )}
+
+          {/* Section A0b: Login Screen Sliders (Customer & Studio Admin) */}
+          {onUpdateAuthShowcase && (
+            <CmsAuthShowcaseManager
+              authShowcase={content.authShowcase}
+              onUpdateAuthShowcase={onUpdateAuthShowcase}
             />
           )}
 

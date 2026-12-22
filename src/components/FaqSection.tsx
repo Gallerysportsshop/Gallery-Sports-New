@@ -24,7 +24,7 @@ export function FaqSection() {
           <div className="mt-8 relative rounded-2xl overflow-hidden h-[260px] sm:h-[300px] bg-[#01233E]">
             <img
               src={faqHeader.cardImage}
-              alt="Padel player reaching for a ball"
+              alt="Athlete wearing Gallery Sports match gear"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />

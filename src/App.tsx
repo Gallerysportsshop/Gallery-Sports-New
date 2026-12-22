@@ -15,6 +15,7 @@ import { HeroSection } from './components/HeroSection';
 import { HowToJoinSection } from './components/HowToJoinSection';
 import { Navbar } from './components/Navbar';
 import { PolicyPage } from './components/PolicyPage';
+import { ProductDetailPage } from './components/ProductDetailPage';
 import { ProductSearchModal } from './components/ProductSearchModal';
 import { CustomerPortalModal } from './components/CustomerPortalModal';
 import { ServicesSection } from './components/ServicesSection';
@@ -24,9 +25,14 @@ import {
   StorefrontBundlesSection,
 } from './components/StorefrontBundlesSection';
 import { TestimonialsSection } from './components/TestimonialsSection';
+import { TrackOrderPage } from './components/TrackOrderPage';
 import { WhyUsSection } from './components/WhyUsSection';
 import { CmsProvider, useCms } from './context/CmsContext';
 import { resolveBrowserFaviconUrl, resolveBrowserTabTitle } from './data/cmsData';
+import {
+  buildProductPath,
+  parseProductIdFromPath,
+} from './data/productReviewsLogic';
 import {
   CustomerOrderRecord,
   CustomerProfile,
@@ -51,6 +57,8 @@ type AppRoute =
   | 'home'
   | 'about'
   | 'shop'
+  | 'product-detail'
+  | 'track-order'
   | 'contact'
   | 'cms'
   | 'privacy-policy'
@@ -64,6 +72,8 @@ function resolveRouteFromPath(pathname: string): AppRoute {
   if (pathname.endsWith('/cms')) return 'cms';
   if (pathname.endsWith('/contact')) return 'contact';
   if (pathname.endsWith('/about')) return 'about';
+  if (pathname.includes('/track-order')) return 'track-order';
+  if (parseProductIdFromPath(pathname)) return 'product-detail';
   if (pathname.endsWith('/shop')) return 'shop';
   if (pathname.endsWith('/privacy-policy')) return 'privacy-policy';
   if (pathname.endsWith('/delivery-policy')) return 'delivery-policy';
@@ -76,6 +86,9 @@ function AppShell() {
   const prefersReducedMotion = Boolean(useReducedMotion());
   const [route, setRoute] = useState<AppRoute>(() =>
     resolveRouteFromPath(window.location.pathname)
+  );
+  const [activeProductId, setActiveProductId] = useState<string | null>(() =>
+    parseProductIdFromPath(window.location.pathname)
   );
   const [selectedPlan, setSelectedPlan] = useState<string | undefined>(undefined);
   const [pendingShopProductId, setPendingShopProductId] = useState<string | null>(null);
@@ -129,6 +142,7 @@ function AppShell() {
   useEffect(() => {
     const onPopState = () => {
       setRoute(resolveRouteFromPath(window.location.pathname));
+      setActiveProductId(parseProductIdFromPath(window.location.pathname));
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -185,7 +199,20 @@ function AppShell() {
     }
 
     if (nextRoute === 'shop') {
+      setActiveProductId(null);
       window.history.pushState({}, '', '/shop');
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      return;
+    }
+
+    if (nextRoute === 'track-order') {
+      window.history.pushState({}, '', '/track-order');
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      return;
+    }
+
+    if (nextRoute === 'product-detail' && activeProductId) {
+      window.history.pushState({}, '', buildProductPath(activeProductId));
       window.scrollTo({ top: 0, behavior: 'auto' });
       return;
     }
@@ -212,6 +239,14 @@ function AppShell() {
     } else {
       window.scrollTo({ top: 0, behavior: 'auto' });
     }
+  };
+
+  const openProductDetail = (product: ShopProduct) => {
+    setActiveProductId(product.id);
+    setPendingShopProductId(null);
+    setRoute('product-detail');
+    window.history.pushState({}, '', buildProductPath(product.id));
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
@@ -416,7 +451,9 @@ function AppShell() {
   return (
     <div
       className={`min-h-screen overflow-x-clip text-[#0A0A0A] ${
-        route === 'shop' ? 'bg-[#F5F4F0]' : 'bg-white'
+        route === 'shop' || route === 'product-detail' || route === 'track-order'
+          ? 'bg-[#F5F4F0]'
+          : 'bg-white'
       }`}
     >
       <Navbar
@@ -461,6 +498,33 @@ function AppShell() {
               onNavigate={(r, h) => navigate(r, h)}
             />
           </>
+        ) : route === 'product-detail' && activeProductId ? (
+          <>
+            <ProductDetailPage
+              productId={activeProductId}
+              onBackToShop={() => navigate('shop')}
+              onSelectProduct={openProductDetail}
+              onAddToCart={handleAddToCart}
+              onAddBundleToCart={handleAddBundleToCart}
+              onOpenCart={() => setCartOpen(true)}
+            />
+            <BottomCtaAndFooter
+              showCtaBanner={false}
+              onNavigate={(r, h) => navigate(r, h)}
+            />
+          </>
+        ) : route === 'track-order' ? (
+          <>
+            <TrackOrderPage
+              recentOrders={orders}
+              onTrackOrderById={handleTrackOrderById}
+              onBrowseShop={() => navigate('shop')}
+            />
+            <BottomCtaAndFooter
+              showCtaBanner={false}
+              onNavigate={(r, h) => navigate(r, h)}
+            />
+          </>
         ) : route === 'shop' ? (
           <>
             <ShopPage
@@ -470,6 +534,7 @@ function AppShell() {
               onAddToCart={handleAddToCart}
               onAddBundleToCart={handleAddBundleToCart}
               onOpenCart={() => setCartOpen(true)}
+              onOpenProductPage={openProductDetail}
             />
             <BottomCtaAndFooter
               showCtaBanner={false}
@@ -494,7 +559,7 @@ function AppShell() {
             <HeroSection onShopCollection={() => navigate('shop')} />
             <BrandMarquee surface="white" />
             <AboutImpactSection
-              onNavigateToCoaches={() => navigate('home', '#featured-products')}
+              onNavigateToCoaches={() => navigate('shop')}
               onNavigateToTestimonials={() => navigate('home', '#testimonials')}
             />
             <ServicesSection />
@@ -509,10 +574,7 @@ function AppShell() {
               onOpenCart={() => setCartOpen(true)}
             />
             <FeaturedProductsSection
-              onSelectProduct={(product) => {
-                setPendingShopProductId(product.id);
-                navigate('shop');
-              }}
+              onSelectProduct={openProductDetail}
               onBrowseShop={() => navigate('shop')}
             />
             <FaqSection />

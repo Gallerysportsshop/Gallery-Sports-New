@@ -5979,6 +5979,12 @@ export function CmsPortal({
                   hero: nextHero,
                 }))
               }
+              onUpdateAuthShowcase={(nextAuthShowcase) =>
+                safeUpdateContent((prev) => ({
+                  ...prev,
+                  authShowcase: nextAuthShowcase,
+                }))
+              }
               onAddNewBrand={handleAddNewBrand}
               onSaveCarrierPublicSettings={(carrierKey, nextSettings) =>
                 safeUpdateContent((prev) => ({

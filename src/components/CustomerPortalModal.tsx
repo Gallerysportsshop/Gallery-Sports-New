@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
   Check,
-  Eye,
-  EyeOff,
+  Loader2,
   LogOut,
   Package,
   RefreshCw,
@@ -15,6 +14,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCms } from '../context/CmsContext';
+import { mergeAuthShowcaseConfig } from '../data/authShowcaseData';
 import {
   CustomerAuthFormErrors,
   CustomerOrderRecord,
@@ -27,7 +27,15 @@ import {
   validateCustomerSignUp,
 } from '../data/customerPortalData';
 import { CartItem, calculateCartTotals } from '../data/shopData';
+import { useGoogleSignIn } from '../hooks/useGoogleSignIn';
 import { OrderStatusTrackerCard } from './OrderStatusTrackerCard';
+import {
+  ContinueWithGoogleButton,
+  GooglePreviewAccountPicker,
+  ShopifyAuthDivider,
+  ShopifyPasswordInput,
+} from './ShopifyAuthUI';
+import { SplitAuthShowcase } from './SplitAuthShowcase';
 
 interface CustomerPortalModalProps {
   isOpen: boolean;
@@ -69,6 +77,7 @@ export function CustomerPortalModal({
 }: CustomerPortalModalProps) {
   const { content } = useCms();
   const { global } = content;
+  const customerShowcase = mergeAuthShowcaseConfig(content.authShowcase).customer;
   const [authTab, setAuthTab] = useState<AuthTab>('signin');
   const [activeTab, setActiveTab] = useState<PortalTab>('profile');
   const [selectedOrderId, setSelectedOrderId] = useState<string>('');
@@ -81,10 +90,41 @@ export function CustomerPortalModal({
   const [fullName, setFullName] = useState('');
   const [emailOrPhone, setEmailOrPhone] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [authErrors, setAuthErrors] = useState<CustomerAuthFormErrors>({});
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [authServerError, setAuthServerError] = useState<string | null>(null);
+  const [rememberMe, setRememberMe] = useState(false);
+  const [showForgotHint, setShowForgotHint] = useState(false);
+  const [errorKey, setErrorKey] = useState(0);
+
+  const handleCustomerGoogleSuccess = useCallback(
+    (payload: Record<string, unknown>) => {
+      if (
+        typeof payload.token !== 'string' ||
+        !payload.customer ||
+        typeof payload.customer !== 'object'
+      ) {
+        setAuthServerError('Unable to complete Google sign-in.');
+        return;
+      }
+      setAuthServerError(null);
+      setPassword('');
+      onSignIn(payload.customer as CustomerProfile, payload.token);
+      setActiveTab('profile');
+    },
+    [onSignIn]
+  );
+
+  const handleCustomerGoogleError = useCallback((message: string) => {
+    setAuthServerError(message);
+    setErrorKey((k) => k + 1);
+  }, []);
+
+  const googleAuth = useGoogleSignIn({
+    portal: 'customer',
+    onSuccess: handleCustomerGoogleSuccess,
+    onError: handleCustomerGoogleError,
+  });
 
   // Profile Edit State
   const [profileForm, setProfileForm] = useState({
@@ -225,6 +265,7 @@ export function CustomerPortalModal({
         };
         if (!response.ok || !data.customer || !data.token) {
           setAuthServerError(data.error || 'Invalid email/phone or password.');
+          setErrorKey((k) => k + 1);
           return;
         }
         setPassword('');
@@ -232,6 +273,7 @@ export function CustomerPortalModal({
         setActiveTab('profile');
       } catch {
         setAuthServerError('Unable to reach server. Please try again.');
+        setErrorKey((k) => k + 1);
       } finally {
         setAuthSubmitting(false);
       }
@@ -314,7 +356,265 @@ export function CustomerPortalModal({
 
   return (
     <AnimatePresence>
-      {isOpen && (
+      {isOpen && !customer && (
+        <div
+          className="fixed inset-0 z-[75] overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Customer Portal"
+          data-testid="customer-portal-modal"
+        >
+          <SplitAuthShowcase portal="customer" onBackToWebsite={onClose}>
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={`cust-header-${authTab}`}
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                className="mb-7"
+              >
+                <h1 className="font-sans text-[30px] sm:text-[32px] font-bold tracking-[-0.03em] leading-[1.15] text-[#0A0A0A]">
+                  {authTab === 'signin' ? customerShowcase.cardTitle : 'Create Account'}
+                </h1>
+                <p className="mt-2 text-[14px] leading-[1.45] text-[#6B7280]">
+                  {authTab === 'signin'
+                    ? customerShowcase.cardSubtitle
+                    : `Sign up to save shipping details and track every order live.`}
+                </p>
+              </motion.div>
+            </AnimatePresence>
+
+            <form onSubmit={handleAuthSubmit} noValidate className="space-y-4">
+              <AnimatePresence initial={false}>
+                {authTab === 'signup' && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0, y: -6 }}
+                    animate={{ opacity: 1, height: 'auto', y: 0 }}
+                    exit={{ opacity: 0, height: 0, y: -6 }}
+                    transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                    className="overflow-hidden"
+                  >
+                    <label
+                      htmlFor="customer-auth-fullname"
+                      className="block text-[12.5px] font-medium text-[#111111] mb-1.5"
+                    >
+                      Full Name
+                    </label>
+                    <input
+                      id="customer-auth-fullname"
+                      type="text"
+                      placeholder="Input your full name"
+                      value={fullName}
+                      onChange={(e) => {
+                        setFullName(e.target.value);
+                        setAuthErrors((prev) => ({ ...prev, fullName: undefined }));
+                      }}
+                      className="w-full h-12 px-4 rounded-[10px] bg-white text-[14px] text-[#111111] placeholder:text-[#A1A1AA] border border-[#E5E7EB] focus:outline-none focus:border-[#111111] focus:ring-2 focus:ring-[#111111]/8 transition-all"
+                    />
+                    {authErrors.fullName && (
+                      <p className="mt-1 text-[12px] text-red-700">{authErrors.fullName}</p>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <div>
+                <label
+                  htmlFor="customer-auth-email"
+                  className="block text-[12.5px] font-medium text-[#111111] mb-1.5"
+                >
+                  Email
+                </label>
+                <input
+                  id="customer-auth-email"
+                  type="text"
+                  placeholder="Input your email or phone"
+                  value={emailOrPhone}
+                  onChange={(e) => {
+                    setEmailOrPhone(e.target.value);
+                    setAuthErrors((prev) => ({ ...prev, email: undefined }));
+                  }}
+                  className="w-full h-12 px-4 rounded-[10px] bg-white text-[14px] text-[#111111] placeholder:text-[#A1A1AA] border border-[#E5E7EB] focus:outline-none focus:border-[#111111] focus:ring-2 focus:ring-[#111111]/8 transition-all"
+                />
+                {authErrors.email && (
+                  <p className="mt-1 text-[12px] text-red-700">{authErrors.email}</p>
+                )}
+              </div>
+
+              <ShopifyPasswordInput
+                id="customer-auth-password"
+                label="Password"
+                value={password}
+                onChange={(val) => {
+                  setPassword(val);
+                  setAuthErrors((prev) => ({ ...prev, password: undefined }));
+                }}
+                placeholder={authTab === 'signin' ? 'Input your password' : 'Minimum 6 characters'}
+                autoComplete={authTab === 'signin' ? 'current-password' : 'new-password'}
+                error={authErrors.password}
+              />
+
+              {authTab === 'signin' && (
+                <div className="flex items-center justify-between gap-2 pt-0.5 text-[12.5px]">
+                  <label className="inline-flex items-center gap-2 text-[#6B7280] cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={rememberMe}
+                      onChange={(e) => setRememberMe(e.target.checked)}
+                      className="w-4 h-4 rounded border-[#D1D5DB] text-[#0A0A0A] accent-[#0A0A0A] cursor-pointer"
+                    />
+                    <span>Remember Me</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowForgotHint((v) => !v)}
+                    className="text-[#6B7280] hover:text-[#111111] transition-colors cursor-pointer"
+                  >
+                    Forgot Password?
+                  </button>
+                </div>
+              )}
+
+              <AnimatePresence>
+                {authTab === 'signin' && showForgotHint && (
+                  <motion.p
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    className="text-[12px] text-[#4B5563] bg-[#F9FAFB] border border-[#E5E7EB] rounded-xl px-3 py-2 leading-[1.45] overflow-hidden"
+                  >
+                    Use <span className="font-medium text-[#111111]">Continue with Google</span> for instant access, or reach out via Contact Us for password help.
+                  </motion.p>
+                )}
+              </AnimatePresence>
+
+              <AnimatePresence mode="wait">
+                {authServerError && (
+                  <motion.div
+                    key={`cust-err-${errorKey}`}
+                    initial={{ opacity: 0, x: -6 }}
+                    animate={{ opacity: 1, x: [0, -6, 6, -4, 4, 0] }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.32 }}
+                    role="alert"
+                    data-testid="customer-auth-error"
+                    className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-[12.5px] text-red-700"
+                  >
+                    {authServerError}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <motion.button
+                type="submit"
+                disabled={authSubmitting || googleAuth.connecting}
+                data-testid="customer-auth-submit"
+                whileHover={authSubmitting || googleAuth.connecting ? undefined : { scale: 1.01 }}
+                whileTap={authSubmitting || googleAuth.connecting ? undefined : { scale: 0.985 }}
+                className="w-full h-12 rounded-full bg-[#0A0A0A] hover:bg-[#01233E] disabled:opacity-60 text-white text-[14.5px] font-medium transition-colors flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {authSubmitting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>{authTab === 'signin' ? 'Logging in...' : 'Creating account...'}</span>
+                  </>
+                ) : authTab === 'signin' ? (
+                  'Login'
+                ) : (
+                  'Create Account'
+                )}
+              </motion.button>
+            </form>
+
+            <ShopifyAuthDivider label="Or continue with:" />
+
+            <ContinueWithGoogleButton
+              loading={googleAuth.connecting}
+              disabled={authSubmitting}
+              testId="customer-google-signin-btn"
+              onClick={() => {
+                setAuthServerError(null);
+                setAuthErrors({});
+                void googleAuth.startGoogleSignIn();
+              }}
+            />
+
+            <AnimatePresence>
+              {googleAuth.showPreviewPicker && (
+                <GooglePreviewAccountPicker
+                  portal="customer"
+                  loading={googleAuth.connecting}
+                  onCancel={() => googleAuth.setShowPreviewPicker(false)}
+                  onSelectAccount={(selectedEmail, selectedName) => {
+                    setAuthServerError(null);
+                    void googleAuth.submitPreviewGoogleAccount(selectedEmail, selectedName);
+                  }}
+                />
+              )}
+            </AnimatePresence>
+
+            <p className="mt-6 text-[13px] text-[#6B7280] text-center">
+              {authTab === 'signin' ? (
+                <>
+                  Don&apos;t have an account?{' '}
+                  <button
+                    type="button"
+                    data-testid="toggle-auth-mode-btn"
+                    onClick={() => {
+                      setAuthTab('signup');
+                      setAuthErrors({});
+                      setAuthServerError(null);
+                      setShowForgotHint(false);
+                    }}
+                    className="font-semibold text-[#111111] hover:underline underline-offset-2 cursor-pointer"
+                  >
+                    Sign up here
+                  </button>
+                </>
+              ) : (
+                <>
+                  Already have an account?{' '}
+                  <button
+                    type="button"
+                    data-testid="toggle-auth-mode-btn"
+                    onClick={() => {
+                      setAuthTab('signin');
+                      setAuthErrors({});
+                      setAuthServerError(null);
+                    }}
+                    className="font-semibold text-[#111111] hover:underline underline-offset-2 cursor-pointer"
+                  >
+                    Log in here
+                  </button>
+                </>
+              )}
+            </p>
+
+            {totals.itemCount > 0 && (
+              <div className="mt-5 pt-4 border-t border-[#F0F0F0]">
+                <div className="rounded-xl bg-[#F9FAFB] border border-[#E5E7EB] px-3.5 py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-[12.5px] text-[#4B5563] tabular-nums">
+                    {totals.itemCount} item{totals.itemCount > 1 ? 's' : ''} in bag (৳{totals.subtotal})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenCart();
+                    }}
+                    className="text-[12.5px] font-semibold text-[#111111] hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    View Bag
+                  </button>
+                </div>
+              </div>
+            )}
+          </SplitAuthShowcase>
+        </div>
+      )}
+
+      {isOpen && customer && (
         <div
           className="fixed inset-0 z-[75] flex items-center justify-center p-4 sm:p-6"
           role="dialog"
@@ -330,270 +630,7 @@ export function CustomerPortalModal({
             onClick={onClose}
             className="fixed inset-0 bg-[#011729]/65"
           />
-
-          {!customer ? (
-            /* Split Yellow + Light Gray Popup matching design reference & Gallery Sports palette */
-            <motion.div
-              initial={{ opacity: 0, y: 12, scale: 0.985 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 10, scale: 0.985 }}
-              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="relative z-10 w-full max-w-[920px] max-h-[90vh] overflow-y-auto md:overflow-hidden rounded-[24px] shadow-[0_28px_72px_rgba(1,23,41,0.38)] grid grid-cols-1 md:grid-cols-2"
-            >
-              <button
-                type="button"
-                aria-label="Close customer portal"
-                onClick={onClose}
-                className="absolute top-4 right-4 z-20 w-9 h-9 rounded-full bg-[#E0E1E4] hover:bg-[#D2D4D8] text-[#0A0A0A] flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-
-              {/* Left Side: Brand Yellow Panel */}
-              <div className="bg-[radial-gradient(120%_110%_at_18%_12%,#FEFC64_0%,#F6F42E_52%,#E5D915_100%)] text-[#0A0A0A] p-6 sm:p-8 md:px-10 md:py-9 flex flex-col justify-between gap-6">
-                <div>
-                  {/* Brand Mark Header */}
-                  <div className="flex items-center gap-3.5 pr-10 md:pr-0">
-                    {global.brandLogoUrl ? (
-                      <span className="h-9 min-w-[54px] px-3 rounded-full bg-[#070707] inline-flex items-center justify-center shrink-0">
-                        <img
-                          src={global.brandLogoUrl}
-                          alt={global.brandName}
-                          referrerPolicy="no-referrer"
-                          className="h-5 w-auto max-w-[78px] object-contain"
-                        />
-                      </span>
-                    ) : (
-                      <span className="h-9 min-w-[54px] px-3 rounded-full bg-[#070707] text-[#FFFE54] inline-flex items-center justify-center text-[13px] font-bold shrink-0">
-                        {global.brandName.trim().slice(0, 2).toUpperCase()}
-                      </span>
-                    )}
-                    <span className="font-sans text-[17px] font-medium tracking-[-0.005em] text-[#0A0A0A] truncate">
-                      {global.brandName}
-                    </span>
-                  </div>
-
-                  {/* Kicker + Main Headline */}
-                  <p className="mt-6 md:mt-7 text-[11px] font-medium uppercase tracking-[0.14em] text-[#0A0A0A]/80">
-                    Welcome to {global.brandName}
-                  </p>
-                  <h2 className="mt-2.5 font-sans text-[28px] sm:text-[31px] md:text-[34px] font-bold leading-[1.1] tracking-[-0.012em] text-[#0A0A0A] max-w-[335px]">
-                    Your account for gear, orders, and fast checkout.
-                  </h2>
-                  <p className="mt-3 md:mt-3.5 text-[14px] leading-[1.52] text-[#0A0A0A]/80 max-w-[360px]">
-                    Sign in or create your customer account to track deliveries and save shipping details for faster checkout.
-                  </p>
-
-                  <div className="hidden sm:block">
-                    <hr className="my-5 border-black/15" />
-
-                    <ul className="space-y-2.5 text-[14px] font-normal text-[#0A0A0A]/90 list-disc pl-4">
-                      <li>Track gear orders and live delivery updates</li>
-                      <li>Faster checkout with saved shipping details</li>
-                      <li>View past orders and reorder in one click</li>
-                    </ul>
-                  </div>
-                </div>
-
-                <div className="pt-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onBrowseShop();
-                    }}
-                    className="inline-flex items-center gap-2 text-[14px] font-semibold tracking-[-0.005em] text-[#0A0A0A] hover:underline underline-offset-4 cursor-pointer"
-                  >
-                    <span>Continue shopping</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Right Side: Light Gray Sign-In / Create Account Panel */}
-              <div className="relative bg-[#F1F1F2] text-[#0A0A0A] p-6 sm:p-9 md:pt-14 md:pb-10 md:px-11 flex flex-col justify-start">
-                <div className="w-full">
-                  <h3 className="font-sans text-[28px] sm:text-[32px] font-bold tracking-[-0.012em] leading-[1.12] text-[#0A0A0A] pr-10">
-                    {authTab === 'signin' ? 'Welcome back' : 'Create account'}
-                  </h3>
-                  <p className="mt-1.5 text-[14px] leading-[1.45] text-[#0A0A0A]/65">
-                    {authTab === 'signin'
-                      ? 'Sign in with your email or phone number to continue.'
-                      : `Join ${global.brandName} for faster checkout and order tracking.`}
-                  </p>
-
-                  <form onSubmit={handleAuthSubmit} noValidate className="mt-6 space-y-4">
-                    {authTab === 'signup' && (
-                      <div>
-                        <label
-                          htmlFor="customer-auth-fullname"
-                          className="block text-[13.5px] font-medium text-[#0A0A0A] mb-1.5"
-                        >
-                          Full Name
-                        </label>
-                        <input
-                          id="customer-auth-fullname"
-                          type="text"
-                          placeholder="Enter your full name"
-                          value={fullName}
-                          onChange={(e) => {
-                            setFullName(e.target.value);
-                            setAuthErrors((prev) => ({ ...prev, fullName: undefined }));
-                          }}
-                          className="w-full h-12 px-4 rounded-xl bg-[#E1E2E5] text-[14.5px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/45 border border-black/10 focus:outline-none focus:ring-2 focus:ring-[#0A0A0A] focus:bg-[#E7E8EA] transition-colors"
-                        />
-                        {authErrors.fullName && (
-                          <p className="mt-1 text-[12px] text-red-700">{authErrors.fullName}</p>
-                        )}
-                      </div>
-                    )}
-
-                    <div>
-                      <label
-                        htmlFor="customer-auth-email"
-                        className="block text-[13.5px] font-medium text-[#0A0A0A] mb-1.5"
-                      >
-                        Email or Phone
-                      </label>
-                      <input
-                        id="customer-auth-email"
-                        type="text"
-                        placeholder="you@email.com or 017XXXXXXXX"
-                        value={emailOrPhone}
-                        onChange={(e) => {
-                          setEmailOrPhone(e.target.value);
-                          setAuthErrors((prev) => ({ ...prev, email: undefined }));
-                        }}
-                        className="w-full h-12 px-4 rounded-xl bg-[#E1E2E5] text-[14.5px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/45 border border-black/10 focus:outline-none focus:ring-2 focus:ring-[#0A0A0A] focus:bg-[#E7E8EA] transition-colors"
-                      />
-                      {authErrors.email && (
-                        <p className="mt-1 text-[12px] text-red-700">{authErrors.email}</p>
-                      )}
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="customer-auth-password"
-                        className="block text-[13.5px] font-medium text-[#0A0A0A] mb-1.5"
-                      >
-                        Password
-                      </label>
-                      <div className="relative">
-                        <input
-                          id="customer-auth-password"
-                          type={showPassword ? 'text' : 'password'}
-                          placeholder="Enter your password"
-                          value={password}
-                          onChange={(e) => {
-                            setPassword(e.target.value);
-                            setAuthErrors((prev) => ({ ...prev, password: undefined }));
-                          }}
-                          className="w-full h-12 pl-4 pr-11 rounded-xl bg-[#E1E2E5] text-[14.5px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/45 border border-black/10 focus:outline-none focus:ring-2 focus:ring-[#0A0A0A] focus:bg-[#E7E8EA] transition-colors"
-                        />
-                        <button
-                          type="button"
-                          aria-label={showPassword ? 'Hide password' : 'Show password'}
-                          onClick={() => setShowPassword((prev) => !prev)}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg text-[#0A0A0A]/60 hover:text-[#0A0A0A] flex items-center justify-center cursor-pointer"
-                        >
-                          {showPassword ? (
-                            <EyeOff className="w-[18px] h-[18px]" />
-                          ) : (
-                            <Eye className="w-[18px] h-[18px]" />
-                          )}
-                        </button>
-                      </div>
-                      {authErrors.password && (
-                        <p className="mt-1 text-[12px] text-red-700">{authErrors.password}</p>
-                      )}
-                    </div>
-
-                    {authServerError && (
-                      <div
-                        role="alert"
-                        data-testid="customer-auth-error"
-                        className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-[12.5px] text-red-700"
-                      >
-                        {authServerError}
-                      </div>
-                    )}
-
-                    <button
-                      type="submit"
-                      disabled={authSubmitting}
-                      data-testid="customer-auth-submit"
-                      className="w-full h-12 rounded-xl bg-[#070707] hover:bg-[#01233E] disabled:opacity-60 text-white text-[15px] font-semibold transition-colors cursor-pointer"
-                    >
-                      {authSubmitting
-                        ? authTab === 'signin'
-                          ? 'Signing in...'
-                          : 'Creating account...'
-                        : authTab === 'signin'
-                        ? 'Sign in'
-                        : 'Create account'}
-                    </button>
-                  </form>
-
-                  <p className="mt-5 text-[13.5px] text-[#0A0A0A]/65">
-                    {authTab === 'signin' ? (
-                      <>
-                        Don&apos;t have an account?{' '}
-                        <button
-                          type="button"
-                          data-testid="toggle-auth-mode-btn"
-                          onClick={() => {
-                            setAuthTab('signup');
-                            setAuthErrors({});
-                            setAuthServerError(null);
-                          }}
-                          className="font-semibold text-[#01233E] hover:underline underline-offset-2 cursor-pointer"
-                        >
-                          Create one
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        Already have an account?{' '}
-                        <button
-                          type="button"
-                          data-testid="toggle-auth-mode-btn"
-                          onClick={() => {
-                            setAuthTab('signin');
-                            setAuthErrors({});
-                            setAuthServerError(null);
-                          }}
-                          className="font-semibold text-[#01233E] hover:underline underline-offset-2 cursor-pointer"
-                        >
-                          Sign in
-                        </button>
-                      </>
-                    )}
-                  </p>
-                </div>
-
-                {/* Saved Cart Strip */}
-                {totals.itemCount > 0 && (
-                  <div className="mt-6 pt-4 border-t border-black/10">
-                    <div className="rounded-xl bg-white/85 border border-black/8 px-3.5 py-2.5 flex items-center justify-between gap-3">
-                      <span className="text-[12.5px] text-[#0A0A0A]/75 tabular-nums">
-                        {totals.itemCount} item{totals.itemCount > 1 ? 's' : ''} in bag (৳{totals.subtotal})
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onClose();
-                          onOpenCart();
-                        }}
-                        className="text-[12.5px] font-semibold text-[#01233E] hover:underline cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        View Bag
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </motion.div>
-          ) : (
+          {true && (
             /* Signed-In Member Portal matching Yellow + Gray + Font System */
             <motion.div
               initial={{ opacity: 0, y: 12, scale: 0.98 }}

@@ -83,7 +83,7 @@ export function WhyUsSection() {
               <div className="relative z-10 flex flex-col items-center">
                 <img
                   src={whyUs.trophyImage}
-                  alt="Gold padel tournament trophy"
+                  alt="Championship trophy for custom team drops"
                   className="w-[74px] h-[71px] object-contain mb-3 select-none"
                 />
                 <div className="text-[40px] md:text-[48px] font-medium leading-none tracking-[-0.03em]">
