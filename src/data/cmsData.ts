@@ -316,6 +316,51 @@ export function recordLogoClick(
   return { timestamps: next, triggered: false };
 }
 
+export interface AdminShortcutEventLike {
+  key?: string;
+  shiftKey?: boolean;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+  metaKey?: boolean;
+  repeat?: boolean;
+  target?: unknown;
+}
+
+function isEditableElement(node: unknown): boolean {
+  if (!node || typeof node !== 'object') return false;
+  const el = node as {
+    tagName?: unknown;
+    isContentEditable?: unknown;
+    getAttribute?: (name: string) => string | null;
+    closest?: (selector: string) => unknown;
+  };
+  const tag = typeof el.tagName === 'string' ? el.tagName.toUpperCase() : '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (el.isContentEditable === true) return true;
+  if (typeof el.getAttribute === 'function') {
+    const ce = el.getAttribute('contenteditable');
+    if (ce !== null && ce !== 'false') return true;
+  }
+  if (typeof el.closest === 'function') {
+    const editableAncestor = el.closest(
+      'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
+    );
+    if (editableAncestor) return true;
+  }
+  return false;
+}
+
+export function shouldTriggerAdminShortcut(
+  event: AdminShortcutEventLike,
+  activeElement?: unknown
+): boolean {
+  if (!event || event.repeat) return false;
+  if (!event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return false;
+  if (typeof event.key !== 'string' || event.key.toLowerCase() !== 'a') return false;
+  if (isEditableElement(event.target) || isEditableElement(activeElement)) return false;
+  return true;
+}
+
 export function resolveBrowserTabTitle(
   global: Pick<GlobalBrandContent, 'siteTitle' | 'brandName'>
 ): string {

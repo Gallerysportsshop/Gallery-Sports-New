@@ -1,14 +1,114 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
-import { motion, useReducedMotion } from 'motion/react';
+import {
+  motion,
+  useReducedMotion,
+  useScroll,
+  useSpring,
+  useVelocity,
+  type MotionValue,
+} from 'motion/react';
 import { useCms } from '../context/CmsContext';
 import { nextSlideIndex, prevSlideIndex } from '../data/padelonData';
 import {
   ShopProduct,
   getFeaturedProducts,
 } from '../data/shopData';
-import { resolveEffectiveProductPricing } from '../data/promotionsLogic';
+import {
+  resolveEffectiveProductPricing,
+  type PromotionsConfig,
+} from '../data/promotionsLogic';
+import {
+  HangingPriceTag,
+  type HangingPriceTagHandle,
+} from './HangingPriceTag';
 import { ScrollReveal } from './ScrollReveal';
+
+interface FeaturedProductCardProps {
+  product: ShopProduct;
+  cardIndex: number;
+  promotions?: PromotionsConfig;
+  smoothVelocity: MotionValue<number>;
+  prefersReducedMotion: boolean;
+  onSelect: () => void;
+}
+
+function FeaturedProductCard({
+  product,
+  cardIndex,
+  promotions,
+  smoothVelocity,
+  prefersReducedMotion,
+  onSelect,
+}: FeaturedProductCardProps) {
+  const tagRef = useRef<HangingPriceTagHandle | null>(null);
+  const pricing = resolveEffectiveProductPricing(
+    product,
+    product.variants[0],
+    promotions
+  );
+  const isContain = product.imageFit === 'contain';
+
+  const handleMouseEnter = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const enteredFromLeft = e.clientX - rect.left < rect.width / 2;
+    tagRef.current?.kick(enteredFromLeft ? 1 : -1);
+  };
+
+  return (
+    <div
+      onMouseEnter={handleMouseEnter}
+      className="relative shrink-0 w-[84%] sm:w-[calc(50%-10px)] lg:w-[calc(33.3333%-13.33px)] pt-3 group"
+    >
+      {/* Physical Hanging Pendulum Price Tag */}
+      <HangingPriceTag
+        ref={tagRef}
+        productId={`featured-${product.id}`}
+        price={pricing.finalPrice}
+        originalPrice={pricing.hasDiscount ? pricing.originalPrice : undefined}
+        cardIndex={cardIndex}
+        isCardVisible={true}
+        smoothVelocity={smoothVelocity}
+        reducedMotion={prefersReducedMotion}
+        pinRingClassName="ring-white"
+        eyeletFillClassName="bg-white"
+        placementClassName="top-0 right-6"
+      />
+
+      <button
+        type="button"
+        data-testid={`featured-card-${product.id}`}
+        onClick={onSelect}
+        aria-label={`View featured product ${product.name}`}
+        className="relative w-full h-[400px] md:h-[430px] rounded-2xl overflow-hidden bg-[#ECEAE2] text-left cursor-pointer transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1.5 hover:shadow-[0_20px_38px_-14px_rgba(1,24,44,0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#01233E]"
+      >
+        <img
+          src={product.image}
+          alt={product.name}
+          referrerPolicy="no-referrer"
+          style={
+            isContain
+              ? { objectPosition: 'center center', transform: 'none' }
+              : {
+                  objectPosition: product.objectPosition ?? 'center center',
+                  transformOrigin: product.objectPosition ?? 'center center',
+                  transform: product.imageTransform ?? 'none',
+                }
+          }
+          className={`w-full h-full transition-transform duration-500 group-hover:scale-105 ${
+            isContain ? 'object-contain p-5' : 'object-cover'
+          }`}
+        />
+
+        {pricing.hasDiscount && (
+          <span className="absolute top-4 left-4 z-10 px-2.5 py-1 rounded-full bg-[#D1F7C4] text-[#008060] text-[11.5px] font-bold shadow-sm">
+            {pricing.discountBadgeLabel}
+          </span>
+        )}
+      </button>
+    </div>
+  );
+}
 
 interface FeaturedProductsSectionProps {
   onSelectProduct: (product: ShopProduct) => void;
@@ -27,6 +127,14 @@ export function FeaturedProductsSection({
 
   const [startIndex, setStartIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+
+  const { scrollY } = useScroll();
+  const scrollVelocity = useVelocity(scrollY);
+  const smoothVelocity = useSpring(scrollVelocity, {
+    stiffness: 180,
+    damping: 26,
+    mass: 0.4,
+  });
 
   const safeStartIndex =
     featuredProducts.length > 0 ? startIndex % featuredProducts.length : 0;
@@ -118,59 +226,17 @@ export function FeaturedProductsSection({
                     : { type: 'spring', stiffness: 220, damping: 28 }
                 }
               >
-                {extendedProducts.map((product, idx) => {
-                  const pricing = resolveEffectiveProductPricing(
-                    product,
-                    product.variants[0],
-                    content.promotions
-                  );
-                  const isContain = product.imageFit === 'contain';
-
-                  return (
-                    <button
-                      key={`${product.id}-${idx}`}
-                      type="button"
-                      data-testid={`featured-card-${product.id}`}
-                      onClick={() => onSelectProduct(product)}
-                      aria-label={`View featured product ${product.name}`}
-                      className="relative shrink-0 w-[84%] sm:w-[calc(50%-10px)] lg:w-[calc(33.3333%-13.33px)] h-[400px] md:h-[430px] rounded-2xl overflow-hidden bg-[#ECEAE2] group text-left cursor-pointer transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1.5 hover:shadow-[0_20px_38px_-14px_rgba(1,24,44,0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#01233E]"
-                    >
-                      <img
-                        src={product.image}
-                        alt={product.name}
-                        referrerPolicy="no-referrer"
-                        style={
-                          isContain
-                            ? { objectPosition: 'center center', transform: 'none' }
-                            : {
-                                objectPosition: product.objectPosition ?? 'center center',
-                                transformOrigin: product.objectPosition ?? 'center center',
-                                transform: product.imageTransform ?? 'none',
-                              }
-                        }
-                        className={`w-full h-full transition-transform duration-500 group-hover:scale-105 ${
-                          isContain ? 'object-contain p-5' : 'object-cover'
-                        }`}
-                      />
-
-                      {pricing.hasDiscount && (
-                        <span className="absolute top-4 left-4 z-10 px-2.5 py-1 rounded-full bg-[#D1F7C4] text-[#008060] text-[11.5px] font-bold shadow-sm">
-                          {pricing.discountBadgeLabel}
-                        </span>
-                      )}
-
-                      {/* Price Badge */}
-                      <span className="absolute top-4 right-4 z-10 px-3 py-1 rounded-full bg-[#FFFE54] text-[#0A0A0A] text-[13px] font-semibold tabular-nums shadow-sm inline-flex items-center gap-1.5">
-                        {pricing.hasDiscount && (
-                          <span className="text-[11px] font-normal text-[#0A0A0A]/55 line-through">
-                            ৳{pricing.originalPrice}
-                          </span>
-                        )}
-                        <span>৳{pricing.finalPrice}</span>
-                      </span>
-                    </button>
-                  );
-                })}
+                {extendedProducts.map((product, idx) => (
+                  <FeaturedProductCard
+                    key={`${product.id}-${idx}`}
+                    product={product}
+                    cardIndex={idx}
+                    promotions={content.promotions}
+                    smoothVelocity={smoothVelocity}
+                    prefersReducedMotion={prefersReducedMotion}
+                    onSelect={() => onSelectProduct(product)}
+                  />
+                ))}
               </motion.div>
             </div>
 

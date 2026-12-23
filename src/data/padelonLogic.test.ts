@@ -49,6 +49,7 @@ import {
   resolveBrowserTabTitle,
   resolveHeroSlides,
   shouldShowTopOfferMarquee,
+  shouldTriggerAdminShortcut,
   toggleHeroSlideActive,
   updateHeroSlide,
   upsertBrandInContent,
@@ -4606,6 +4607,81 @@ test('verifyFirebaseIdToken validates RS256 signatures, project claims, expiry, 
     nowMs,
   });
   assert.equal(tamperRes.ok, false);
+});
+
+test('shouldTriggerAdminShortcut triggers only on bare Shift+A outside editable elements', () => {
+  const nonEditable = { tagName: 'DIV', isContentEditable: false };
+
+  // Valid Shift + A (both cases)
+  assert.equal(
+    shouldTriggerAdminShortcut({ key: 'A', shiftKey: true, target: nonEditable }),
+    true
+  );
+  assert.equal(
+    shouldTriggerAdminShortcut({ key: 'a', shiftKey: true, target: nonEditable }),
+    true
+  );
+
+  // Rejects missing shift, wrong key, repeat, or extra modifiers
+  assert.equal(shouldTriggerAdminShortcut({ key: 'a', shiftKey: false, target: nonEditable }), false);
+  assert.equal(shouldTriggerAdminShortcut({ key: 'B', shiftKey: true, target: nonEditable }), false);
+  assert.equal(
+    shouldTriggerAdminShortcut({ key: 'A', shiftKey: true, repeat: true, target: nonEditable }),
+    false
+  );
+  assert.equal(
+    shouldTriggerAdminShortcut({ key: 'A', shiftKey: true, ctrlKey: true, target: nonEditable }),
+    false
+  );
+  assert.equal(
+    shouldTriggerAdminShortcut({ key: 'A', shiftKey: true, altKey: true, target: nonEditable }),
+    false
+  );
+  assert.equal(
+    shouldTriggerAdminShortcut({ key: 'A', shiftKey: true, metaKey: true, target: nonEditable }),
+    false
+  );
+
+  // Strictly ignores editable elements (input, textarea, select, contentEditable, nested inside contentEditable)
+  assert.equal(
+    shouldTriggerAdminShortcut({ key: 'A', shiftKey: true, target: { tagName: 'INPUT' } }),
+    false
+  );
+  assert.equal(
+    shouldTriggerAdminShortcut({ key: 'A', shiftKey: true, target: { tagName: 'TEXTAREA' } }),
+    false
+  );
+  assert.equal(
+    shouldTriggerAdminShortcut({ key: 'A', shiftKey: true, target: { tagName: 'SELECT' } }),
+    false
+  );
+  assert.equal(
+    shouldTriggerAdminShortcut({
+      key: 'A',
+      shiftKey: true,
+      target: { tagName: 'DIV', isContentEditable: true },
+    }),
+    false
+  );
+  assert.equal(
+    shouldTriggerAdminShortcut({
+      key: 'A',
+      shiftKey: true,
+      target: {
+        tagName: 'SPAN',
+        closest: (selector: string) =>
+          selector.includes('contenteditable') ? { tagName: 'DIV' } : null,
+      },
+    }),
+    false
+  );
+  assert.equal(
+    shouldTriggerAdminShortcut(
+      { key: 'A', shiftKey: true, target: nonEditable },
+      { tagName: 'INPUT' }
+    ),
+    false
+  );
 });
 
 

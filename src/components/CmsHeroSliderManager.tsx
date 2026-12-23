@@ -31,6 +31,7 @@ interface CmsHeroSliderManagerProps {
   onUpdateHero: (nextHero: HeroContent) => void;
   onEditHeroCopy?: () => void;
   compact?: boolean;
+  embedded?: boolean;
 }
 
 const DURATION_PRESETS = [5, 10, 15] as const;
@@ -40,6 +41,7 @@ export function CmsHeroSliderManager({
   onUpdateHero,
   onEditHeroCopy,
   compact = false,
+  embedded = false,
 }: CmsHeroSliderManagerProps) {
   const slides = resolveHeroSlides(hero);
   const activeCount = slides.filter((s) => s.active && s.image.trim().length > 0).length;
@@ -55,7 +57,9 @@ export function CmsHeroSliderManager({
       aria-label="Hero Cover Slider"
       data-testid={compact ? 'hero-slider-drawer-manager' : 'hero-slider-manager'}
       className={
-        compact
+        embedded
+          ? 'space-y-4'
+          : compact
           ? 'rounded-[12px] border border-[#E3E3E3] bg-white p-4 space-y-4'
           : 'rounded-[12px] border border-[#E3E3E3] bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] space-y-4'
       }

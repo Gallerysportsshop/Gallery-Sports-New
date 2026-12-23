@@ -9,10 +9,11 @@ import {
   useReducedMotion,
   useScroll,
   useSpring,
-  useTransform,
   useVelocity,
 } from 'motion/react';
 import { useCms } from '../context/CmsContext';
+import { usePageTransition } from './PageTransitionCurtain';
+import { useSmoothScroll } from './SmoothScrollManager';
 import {
   PriceRangeFilter,
   ShopCategoryId,
@@ -24,11 +25,9 @@ import {
 } from '../data/shopData';
 import { resolveEffectiveProductPricing } from '../data/promotionsLogic';
 import {
-  computeEntranceDangleAngle,
-  computeHoverTagAngle,
-  computeRestingTagAngle,
-  computeScrollTagSwing,
-} from '../data/shopMotion';
+  HangingPriceTag,
+  type HangingPriceTagHandle,
+} from './HangingPriceTag';
 import {
   type AddBundlePayload,
   StorefrontBundlesSection,
@@ -62,117 +61,7 @@ const SORT_OPTIONS: { id: SortOption; label: string }[] = [
   { id: 'price-desc', label: 'Price: high to low' },
 ];
 
-const BARCODE_BARS = [1.5, 1, 2, 1, 1.5, 1, 2, 1, 1.2] as const;
 
-interface HangingPriceTagProps {
-  productId: string;
-  price: number;
-  cardIndex: number;
-  restingAngle: number;
-  isHovered: boolean;
-  isCardVisible: boolean;
-  smoothVelocity: MotionValue<number>;
-  reducedMotion: boolean;
-}
-
-function HangingPriceTag({
-  productId,
-  price,
-  cardIndex,
-  restingAngle,
-  isHovered,
-  isCardVisible,
-  smoothVelocity,
-  reducedMotion,
-}: HangingPriceTagProps) {
-  const scrollSwingAngle = useTransform(smoothVelocity, (vel) =>
-    computeScrollTagSwing(vel, cardIndex, reducedMotion)
-  );
-  const entranceAngle = computeEntranceDangleAngle(restingAngle, cardIndex, reducedMotion);
-  const targetAngle = computeHoverTagAngle(restingAngle, isHovered, reducedMotion);
-
-  return (
-    <div
-      className="pointer-events-none absolute top-0 right-4 sm:right-5 z-20 flex flex-col items-center select-none"
-      aria-hidden="true"
-    >
-      {/* Fixed Tack Pin Anchor directly at the cord pivot */}
-      <span className="relative z-10 w-2.5 h-2.5 rounded-full bg-[#111111] ring-2 ring-[#F5F4F0] shadow-xs" />
-
-      {/* Outer Scroll-Inertia Pendulum Pivot */}
-      <motion.div
-        data-testid={`hanging-tag-${productId}`}
-        style={{
-          transformOrigin: '50% -4px',
-          rotate: scrollSwingAngle,
-        }}
-        className="-mt-1 will-change-transform"
-      >
-        {/* Inner Entrance Dangle + Hover Swing Pivot */}
-        <motion.div
-          style={{ transformOrigin: '50% -4px' }}
-          initial={{ rotate: entranceAngle }}
-          animate={{
-            rotate: isCardVisible ? targetAngle : entranceAngle,
-            scale: isHovered && !reducedMotion ? 1.05 : 1,
-          }}
-          transition={
-            reducedMotion
-              ? { duration: 0 }
-              : {
-                  type: 'spring',
-                  stiffness: 200,
-                  damping: 10,
-                  mass: 0.9,
-                }
-          }
-          className="flex flex-col items-center"
-        >
-          {/* Dark Hanging String */}
-          <div className="w-[1.5px] h-[20px] bg-[#111111]" />
-
-          {/* Chamfered Electric Lime Luggage Price Tag */}
-          <div className="relative -mt-1 w-[56px] h-[64px] drop-shadow-[0_8px_14px_rgba(0,0,0,0.18)]">
-            <svg
-              viewBox="0 0 56 64"
-              fill="none"
-              className="w-full h-full overflow-visible"
-            >
-              <path
-                d="M9 1H47L55 9V58C55 60.7614 52.7614 63 50 63H6C3.23858 63 1 60.7614 1 58V9L9 1Z"
-                fill="#FFFE54"
-                stroke="#E6E22E"
-                strokeWidth="0.75"
-              />
-            </svg>
-
-            {/* Eyelet + Price + Barcode Overlay */}
-            <div className="absolute inset-0 flex flex-col items-center justify-between pt-2 pb-2 px-1">
-              {/* Punched Eyelet Hole */}
-              <span className="w-[7px] h-[7px] rounded-full border-[1.5px] border-[#111111] bg-[#F5F4F0]" />
-
-              {/* Price Value */}
-              <span className="text-[16px] font-bold leading-none tracking-[-0.03em] text-[#0A0A0A] tabular-nums">
-                ৳{price}
-              </span>
-
-              {/* Bottom Micro Barcode Stripes */}
-              <div className="flex items-end justify-center gap-[1.5px] h-[7px] opacity-80">
-                {BARCODE_BARS.map((widthPx, idx) => (
-                  <span
-                    key={idx}
-                    style={{ width: `${widthPx}px` }}
-                    className="h-full bg-[#0A0A0A] rounded-[0.5px]"
-                  />
-                ))}
-              </div>
-            </div>
-          </div>
-        </motion.div>
-      </motion.div>
-    </div>
-  );
-}
 
 interface ShopProductCardProps {
   product: ShopProduct;
@@ -208,14 +97,21 @@ function ShopProductCard({
   onOpenQuickView,
 }: ShopProductCardProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const tagRef = useRef<HangingPriceTagHandle | null>(null);
   const inView = useInView(cardRef, { once: true, amount: 0.06 });
   const isCardVisible = isTopPriorityRow || inView;
-  const restingAngle = computeRestingTagAngle(cardIndex);
   const isSizeDock = product.variants.every((v) => v.length <= 3);
   const pricing = resolveEffectiveProductPricing(product, activeVariant, promotions);
   const displayPrice = pricing.finalPrice;
   const inStock = isProductInStock(product);
   const isContainFit = product.imageFit === 'contain';
+
+  const handleCardMouseEnter = (e: React.MouseEvent<HTMLElement>) => {
+    onHoverChange(true);
+    const rect = e.currentTarget.getBoundingClientRect();
+    const enteredFromLeft = e.clientX - rect.left < rect.width / 2;
+    tagRef.current?.kick(enteredFromLeft ? 1 : -1);
+  };
 
   return (
     <motion.div
@@ -246,17 +142,17 @@ function ShopProductCard({
             ? { duration: 0 }
             : { duration: 0.32, ease: [0.16, 1, 0.3, 1] }
         }
-        onMouseEnter={() => onHoverChange(true)}
+        onMouseEnter={handleCardMouseEnter}
         onMouseLeave={() => onHoverChange(false)}
         className="group relative pt-3 flex flex-col will-change-transform transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1"
       >
-        {/* Hanging Electric Lime Price Tag Protruding Above Card Edge */}
+        {/* Physical Hanging Pendulum Price Tag Protruding Above Card Edge */}
         <HangingPriceTag
+          ref={tagRef}
           productId={product.id}
           price={displayPrice}
+          originalPrice={pricing.hasDiscount ? pricing.originalPrice : undefined}
           cardIndex={cardIndex}
-          restingAngle={restingAngle}
-          isHovered={isHovered}
           isCardVisible={isCardVisible}
           smoothVelocity={smoothVelocity}
           reducedMotion={reducedMotion}
@@ -430,6 +326,16 @@ export function ShopPage({
   const [quickViewQuantity, setQuickViewQuantity] = useState(1);
 
   const prefersReducedMotion = Boolean(useReducedMotion());
+  const { triggerTransition } = usePageTransition();
+  const { scrollTo } = useSmoothScroll();
+
+  const handleCategoryTabClick = (nextCategory: ShopCategoryId | 'all') => {
+    if (nextCategory === activeCategory) return;
+    triggerTransition(() => {
+      setActiveCategory(nextCategory);
+      scrollTo(0, { immediate: true });
+    });
+  };
   const { scrollY } = useScroll();
   const scrollVelocity = useVelocity(scrollY);
   const smoothVelocity = useSpring(scrollVelocity, {
@@ -561,7 +467,7 @@ export function ShopPage({
                   type="button"
                   role="tab"
                   aria-selected={activeCategory === 'all'}
-                  onClick={() => setActiveCategory('all')}
+                  onClick={() => handleCategoryTabClick('all')}
                   className={`h-9 px-4 rounded-full text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     activeCategory === 'all'
                       ? 'bg-[#FFFE54] text-[#0A0A0A] border border-transparent'
@@ -578,7 +484,7 @@ export function ShopPage({
                       type="button"
                       role="tab"
                       aria-selected={isSelected}
-                      onClick={() => setActiveCategory(cat.id)}
+                      onClick={() => handleCategoryTabClick(cat.id)}
                       className={`h-9 px-4 rounded-full text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         isSelected
                           ? 'bg-[#FFFE54] text-[#0A0A0A] border border-transparent'

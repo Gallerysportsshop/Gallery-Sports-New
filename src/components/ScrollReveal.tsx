@@ -13,18 +13,20 @@ interface ScrollRevealProps extends Omit<HTMLMotionProps<'div'>, 'children'> {
   delay?: number;
   duration?: number;
   y?: number;
+  scale?: number;
   className?: string;
 }
 
 /**
- * Lightweight GPU-accelerated scroll reveal (opacity + transform only).
+ * Lightweight GPU-accelerated scroll reveal (opacity + transform + subtle scale).
  * Triggers once per section so scrolled-past content stays visible.
  */
 export function ScrollReveal({
   children,
   delay = 0,
-  duration = 0.48,
+  duration = 0.52,
   y = 24,
+  scale = 0.975,
   className,
   ...rest
 }: ScrollRevealProps) {
@@ -36,8 +38,8 @@ export function ScrollReveal({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y }}
-      whileInView={{ opacity: 1, y: 0 }}
+      initial={{ opacity: 0, y, scale }}
+      whileInView={{ opacity: 1, y: 0, scale: 1 }}
       viewport={REVEAL_VIEWPORT}
       transition={{ duration, delay, ease: MOTION_EASE_OUT }}
       className={className}
@@ -96,6 +98,7 @@ export function StaggerGroup({
 interface StaggerItemProps extends Omit<HTMLMotionProps<'div'>, 'children'> {
   children: ReactNode;
   y?: number;
+  scale?: number;
   duration?: number;
   className?: string;
 }
@@ -103,7 +106,8 @@ interface StaggerItemProps extends Omit<HTMLMotionProps<'div'>, 'children'> {
 export function StaggerItem({
   children,
   y = 20,
-  duration = 0.44,
+  scale = 0.97,
+  duration = 0.48,
   className,
   ...rest
 }: StaggerItemProps) {
@@ -116,10 +120,11 @@ export function StaggerItem({
   return (
     <motion.div
       variants={{
-        hidden: { opacity: 0, y },
+        hidden: { opacity: 0, y, scale },
         visible: {
           opacity: 1,
           y: 0,
+          scale: 1,
           transition: {
             duration,
             ease: MOTION_EASE_OUT,

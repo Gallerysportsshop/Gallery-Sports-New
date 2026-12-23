@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
+import { MotionConfig, motion, useReducedMotion } from 'motion/react';
 import { AboutImpactSection } from './components/AboutImpactSection';
 import { AboutPage } from './components/AboutPage';
 import { BottomCtaAndFooter } from './components/BottomCtaAndFooter';
@@ -14,12 +14,14 @@ import { FaqSection } from './components/FaqSection';
 import { HeroSection } from './components/HeroSection';
 import { HowToJoinSection } from './components/HowToJoinSection';
 import { Navbar } from './components/Navbar';
+import { PageTransitionProvider, usePageTransition } from './components/PageTransitionCurtain';
 import { PolicyPage } from './components/PolicyPage';
 import { ProductDetailPage } from './components/ProductDetailPage';
 import { ProductSearchModal } from './components/ProductSearchModal';
 import { CustomerPortalModal } from './components/CustomerPortalModal';
 import { ServicesSection } from './components/ServicesSection';
 import { ShopPage } from './components/ShopPage';
+import { SmoothScrollProvider, useSmoothScroll } from './components/SmoothScrollManager';
 import {
   type AddBundlePayload,
   StorefrontBundlesSection,
@@ -28,7 +30,11 @@ import { TestimonialsSection } from './components/TestimonialsSection';
 import { TrackOrderPage } from './components/TrackOrderPage';
 import { WhyUsSection } from './components/WhyUsSection';
 import { CmsProvider, useCms } from './context/CmsContext';
-import { resolveBrowserFaviconUrl, resolveBrowserTabTitle } from './data/cmsData';
+import {
+  resolveBrowserFaviconUrl,
+  resolveBrowserTabTitle,
+  shouldTriggerAdminShortcut,
+} from './data/cmsData';
 import {
   buildProductPath,
   parseProductIdFromPath,
@@ -81,8 +87,22 @@ function resolveRouteFromPath(pathname: string): AppRoute {
   return 'home';
 }
 
+function RouteScrollReset({ resetKey }: { resetKey: string }) {
+  const { scrollTo } = useSmoothScroll();
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (hash && hash !== '#top') {
+      scrollTo(hash, { immediate: true });
+      return;
+    }
+    scrollTo(0, { immediate: true });
+  }, [resetKey, scrollTo]);
+  return null;
+}
+
 function AppShell() {
   const { content, updateContent } = useCms();
+  const { triggerTransition, transitionCount } = usePageTransition();
   const prefersReducedMotion = Boolean(useReducedMotion());
   const [route, setRoute] = useState<AppRoute>(() =>
     resolveRouteFromPath(window.location.pathname)
@@ -149,6 +169,24 @@ function AppShell() {
   }, []);
 
   useEffect(() => {
+    const onAdminShortcutKeyDown = (e: KeyboardEvent) => {
+      if (!shouldTriggerAdminShortcut(e, document.activeElement)) return;
+      e.preventDefault();
+      setSearchOpen(false);
+      setCustomerPortalOpen(false);
+      setCartOpen(false);
+      if (route !== 'cms') {
+        setSelectedPlan(undefined);
+        setRoute('cms');
+        window.history.pushState({}, '', '/cms');
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+    };
+    window.addEventListener('keydown', onAdminShortcutKeyDown);
+    return () => window.removeEventListener('keydown', onAdminShortcutKeyDown);
+  }, [route]);
+
+  useEffect(() => {
     const resolvedTitle = resolveBrowserTabTitle(content.global);
     const resolvedFavicon = resolveBrowserFaviconUrl(content.global);
     document.title = resolvedTitle;
@@ -176,44 +214,44 @@ function AppShell() {
     ensureIconLink('site-apple-touch-icon', 'apple-touch-icon');
   }, [content.global.siteTitle, content.global.brandName, content.global.faviconUrl]);
 
-  const navigate = (nextRoute: AppRoute, hash?: string, plan?: string) => {
+  const applyNavigation = (nextRoute: AppRoute, hash?: string, plan?: string) => {
     setSelectedPlan(plan);
     setRoute(nextRoute);
 
     if (nextRoute === 'cms') {
       window.history.pushState({}, '', '/cms');
-      window.scrollTo({ top: 0, behavior: 'auto' });
+      window.scrollTo(0, 0);
       return;
     }
 
     if (nextRoute === 'contact') {
       window.history.pushState({}, '', '/contact');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo(0, 0);
       return;
     }
 
     if (nextRoute === 'about') {
       window.history.pushState({}, '', '/about');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo(0, 0);
       return;
     }
 
     if (nextRoute === 'shop') {
       setActiveProductId(null);
       window.history.pushState({}, '', '/shop');
-      window.scrollTo({ top: 0, behavior: 'auto' });
+      window.scrollTo(0, 0);
       return;
     }
 
     if (nextRoute === 'track-order') {
       window.history.pushState({}, '', '/track-order');
-      window.scrollTo({ top: 0, behavior: 'auto' });
+      window.scrollTo(0, 0);
       return;
     }
 
     if (nextRoute === 'product-detail' && activeProductId) {
       window.history.pushState({}, '', buildProductPath(activeProductId));
-      window.scrollTo({ top: 0, behavior: 'auto' });
+      window.scrollTo(0, 0);
       return;
     }
 
@@ -223,30 +261,68 @@ function AppShell() {
       nextRoute === 'return-policy'
     ) {
       window.history.pushState({}, '', `/${nextRoute}`);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo(0, 0);
       return;
     }
 
     window.history.pushState({}, '', hash ? `/${hash}` : '/');
 
-    if (hash) {
+    if (hash && hash !== '#top') {
       requestAnimationFrame(() => {
         const target = document.querySelector(hash);
         if (target) {
-          target.scrollIntoView({ behavior: 'smooth' });
+          target.scrollIntoView({ behavior: 'auto' });
+        } else {
+          window.scrollTo(0, 0);
         }
       });
     } else {
-      window.scrollTo({ top: 0, behavior: 'auto' });
+      window.scrollTo(0, 0);
     }
   };
 
+  const navigate = (nextRoute: AppRoute, hash?: string, plan?: string) => {
+    // Keep Admin Portal navigation & Shift+A instant and never show storefront curtain inside CMS.
+    if (nextRoute === 'cms' || route === 'cms') {
+      applyNavigation(nextRoute, hash, plan);
+      return;
+    }
+
+    // Same-route hash jump (e.g., anchor scroll on Home): smooth scroll without curtain.
+    if (nextRoute === route && hash) {
+      window.history.pushState({}, '', `/${hash}`);
+      if (hash === '#top') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else {
+        requestAnimationFrame(() => {
+          const target = document.querySelector(hash);
+          if (target) {
+            target.scrollIntoView({ behavior: 'smooth' });
+          }
+        });
+      }
+      return;
+    }
+
+    // Skip transition when clicking the currently active page link.
+    if (nextRoute === route && !plan) {
+      return;
+    }
+
+    triggerTransition(() => applyNavigation(nextRoute, hash, plan));
+  };
+
   const openProductDetail = (product: ShopProduct) => {
-    setActiveProductId(product.id);
-    setPendingShopProductId(null);
-    setRoute('product-detail');
-    window.history.pushState({}, '', buildProductPath(product.id));
-    window.scrollTo({ top: 0, behavior: 'auto' });
+    if (route === 'product-detail' && activeProductId === product.id) {
+      return;
+    }
+    triggerTransition(() => {
+      setActiveProductId(product.id);
+      setPendingShopProductId(null);
+      setRoute('product-detail');
+      window.history.pushState({}, '', buildProductPath(product.id));
+      window.scrollTo(0, 0);
+    });
   };
 
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
@@ -456,13 +532,18 @@ function AppShell() {
   }
 
   return (
-    <div
-      className={`min-h-screen overflow-x-clip text-[#0A0A0A] ${
-        route === 'shop' || route === 'product-detail' || route === 'track-order'
-          ? 'bg-[#F5F4F0]'
-          : 'bg-white'
-      }`}
+    <SmoothScrollProvider
+      disabled={false}
+      paused={searchOpen || customerPortalOpen || cartOpen}
     >
+      <RouteScrollReset resetKey={`${route}:${activeProductId ?? ''}:${transitionCount}`} />
+      <div
+        className={`min-h-screen overflow-x-clip text-[#0A0A0A] ${
+          route === 'shop' || route === 'product-detail' || route === 'track-order'
+            ? 'bg-[#F5F4F0]'
+            : 'bg-white'
+        }`}
+      >
       <Navbar
         currentRoute={route}
         cartCount={cartCount}
@@ -473,18 +554,20 @@ function AppShell() {
         onOpenCart={() => setCartOpen(true)}
       />
 
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.div
-          key={route === 'product-detail' ? `${route}-${activeProductId ?? ''}` : route}
-          initial={prefersReducedMotion || route === 'home' ? false : { opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
-          transition={
-            prefersReducedMotion
-              ? { duration: 0 }
-              : { duration: 0.28, ease: [0.22, 1, 0.36, 1] }
-          }
-        >
+      <motion.div
+        key={route === 'product-detail' ? `${route}-${activeProductId ?? ''}` : route}
+        initial={prefersReducedMotion || (route === 'home' && transitionCount === 0) ? false : { opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={
+          prefersReducedMotion
+            ? { duration: 0 }
+            : {
+                duration: 0.42,
+                delay: transitionCount > 0 ? 0.32 : 0,
+                ease: [0.22, 1, 0.36, 1],
+              }
+        }
+      >
         {route === 'contact' ? (
           <>
             <ContactPage
@@ -590,8 +673,7 @@ function AppShell() {
             <BottomCtaAndFooter onNavigate={(r, h) => navigate(r, h)} />
           </main>
         )}
-        </motion.div>
-      </AnimatePresence>
+      </motion.div>
 
       <ProductSearchModal
         isOpen={searchOpen}
@@ -636,7 +718,8 @@ function AppShell() {
         onOpenSearch={() => setSearchOpen(true)}
         onOpenCustomerPortal={() => setCustomerPortalOpen(true)}
       />
-    </div>
+      </div>
+    </SmoothScrollProvider>
   );
 }
 
@@ -644,7 +727,9 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <CmsProvider>
-        <AppShell />
+        <PageTransitionProvider>
+          <AppShell />
+        </PageTransitionProvider>
       </CmsProvider>
     </MotionConfig>
   );

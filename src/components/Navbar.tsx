@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Search, ShoppingBag, User, Zap } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCms } from '../context/CmsContext';
 import {
   buildAnnouncementRepeatItems,
-  recordLogoClick,
   shouldShowTopOfferMarquee,
 } from '../data/cmsData';
 import {
@@ -48,7 +47,6 @@ export function Navbar({
   const { global } = content;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const logoClicksRef = useRef<number[]>([]);
 
   const hasAnyFlashRule = (content.promotions?.flashCampaigns?.length ?? 0) > 0;
   useEffect(() => {
@@ -94,14 +92,6 @@ export function Navbar({
 
   const handleLogoClick = () => {
     setMobileMenuOpen(false);
-    const result = recordLogoClick(logoClicksRef.current, Date.now(), 3000, 5);
-    logoClicksRef.current = result.timestamps;
-
-    if (result.triggered) {
-      onNavigate('cms');
-      return;
-    }
-
     if (currentRoute !== 'home') {
       onNavigate('home');
     } else {

@@ -103,6 +103,7 @@ interface CmsCourierIntegrationSectionProps {
     carrier: CourierCarrierId,
     next: CourierPublicSettings
   ) => void;
+  embedded?: boolean;
 }
 
 function formatLogTimestamp(raw: string): string {
@@ -120,10 +121,16 @@ export function CmsCourierIntegrationSection({
   adminToken,
   logisticsSettings,
   onSaveCarrierPublicSettings,
+  embedded = false,
 }: CmsCourierIntegrationSectionProps) {
   const prefersReducedMotion = Boolean(useReducedMotion());
 
-  const [expandedCarrier, setExpandedCarrier] = useState<CourierCarrierId | null>(null);
+  const [expandedCarriers, setExpandedCarriers] = useState<Set<CourierCarrierId>>(
+    () => new Set()
+  );
+  const [carrierFilter, setCarrierFilter] = useState<'all' | 'active' | 'inactive' | 'webhooks'>(
+    'all'
+  );
   const [statuses, setStatuses] = useState<
     Partial<Record<CourierCarrierId, CarrierCredentialsStatus>>
   >({});
@@ -541,66 +548,160 @@ export function CmsCourierIntegrationSection({
     }
   };
 
+  const activeCount = COURIER_INTEGRATIONS.filter((def) => {
+    const status = statuses[def.id];
+    return status ? Boolean(status.active) : def.id === 'pathao';
+  }).length;
+  const inactiveCount = COURIER_INTEGRATIONS.length - activeCount;
+  const webhookReadyCount = COURIER_INTEGRATIONS.filter((def) => {
+    const status = statuses[def.id];
+    return status ? Boolean(status.webhookConfigured) : def.id === 'pathao';
+  }).length;
+
+  const filteredIntegrations = COURIER_INTEGRATIONS.filter((def) => {
+    const status = statuses[def.id];
+    const isActive = status ? Boolean(status.active) : def.id === 'pathao';
+    const hasWebhook = status ? Boolean(status.webhookConfigured) : def.id === 'pathao';
+    if (carrierFilter === 'active') return isActive;
+    if (carrierFilter === 'inactive') return !isActive;
+    if (carrierFilter === 'webhooks') return hasWebhook;
+    return true;
+  });
+
+  const allExpanded =
+    filteredIntegrations.length > 0 &&
+    filteredIntegrations.every((def) => expandedCarriers.has(def.id));
+
+  const toggleCarrier = (id: CourierCarrierId) => {
+    setExpandedCarriers((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleExpandAllCarriers = () => {
+    if (allExpanded) {
+      setExpandedCarriers(new Set());
+    } else {
+      setExpandedCarriers(new Set(filteredIntegrations.map((d) => d.id)));
+    }
+  };
+
   return (
     <div
       data-testid="settings-courier-integration-panel"
-      className="space-y-4"
+      className="space-y-3.5"
     >
-      <div className="rounded-[12px] border border-[#E3E3E3] bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <span className="w-9 h-9 rounded-[10px] bg-[#E3F5EE] border border-[#B7E1D2] text-[#008060] flex items-center justify-center shrink-0">
-            <PlugZap className="w-4 h-4" />
-          </span>
-          <div>
-            <h2 className="text-[15px] font-semibold text-[#1A1A1A]">
-              Courier Integration
-            </h2>
-            <p className="text-[12.5px] text-[#616161]">
-              Manage API credentials, store IDs, and webhook endpoints for each courier channel.
-            </p>
+      {!embedded && (
+        <div className="rounded-[12px] border border-gray-200 bg-white p-4 sm:p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="w-9 h-9 rounded-[9px] bg-[#E3F5EE] border border-[#B7E1D2] text-[#008060] flex items-center justify-center shrink-0">
+              <PlugZap className="w-4 h-4" />
+            </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-[14.5px] font-semibold text-[#1A1A1A]">
+                  Courier Integration
+                </h2>
+                <span className="px-2 py-0.5 rounded-full bg-[#D1F7C4] border border-[#A7E6BE] text-[11px] font-semibold text-[#008060] tabular-nums">
+                  {activeCount} active
+                </span>
+              </div>
+              <p className="text-[12px] text-[#616161]">
+                Manage API credentials, store IDs, and webhook endpoints grouped by status.
+              </p>
+            </div>
           </div>
+          <span className="text-[11.5px] font-medium text-[#616161] tabular-nums">
+            {loadingStatus ? 'Checking carrier status...' : `${COURIER_INTEGRATIONS.length} channels`}
+          </span>
         </div>
-        <span className="text-[11.5px] font-medium text-[#616161]">
-          {loadingStatus ? 'Checking carrier status...' : `${COURIER_INTEGRATIONS.length} channels configured`}
-        </span>
+      )}
+
+      {/* Category Filter Tabs + Expand/Collapse All */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: 'all', label: `All (${COURIER_INTEGRATIONS.length})` },
+              { id: 'active', label: `Active (${activeCount})` },
+              { id: 'inactive', label: `Inactive (${inactiveCount})` },
+              { id: 'webhooks', label: `Webhooks (${webhookReadyCount})` },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              data-testid={`courier-filter-tab-${tab.id}`}
+              onClick={() => setCarrierFilter(tab.id)}
+              className={`px-3 py-1 rounded-full text-[11.5px] font-medium border transition-colors cursor-pointer ${
+                carrierFilter === tab.id
+                  ? 'bg-[#1A1A1A] text-white border-[#1A1A1A]'
+                  : 'bg-white text-[#4A4A4A] border-gray-200 hover:bg-[#F5F5F5]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {filteredIntegrations.length > 0 && (
+          <button
+            type="button"
+            data-testid="courier-toggle-all-btn"
+            onClick={toggleExpandAllCarriers}
+            className="text-[12px] font-medium text-[#005BD3] hover:underline cursor-pointer"
+          >
+            {allExpanded ? 'Collapse all' : 'Expand all'}
+          </button>
+        )}
       </div>
 
-      {/* Modular Courier Accordion Cards */}
-      <div className="space-y-3">
-        {COURIER_INTEGRATIONS.map((def) => {
-          const isPathao = def.id === 'pathao';
-          const status = statuses[def.id];
-          const isActive = status ? Boolean(status.active) : isPathao;
-          const isExpanded = expandedCarrier === def.id;
-          const feedback = feedbackByCarrier[def.id];
-          const logs = webhookLogs[def.id] ?? [];
+      {/* Compact 2-Column Integration Grid (expands full-width when opened) */}
+      {filteredIntegrations.length === 0 ? (
+        <div className="rounded-[12px] border border-dashed border-gray-300 bg-[#FAFAFA] py-8 text-center">
+          <p className="text-[13px] font-medium text-[#1A1A1A]">
+            No courier integrations match this filter
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {filteredIntegrations.map((def) => {
+            const isPathao = def.id === 'pathao';
+            const status = statuses[def.id];
+            const isActive = status ? Boolean(status.active) : isPathao;
+            const isExpanded = expandedCarriers.has(def.id);
+            const feedback = feedbackByCarrier[def.id];
+            const logs = webhookLogs[def.id] ?? [];
 
-          return (
-            <section
-              key={def.id}
-              data-testid={`courier-integration-card-${def.id}`}
-              className="rounded-[12px] border border-[#E3E3E3] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] overflow-hidden"
-            >
-              {/* Header Row */}
-              <div className="px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-                <button
-                  type="button"
-                  data-testid={`courier-integration-toggle-${def.id}`}
-                  aria-expanded={isExpanded}
-                  onClick={() =>
-                    setExpandedCarrier((prev) => (prev === def.id ? null : def.id))
-                  }
-                  className="flex-1 min-w-[220px] flex items-center gap-3 text-left cursor-pointer group"
-                >
-                  <span
-                    className={`w-10 h-10 rounded-[10px] border flex items-center justify-center text-[12px] font-bold shrink-0 ${
-                      isActive
-                        ? 'bg-[#E3F5EE] border-[#B7E1D2] text-[#008060]'
-                        : 'bg-[#F5F5F5] border-[#E3E3E3] text-[#4A4A4A]'
-                    }`}
+            return (
+              <section
+                key={def.id}
+                data-testid={`courier-integration-card-${def.id}`}
+                className={`rounded-[12px] border border-gray-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03)] overflow-hidden transition-colors hover:border-gray-300 ${
+                  isExpanded ? 'md:col-span-2' : ''
+                }`}
+              >
+                {/* Compact Header Row */}
+                <div className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    data-testid={`courier-integration-toggle-${def.id}`}
+                    aria-expanded={isExpanded}
+                    onClick={() => toggleCarrier(def.id)}
+                    className="flex-1 min-w-[200px] flex items-center gap-3 text-left cursor-pointer group"
                   >
-                    {def.monogram}
-                  </span>
+                    <span
+                      className={`w-9 h-9 rounded-[9px] border flex items-center justify-center text-[11.5px] font-bold shrink-0 ${
+                        isActive
+                          ? 'bg-[#E3F5EE] border-[#B7E1D2] text-[#008060]'
+                          : 'bg-[#F5F5F5] border-gray-200 text-[#4A4A4A]'
+                      }`}
+                    >
+                      {def.monogram}
+                    </span>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-[14.5px] font-semibold text-[#1A1A1A] group-hover:underline">
@@ -653,10 +754,8 @@ export function CmsCourierIntegrationSection({
                   <button
                     type="button"
                     aria-label={isExpanded ? `Collapse ${def.name}` : `Expand ${def.name}`}
-                    onClick={() =>
-                      setExpandedCarrier((prev) => (prev === def.id ? null : def.id))
-                    }
-                    className="h-8 px-2.5 rounded-[8px] border border-[#D4D4D4] bg-white hover:bg-[#FAFAFA] text-[#303030] text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                    onClick={() => toggleCarrier(def.id)}
+                    className="h-8 px-2.5 rounded-[8px] border border-gray-200 bg-white hover:bg-[#FAFAFA] text-[#303030] text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer"
                   >
                     <span>{isExpanded ? 'Close' : 'Configure'}</span>
                     <ChevronDown
@@ -1233,7 +1332,8 @@ export function CmsCourierIntegrationSection({
             </section>
           );
         })}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
