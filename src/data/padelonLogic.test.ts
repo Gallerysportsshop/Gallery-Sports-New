@@ -47,6 +47,7 @@ import {
   recordLogoClick,
   resolveBrowserFaviconUrl,
   resolveBrowserTabTitle,
+  resolveHeroSlideMedia,
   resolveHeroSlides,
   shouldShowTopOfferMarquee,
   shouldTriggerAdminShortcut,
@@ -4682,6 +4683,52 @@ test('shouldTriggerAdminShortcut triggers only on bare Shift+A outside editable 
     ),
     false
   );
+});
+
+test('Mixed-media Hero slides normalize image and video slides with poster and optional copy/CTA fields', () => {
+  let heroState = mergeSiteContent({
+    hero: {
+      backgroundImage: 'https://cdn.example.com/poster-1.jpg',
+    },
+  }).hero;
+
+  heroState = addHeroSlide(
+    heroState,
+    'https://cdn.example.com/match-highlight.mp4',
+    'Match Highlight Reel',
+    'video'
+  );
+  const videoSlideId = heroState.backgroundSlides![1].id;
+  heroState = updateHeroSlide(heroState, videoSlideId, {
+    poster: 'https://cdn.example.com/video-poster.jpg',
+    headline: 'Watch Our Matchday Film',
+    subtext: 'Gear tested by top players.',
+    ctaText: 'Shop Film Gear',
+    ctaLink: '/shop',
+  });
+
+  const active = getActiveHeroSlides(heroState);
+  assert.equal(active.length, 2);
+
+  const firstMedia = resolveHeroSlideMedia(active[0]);
+  assert.equal(firstMedia.type, 'image');
+  assert.equal(firstMedia.src, 'https://cdn.example.com/poster-1.jpg');
+
+  const secondMedia = resolveHeroSlideMedia(active[1]);
+  assert.equal(secondMedia.type, 'video');
+  assert.equal(secondMedia.src, 'https://cdn.example.com/match-highlight.mp4');
+  assert.equal(secondMedia.poster, 'https://cdn.example.com/video-poster.jpg');
+  assert.equal(active[1].headline, 'Watch Our Matchday Film');
+  assert.equal(active[1].ctaText, 'Shop Film Gear');
+  assert.equal(active[1].ctaLink, '/shop');
+
+  // Survives siteData export + merge round-trip
+  const merged = mergeSiteContent({ hero: heroState });
+  const roundTripped = getActiveHeroSlides(merged.hero);
+  assert.equal(roundTripped[1].type, 'video');
+  assert.equal(roundTripped[1].src, 'https://cdn.example.com/match-highlight.mp4');
+  assert.equal(roundTripped[1].poster, 'https://cdn.example.com/video-poster.jpg');
+  assert.equal(roundTripped[1].headline, 'Watch Our Matchday Film');
 });
 
 

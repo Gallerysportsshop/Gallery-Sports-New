@@ -31,6 +31,7 @@ import {
   MAX_HERO_SLIDES,
   type SiteContent,
   clampHeroDurationSeconds,
+  resolveHeroSlideMedia,
   resolveHeroSlides,
 } from '../data/cmsData';
 import {
@@ -242,7 +243,9 @@ export function CmsSystemPanel({
 
   // Dynamic summary metrics for compact collapsed accordion headers
   const heroSlides = resolveHeroSlides(content.hero);
-  const heroActiveCount = heroSlides.filter((s) => s.active && s.image.trim().length > 0).length;
+  const heroActiveCount = heroSlides.filter(
+    (s) => s.active && resolveHeroSlideMedia(s).src.length > 0
+  ).length;
   const heroDurationSec = clampHeroDurationSeconds(
     content.hero.slideDurationSeconds ?? DEFAULT_HERO_SLIDE_DURATION_SECONDS
   );

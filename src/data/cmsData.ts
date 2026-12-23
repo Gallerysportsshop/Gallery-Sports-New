@@ -38,11 +38,50 @@ import {
 } from './authShowcaseData';
 import { SITE_DATA } from './siteData';
 
+export type HeroSlideMediaType = 'image' | 'video';
+
 export interface HeroSlideItem {
   id: string;
+  type?: HeroSlideMediaType;
+  /** Primary image URL (kept for backward compatibility with image-only slides). */
   image: string;
+  /** Unified media URL (video URL when type === 'video', or image URL override). */
+  src?: string;
+  /** Optional poster image URL displayed while a video slide loads. */
+  poster?: string;
   alt?: string;
+  /** Optional per-slide headline override (inherits hero.headline when omitted). */
+  headline?: string;
+  /** Optional per-slide subtext override (inherits hero.subtitle when omitted). */
+  subtext?: string;
+  /** Optional per-slide primary CTA label override. */
+  ctaText?: string;
+  /** Optional per-slide primary CTA link (internal route /path, #hash, or https:// URL). */
+  ctaLink?: string;
   active: boolean;
+}
+
+export function resolveHeroSlideMedia(slide: Partial<HeroSlideItem>): {
+  type: HeroSlideMediaType;
+  src: string;
+  poster: string;
+} {
+  const type: HeroSlideMediaType = slide.type === 'video' ? 'video' : 'image';
+  const rawSrc = typeof slide.src === 'string' ? slide.src.trim() : '';
+  const rawImage = typeof slide.image === 'string' ? slide.image.trim() : '';
+  const rawPoster = typeof slide.poster === 'string' ? slide.poster.trim() : '';
+  if (type === 'video') {
+    return {
+      type: 'video',
+      src: rawSrc || rawImage,
+      poster: rawPoster || (rawSrc && rawImage && rawImage !== rawSrc ? rawImage : ''),
+    };
+  }
+  return {
+    type: 'image',
+    src: rawSrc || rawImage,
+    poster: '',
+  };
 }
 
 export const MAX_HERO_SLIDES = 5;
@@ -475,8 +514,16 @@ export function mergeSiteContent(raw: unknown): SiteContent {
             ? DEFAULT_SITE_CONTENT.hero.autoPlaySlider
             : true,
       };
+      const hasCustomLegacyBackground =
+        input.hero?.backgroundSlides === undefined &&
+        typeof input.hero?.backgroundImage === 'string' &&
+        input.hero.backgroundImage.trim().length > 0 &&
+        input.hero.backgroundImage.trim() !==
+          (DEFAULT_SITE_CONTENT.hero.backgroundImage || '').trim();
       const normalizedSlides = normalizeHeroSlides(
-        input.hero?.backgroundSlides ?? DEFAULT_SITE_CONTENT.hero.backgroundSlides,
+        hasCustomLegacyBackground
+          ? undefined
+          : input.hero?.backgroundSlides ?? DEFAULT_SITE_CONTENT.hero.backgroundSlides,
         mergedHero.backgroundImage || DEFAULT_SITE_CONTENT.hero.backgroundImage
       );
       return syncHeroBackgroundImageWithSlides(mergedHero, normalizedSlides);
@@ -840,17 +887,48 @@ export function normalizeHeroSlides(
         suffix += 1;
       }
       seenIds.add(uniqueId);
+      const slideType: HeroSlideMediaType = candidate.type === 'video' ? 'video' : 'image';
       const image = typeof candidate.image === 'string' ? candidate.image.trim() : '';
+      const rawSrc = typeof candidate.src === 'string' ? candidate.src.trim() : '';
+      const rawPoster = typeof candidate.poster === 'string' ? candidate.poster.trim() : '';
       const alt =
         typeof candidate.alt === 'string' && candidate.alt.trim()
           ? candidate.alt.trim()
           : `Gallery Sports hero banner ${cleaned.length + 1}`;
-      cleaned.push({
+      const headline =
+        typeof candidate.headline === 'string' && candidate.headline.trim()
+          ? candidate.headline.trim()
+          : undefined;
+      const subtext =
+        typeof candidate.subtext === 'string' && candidate.subtext.trim()
+          ? candidate.subtext.trim()
+          : undefined;
+      const ctaText =
+        typeof candidate.ctaText === 'string' && candidate.ctaText.trim()
+          ? candidate.ctaText.trim()
+          : undefined;
+      const ctaLink =
+        typeof candidate.ctaLink === 'string' && candidate.ctaLink.trim()
+          ? candidate.ctaLink.trim()
+          : undefined;
+      const normalizedSlide: HeroSlideItem = {
         id: uniqueId,
         image,
         alt,
         active: typeof candidate.active === 'boolean' ? candidate.active : true,
-      });
+      };
+      if (slideType === 'video') {
+        normalizedSlide.type = 'video';
+        normalizedSlide.src = rawSrc || image;
+        if (rawPoster) normalizedSlide.poster = rawPoster;
+      } else if (rawSrc && rawSrc !== image) {
+        normalizedSlide.src = rawSrc;
+      }
+      if (headline) normalizedSlide.headline = headline;
+      if (subtext) normalizedSlide.subtext = subtext;
+      if (ctaText) normalizedSlide.ctaText = ctaText;
+      if (ctaLink) normalizedSlide.ctaLink = ctaLink;
+      cleaned.push(normalizedSlide);
     }
     if (cleaned.length > 0) {
       return cleaned;
@@ -881,7 +959,10 @@ export function getActiveHeroSlides(
   hero: Pick<HeroContent, 'backgroundSlides' | 'backgroundImage'>
 ): HeroSlideItem[] {
   const slides = resolveHeroSlides(hero);
-  const active = slides.filter((s) => s.active && s.image.trim().length > 0);
+  const active = slides.filter((s) => {
+    if (!s.active) return false;
+    return resolveHeroSlideMedia(s).src.length > 0;
+  });
   if (active.length > 0) {
     return active;
   }
@@ -891,6 +972,7 @@ export function getActiveHeroSlides(
     return [
       {
         id: 'hero-slide-fallback',
+        type: 'image',
         image: fallbackImg,
         alt: 'Gallery Sports hero banner',
         active: true,
@@ -905,11 +987,23 @@ export function syncHeroBackgroundImageWithSlides(
   nextSlides: HeroSlideItem[]
 ): HeroContent {
   const boundedSlides = nextSlides.slice(0, MAX_HERO_SLIDES);
-  const primaryActive = boundedSlides.find((s) => s.active && s.image.trim().length > 0);
-  const firstWithImage = boundedSlides.find((s) => s.image.trim().length > 0);
+  const primaryActiveImage = boundedSlides.find((s) => {
+    if (!s.active) return false;
+    const media = resolveHeroSlideMedia(s);
+    return media.type === 'image' ? media.src.length > 0 : media.poster.length > 0;
+  });
+  const firstWithImage = boundedSlides.find((s) => {
+    const media = resolveHeroSlideMedia(s);
+    return media.type === 'image' ? media.src.length > 0 : media.poster.length > 0;
+  });
+  const pickImg = (slide?: HeroSlideItem) => {
+    if (!slide) return '';
+    const media = resolveHeroSlideMedia(slide);
+    return media.type === 'image' ? media.src : media.poster;
+  };
   const syncedPrimaryImage =
-    primaryActive?.image.trim() ||
-    firstWithImage?.image.trim() ||
+    pickImg(primaryActiveImage) ||
+    pickImg(firstWithImage) ||
     hero.backgroundImage ||
     '';
 
@@ -934,23 +1028,34 @@ export function createNextHeroSlideId(existing: readonly HeroSlideItem[]): strin
 export function addHeroSlide(
   hero: HeroContent,
   image = '',
-  alt?: string
+  alt?: string,
+  type: HeroSlideMediaType = 'image'
 ): HeroContent {
   const current = resolveHeroSlides(hero);
   if (current.length >= MAX_HERO_SLIDES) {
     return syncHeroBackgroundImageWithSlides(hero, current);
   }
   const id = createNextHeroSlideId(current);
-  const nextSlides: HeroSlideItem[] = [
-    ...current,
-    {
-      id,
-      image: image.trim(),
-      alt: alt?.trim() || `Gallery Sports hero banner ${current.length + 1}`,
-      active: true,
-    },
-  ];
-  return syncHeroBackgroundImageWithSlides(hero, nextSlides);
+  const trimmed = image.trim();
+  const nextSlide: HeroSlideItem =
+    type === 'video'
+      ? {
+          id,
+          type: 'video',
+          image: '',
+          src: trimmed,
+          poster: '',
+          alt: alt?.trim() || `Gallery Sports hero video ${current.length + 1}`,
+          active: true,
+        }
+      : {
+          id,
+          type: 'image',
+          image: trimmed,
+          alt: alt?.trim() || `Gallery Sports hero banner ${current.length + 1}`,
+          active: true,
+        };
+  return syncHeroBackgroundImageWithSlides(hero, [...current, nextSlide]);
 }
 
 export function updateHeroSlide(

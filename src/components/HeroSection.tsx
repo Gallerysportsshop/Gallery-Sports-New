@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, ChevronLeft, ChevronRight, Volume2, VolumeX } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useCms } from '../context/CmsContext';
 import {
   DEFAULT_HERO_SLIDE_DURATION_SECONDS,
+  type HeroSlideMediaType,
   clampHeroDurationSeconds,
   getActiveHeroSlides,
+  resolveHeroSlideMedia,
 } from '../data/cmsData';
 import {
   DEFAULT_WHATSAPP_ORDER_NUMBER,
@@ -17,7 +19,36 @@ interface HeroSectionProps {
   onShopCollection: () => void;
 }
 
+interface NormalizedHeroSlide {
+  id: string;
+  type: HeroSlideMediaType;
+  src: string;
+  poster?: string;
+  alt: string;
+  headline?: string;
+  subtext?: string;
+  ctaText?: string;
+  ctaLink?: string;
+}
+
 const AVATAR_POSITIONS = ['52% 18%', '46% 22%', '58% 15%', '50% 15%'] as const;
+const SWIPE_THRESHOLD_PX = 45;
+
+function sanitizeCtaLink(raw?: string): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/') || trimmed.startsWith('#')) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
 
 export function HeroSection({ onShopCollection }: HeroSectionProps) {
   const { content } = useCms();
@@ -28,41 +59,99 @@ export function HeroSection({ onShopCollection }: HeroSectionProps) {
     hero.whatsappNumber || DEFAULT_WHATSAPP_ORDER_NUMBER,
     hero.whatsappMessage
   );
-  const safeVideoUrl =
+  const safeLegacyVideoUrl =
     hero.backgroundMediaType === 'video'
       ? sanitizeMediaUrl(hero.backgroundVideoUrl, true)
       : '';
   const safeFallbackImage = sanitizeMediaUrl(hero.backgroundImage, false);
 
-  const carouselSlides = useMemo(() => {
-    const active = getActiveHeroSlides(hero)
-      .map((slide) => ({
-        ...slide,
-        safeSrc: sanitizeMediaUrl(slide.image, false) || slide.image,
-      }))
-      .filter((slide) => Boolean(slide.safeSrc));
+  // Unified mixed-media slide list sourced directly from CMS config
+  const carouselSlides = useMemo<NormalizedHeroSlide[]>(() => {
+    const mapped = getActiveHeroSlides(hero)
+      .map((slide): NormalizedHeroSlide | null => {
+        const media = resolveHeroSlideMedia(slide);
+        if (media.type === 'video') {
+          const safeVideo = sanitizeMediaUrl(media.src, true);
+          if (!safeVideo) return null;
+          const safePoster =
+            sanitizeMediaUrl(media.poster, false) || safeFallbackImage || undefined;
+          return {
+            id: slide.id,
+            type: 'video',
+            src: safeVideo,
+            poster: safePoster,
+            alt: slide.alt || 'Gallery Sports hero video',
+            headline: slide.headline,
+            subtext: slide.subtext,
+            ctaText: slide.ctaText,
+            ctaLink: slide.ctaLink,
+          };
+        }
 
-    if (active.length > 0) return active;
+        const safeImg = sanitizeMediaUrl(media.src, false) || media.src;
+        if (!safeImg) return null;
+        return {
+          id: slide.id,
+          type: 'image',
+          src: safeImg,
+          alt: slide.alt || 'Gallery Sports hero banner',
+          headline: slide.headline,
+          subtext: slide.subtext,
+          ctaText: slide.ctaText,
+          ctaLink: slide.ctaLink,
+        };
+      })
+      .filter((s): s is NormalizedHeroSlide => Boolean(s));
+
+    // Legacy single-video mode: prepend the configured background video cleanly
+    if (safeLegacyVideoUrl && !mapped.some((s) => s.type === 'video' && s.src === safeLegacyVideoUrl)) {
+      return [
+        {
+          id: 'hero-legacy-video',
+          type: 'video',
+          src: safeLegacyVideoUrl,
+          poster: safeFallbackImage || undefined,
+          alt: 'Gallery Sports hero background video',
+        },
+        ...mapped,
+      ];
+    }
+
+    if (mapped.length > 0) return mapped;
 
     const fallbackSrc = safeFallbackImage || hero.backgroundImage;
     return fallbackSrc
       ? [
           {
             id: 'hero-slide-fallback',
-            image: fallbackSrc,
-            safeSrc: fallbackSrc,
-            alt: 'Padel player lunging for a forehand shot on a blue court',
-            active: true,
+            type: 'image',
+            src: fallbackSrc,
+            alt: 'Gallery Sports hero banner',
           },
         ]
       : [];
-  }, [hero, safeFallbackImage]);
+  }, [hero, safeFallbackImage, safeLegacyVideoUrl]);
 
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [isPaused, setIsPaused] = useState(false);
+  const [resetTick, setResetTick] = useState(0);
+  const [isMuted, setIsMuted] = useState(true);
+  const [videoProgress, setVideoProgress] = useState(0);
+  const [isHovered, setIsHovered] = useState(false);
+
+  const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
+  const mutedRef = useRef(isMuted);
+  mutedRef.current = isMuted;
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const normalizedIndex =
     carouselSlides.length > 0 ? currentIndex % carouselSlides.length : 0;
+  const activeSlide = carouselSlides[normalizedIndex];
+  const hasMultipleSlides = carouselSlides.length > 1;
+  const durationMs =
+    clampHeroDurationSeconds(
+      hero.slideDurationSeconds ?? DEFAULT_HERO_SLIDE_DURATION_SECONDS
+    ) * 1000;
+  const autoPlayEnabled = hasMultipleSlides && hero.autoPlaySlider !== false;
 
   useEffect(() => {
     if (currentIndex >= carouselSlides.length && carouselSlides.length > 0) {
@@ -70,74 +159,211 @@ export function HeroSection({ onShopCollection }: HeroSectionProps) {
     }
   }, [carouselSlides.length, currentIndex]);
 
-  const durationMs =
-    clampHeroDurationSeconds(
-      hero.slideDurationSeconds ?? DEFAULT_HERO_SLIDE_DURATION_SECONDS
-    ) * 1000;
-  const hasMultipleSlides = !safeVideoUrl && carouselSlides.length > 1;
-  const autoPlayEnabled =
-    hasMultipleSlides && hero.autoPlaySlider !== false && !isPaused;
+  const goToSlide = useCallback(
+    (nextIndex: number) => {
+      if (carouselSlides.length === 0) return;
+      const wrapped =
+        ((nextIndex % carouselSlides.length) + carouselSlides.length) %
+        carouselSlides.length;
+      setCurrentIndex(wrapped);
+      setVideoProgress(0);
+      setResetTick((t) => t + 1);
+    },
+    [carouselSlides.length]
+  );
 
+  const goPrev = useCallback(() => {
+    if (!hasMultipleSlides) return;
+    goToSlide(normalizedIndex - 1);
+  }, [goToSlide, hasMultipleSlides, normalizedIndex]);
+
+  const goNext = useCallback(() => {
+    if (!hasMultipleSlides) return;
+    goToSlide(normalizedIndex + 1);
+  }, [goToSlide, hasMultipleSlides, normalizedIndex]);
+
+  // Image auto-advance timer (resets cleanly on every manual slide switch)
   useEffect(() => {
-    if (!autoPlayEnabled) return;
-    const timer = window.setInterval(() => {
+    if (!autoPlayEnabled || !activeSlide || activeSlide.type !== 'image' || isHovered) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
       setCurrentIndex((prev) => (prev + 1) % carouselSlides.length);
+      setVideoProgress(0);
     }, durationMs);
-    return () => window.clearInterval(timer);
-  }, [autoPlayEnabled, carouselSlides.length, durationMs]);
+    return () => window.clearTimeout(timer);
+  }, [autoPlayEnabled, activeSlide, carouselSlides.length, durationMs, isHovered, resetTick]);
 
-  const goPrev = () => {
-    if (carouselSlides.length <= 1) return;
-    setCurrentIndex(
-      (prev) => (prev - 1 + carouselSlides.length) % carouselSlides.length
-    );
+  // Smart video playback: play active video from 0s, pause every inactive video
+  useEffect(() => {
+    const activeId = activeSlide?.id;
+    Object.entries(videoRefs.current).forEach(([id, el]) => {
+      if (!el) return;
+      if (id === activeId && activeSlide?.type === 'video') {
+        el.muted = mutedRef.current;
+        el.currentTime = 0;
+        const playPromise = el.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => {
+            // Autoplay blocked with sound — retry muted cleanly
+            if (!el.muted) {
+              el.muted = true;
+              setIsMuted(true);
+              el.play().catch(() => {});
+            }
+          });
+        }
+      } else {
+        el.pause();
+      }
+    });
+  }, [activeSlide?.id, activeSlide?.type, resetTick]);
+
+  // Sync mute toggle without restarting active video
+  useEffect(() => {
+    if (!activeSlide || activeSlide.type !== 'video') return;
+    const el = videoRefs.current[activeSlide.id];
+    if (el) {
+      el.muted = isMuted;
+    }
+  }, [isMuted, activeSlide]);
+
+  // Pause all videos on unmount
+  useEffect(() => {
+    const refs = videoRefs.current;
+    return () => {
+      Object.values(refs).forEach((el) => el?.pause());
+    };
+  }, []);
+
+  const handleVideoEnded = (slideId: string) => {
+    if (activeSlide?.id !== slideId) return;
+    if (hasMultipleSlides && autoPlayEnabled) {
+      goNext();
+    }
   };
 
-  const goNext = () => {
-    if (carouselSlides.length <= 1) return;
-    setCurrentIndex((prev) => (prev + 1) % carouselSlides.length);
+  const handleVideoTimeUpdate = (
+    slideId: string,
+    e: React.SyntheticEvent<HTMLVideoElement>
+  ) => {
+    if (activeSlide?.id !== slideId) return;
+    const video = e.currentTarget;
+    if (video.duration > 0 && Number.isFinite(video.duration)) {
+      setVideoProgress(Math.min(1, Math.max(0, video.currentTime / video.duration)));
+    }
   };
 
-  const activeSlide = carouselSlides[normalizedIndex];
+  const handleVideoError = (slideId: string) => {
+    if (activeSlide?.id !== slideId) return;
+    if (hasMultipleSlides && autoPlayEnabled) {
+      goNext();
+    }
+  };
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || !hasMultipleSlides) return;
+    const touch = e.changedTouches[0];
+    if (!touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    // Ignore vertical scrolling gestures
+    if (Math.abs(dx) < SWIPE_THRESHOLD_PX || Math.abs(dx) < Math.abs(dy) * 1.2) {
+      return;
+    }
+    if (dx < 0) {
+      goNext();
+    } else {
+      goPrev();
+    }
+  };
+
+  // Resolve per-slide copy & CTA with graceful fallback to global hero fields
+  const activeHeadline = activeSlide?.headline?.trim() || hero.headline;
+  const activeSubtitle = activeSlide?.subtext?.trim() || hero.subtitle;
+  const activeCtaText = activeSlide?.ctaText?.trim() || hero.primaryCtaLabel;
+  const activeCtaLink = sanitizeCtaLink(activeSlide?.ctaLink);
+  const isExternalCta = Boolean(
+    activeCtaLink &&
+      (activeCtaLink.startsWith('http://') || activeCtaLink.startsWith('https://'))
+  );
 
   return (
     <section
       id="top"
       data-testid="hero-section"
-      onMouseEnter={() => setIsPaused(true)}
-      onMouseLeave={() => setIsPaused(false)}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
       className="group/hero relative w-full min-h-[780px] h-[100svh] max-h-[960px] overflow-hidden bg-[#01233E] text-white flex flex-col justify-end"
     >
-      {/* Full-bleed Hero Photography Carousel or Video Banner */}
-      {safeVideoUrl ? (
-        <video
-          key={safeVideoUrl}
-          data-testid="hero-background-video"
-          src={safeVideoUrl}
-          poster={safeFallbackImage || undefined}
-          autoPlay
-          muted
-          loop
-          playsInline
-          aria-label="Gallery Sports hero background video"
-          className="absolute inset-0 w-full h-full object-cover object-center scale-[1.01]"
-        />
-      ) : (
-        <div
-          aria-live="off"
-          data-testid="hero-background-carousel"
-          className="absolute inset-0 w-full h-full pointer-events-none"
-        >
-          <AnimatePresence initial={false} mode="sync">
-            {activeSlide && (
+      {/* Full-Bleed Mixed-Media Slider (Images + Videos) */}
+      <div
+        aria-live="off"
+        data-testid="hero-background-carousel"
+        className="absolute inset-0 w-full h-full pointer-events-none"
+      >
+        <AnimatePresence initial={false} mode="sync">
+          {carouselSlides.map((slide, idx) => {
+            const isActive = idx === normalizedIndex;
+            if (slide.type === 'video') {
+              return (
+                <motion.div
+                  key={`${slide.id}-${slide.src}`}
+                  data-testid={
+                    isActive ? `hero-active-slide-${idx + 1}` : `hero-slide-${idx + 1}`
+                  }
+                  data-media-type="video"
+                  initial={false}
+                  animate={{ opacity: isActive ? 1 : 0 }}
+                  transition={{
+                    duration: prefersReducedMotion ? 0 : 0.85,
+                    ease: [0.16, 1, 0.3, 1],
+                  }}
+                  style={{ zIndex: isActive ? 1 : 0 }}
+                  className="absolute inset-0 w-full h-full"
+                >
+                  <video
+                    ref={(el) => {
+                      videoRefs.current[slide.id] = el;
+                    }}
+                    data-testid={
+                      isActive ? 'hero-background-video' : `hero-video-${idx + 1}`
+                    }
+                    src={slide.src}
+                    poster={slide.poster}
+                    muted={isMuted}
+                    playsInline
+                    preload="metadata"
+                    loop={!hasMultipleSlides}
+                    onEnded={() => handleVideoEnded(slide.id)}
+                    onTimeUpdate={(e) => handleVideoTimeUpdate(slide.id, e)}
+                    onError={() => handleVideoError(slide.id)}
+                    aria-label={slide.alt}
+                    className="w-full h-full object-cover object-center scale-[1.01]"
+                  />
+                </motion.div>
+              );
+            }
+
+            if (!isActive) return null;
+
+            return (
               <motion.img
-                key={`${activeSlide.id}-${activeSlide.safeSrc}`}
-                data-testid={`hero-active-slide-${normalizedIndex + 1}`}
-                src={activeSlide.safeSrc}
-                alt={
-                  activeSlide.alt ||
-                  'Padel player lunging for a forehand shot on a blue court'
-                }
+                key={`${slide.id}-${slide.src}`}
+                data-testid={`hero-active-slide-${idx + 1}`}
+                data-media-type="image"
+                src={slide.src}
+                alt={slide.alt}
                 referrerPolicy="no-referrer"
                 initial={{ opacity: prefersReducedMotion ? 1 : 0 }}
                 animate={{ opacity: 1 }}
@@ -146,45 +372,70 @@ export function HeroSection({ onShopCollection }: HeroSectionProps) {
                   duration: prefersReducedMotion ? 0 : 0.85,
                   ease: [0.16, 1, 0.3, 1],
                 }}
+                style={{ zIndex: 1 }}
                 className="absolute inset-0 w-full h-full object-cover object-[62%_center] md:object-center scale-[1.01]"
               />
-            )}
-          </AnimatePresence>
-        </div>
-      )}
+            );
+          })}
+        </AnimatePresence>
+      </div>
 
-      {/* Measured Blue-Gradient Scrim for crisp contrast on left & bottom */}
+      {/* Measured Blue-Gradient Scrim for crisp contrast over any image or video */}
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-gradient-to-r from-[#022b58]/85 via-[#022b58]/35 to-transparent pointer-events-none"
+        className="absolute inset-0 z-[2] bg-gradient-to-r from-[#022b58]/85 via-[#022b58]/38 to-transparent pointer-events-none"
       />
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-gradient-to-t from-[#011c3a]/70 via-transparent to-[#011c3a]/25 pointer-events-none"
+        className="absolute inset-0 z-[2] bg-gradient-to-t from-[#011c3a]/72 via-transparent to-[#011c3a]/28 pointer-events-none"
       />
 
-      {/* Subtle Left / Right Hover Arrows (only when >1 active slide) */}
+      {/* Previous / Next Navigation Arrows (only when >1 active slide) */}
       {hasMultipleSlides && (
         <>
           <button
             type="button"
             data-testid="hero-slider-prev"
-            aria-label="Previous hero banner"
+            aria-label="Previous hero slide"
             onClick={goPrev}
-            className="hidden sm:flex items-center justify-center absolute left-4 md:left-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-[#011c3a]/45 hover:bg-[#011c3a]/75 backdrop-blur-md border border-white/20 text-white opacity-0 group-hover/hero:opacity-100 focus:opacity-100 transition-opacity duration-200 cursor-pointer"
+            className="flex items-center justify-center absolute left-3 sm:left-4 md:left-6 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#011c3a]/45 hover:bg-[#011c3a]/75 backdrop-blur-md border border-white/20 text-white opacity-80 md:opacity-0 md:group-hover/hero:opacity-100 focus:opacity-100 transition-opacity duration-200 cursor-pointer"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
           <button
             type="button"
             data-testid="hero-slider-next"
-            aria-label="Next hero banner"
+            aria-label="Next hero slide"
             onClick={goNext}
-            className="hidden sm:flex items-center justify-center absolute right-4 md:right-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-[#011c3a]/45 hover:bg-[#011c3a]/75 backdrop-blur-md border border-white/20 text-white opacity-0 group-hover/hero:opacity-100 focus:opacity-100 transition-opacity duration-200 cursor-pointer"
+            className="flex items-center justify-center absolute right-3 sm:right-4 md:right-6 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#011c3a]/45 hover:bg-[#011c3a]/75 backdrop-blur-md border border-white/20 text-white opacity-80 md:opacity-0 md:group-hover/hero:opacity-100 focus:opacity-100 transition-opacity duration-200 cursor-pointer"
           >
             <ChevronRight className="w-5 h-5" />
           </button>
         </>
+      )}
+
+      {/* Subtle Mute / Unmute Toggle for Active Video Slides */}
+      {activeSlide?.type === 'video' && (
+        <button
+          type="button"
+          data-testid="hero-video-mute-btn"
+          aria-label={isMuted ? 'Unmute background video' : 'Mute background video'}
+          aria-pressed={!isMuted}
+          onClick={() => setIsMuted((prev) => !prev)}
+          className="absolute bottom-5 right-5 md:bottom-7 md:right-8 z-20 inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-[#011c3a]/55 hover:bg-[#011c3a]/80 backdrop-blur-md border border-white/20 text-white text-[12px] font-medium transition-colors cursor-pointer"
+        >
+          {isMuted ? (
+            <>
+              <VolumeX className="w-4 h-4" />
+              <span className="hidden sm:inline">Muted</span>
+            </>
+          ) : (
+            <>
+              <Volume2 className="w-4 h-4 text-[#FFFE54]" />
+              <span className="hidden sm:inline">Sound On</span>
+            </>
+          )}
+        </button>
       )}
 
       {/* Content Container */}
@@ -244,22 +495,22 @@ export function HeroSection({ onShopCollection }: HeroSectionProps) {
 
         {/* Bottom-left Headline, Subcopy, and Dual CTA Buttons */}
         <div className="max-w-[660px]">
-          <motion.h1
-            initial={prefersReducedMotion ? false : { opacity: 0, y: 24 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1], delay: 0.16 }}
-            className="text-[42px] sm:text-[54px] lg:text-[68px] font-normal leading-[1.1] tracking-[-0.027em] text-white text-balance"
-          >
-            {hero.headline}
-          </motion.h1>
-          <motion.p
-            initial={prefersReducedMotion ? false : { opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1], delay: 0.24 }}
-            className="mt-4 max-w-[400px] text-[15px] leading-[1.55] text-white/85 font-normal"
-          >
-            {hero.subtitle}
-          </motion.p>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={`hero-copy-${activeHeadline}-${activeSubtitle}`}
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={prefersReducedMotion ? undefined : { opacity: 0, y: -8 }}
+              transition={{ duration: prefersReducedMotion ? 0 : 0.42, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <h1 className="text-[42px] sm:text-[54px] lg:text-[68px] font-normal leading-[1.1] tracking-[-0.027em] text-white text-balance">
+                {activeHeadline}
+              </h1>
+              <p className="mt-4 max-w-[420px] text-[15px] leading-[1.55] text-white/85 font-normal">
+                {activeSubtitle}
+              </p>
+            </motion.div>
+          </AnimatePresence>
 
           <motion.div
             initial={prefersReducedMotion ? false : { opacity: 0, y: 18, scale: 0.97 }}
@@ -267,19 +518,36 @@ export function HeroSection({ onShopCollection }: HeroSectionProps) {
             transition={{ duration: 0.68, ease: [0.16, 1, 0.3, 1], delay: 0.32 }}
             className="mt-7 flex flex-wrap items-center gap-3.5"
           >
-            <motion.button
-              type="button"
-              data-testid="hero-shop-cta"
-              onClick={onShopCollection}
-              whileHover={prefersReducedMotion ? undefined : { y: -2 }}
-              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="group inline-flex items-center gap-3 pl-5 pr-1.5 py-1.5 rounded-full bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A] text-[14px] font-medium transition-colors duration-200 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <span>{hero.primaryCtaLabel}</span>
-              <span className="w-9 h-9 rounded-full bg-[#0A0A0A] text-white flex items-center justify-center transition-transform duration-200 group-hover:translate-x-0.5">
-                <ArrowRight className="w-4 h-4" />
-              </span>
-            </motion.button>
+            {activeCtaLink && activeCtaLink !== '/shop' ? (
+              <motion.a
+                href={activeCtaLink}
+                target={isExternalCta ? '_blank' : undefined}
+                rel={isExternalCta ? 'noopener noreferrer' : undefined}
+                data-testid="hero-shop-cta"
+                whileHover={prefersReducedMotion ? undefined : { y: -2 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                className="group inline-flex items-center gap-3 pl-5 pr-1.5 py-1.5 rounded-full bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A] text-[14px] font-medium transition-colors duration-200 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span>{activeCtaText}</span>
+                <span className="w-9 h-9 rounded-full bg-[#0A0A0A] text-white flex items-center justify-center transition-transform duration-200 group-hover:translate-x-0.5">
+                  <ArrowRight className="w-4 h-4" />
+                </span>
+              </motion.a>
+            ) : (
+              <motion.button
+                type="button"
+                data-testid="hero-shop-cta"
+                onClick={onShopCollection}
+                whileHover={prefersReducedMotion ? undefined : { y: -2 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                className="group inline-flex items-center gap-3 pl-5 pr-1.5 py-1.5 rounded-full bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A] text-[14px] font-medium transition-colors duration-200 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span>{activeCtaText}</span>
+                <span className="w-9 h-9 rounded-full bg-[#0A0A0A] text-white flex items-center justify-center transition-transform duration-200 group-hover:translate-x-0.5">
+                  <ArrowRight className="w-4 h-4" />
+                </span>
+              </motion.button>
+            )}
 
             <motion.a
               href={whatsappUrl}
@@ -299,19 +567,20 @@ export function HeroSection({ onShopCollection }: HeroSectionProps) {
         </div>
       </div>
 
-      {/* Subtle Bottom Pagination Indicators (only when >1 active slide) */}
+      {/* Bottom Pagination Dots with Live Progress Bar Indicators (only when >1 active slide) */}
       {hasMultipleSlides && (
         <motion.div
           data-testid="hero-slider-dots"
           role="tablist"
-          aria-label="Hero cover banners"
+          aria-label="Hero cover slides"
           initial={prefersReducedMotion ? false : { opacity: 0, y: 14, scale: 0.95 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1], delay: 0.38 }}
-          className="absolute bottom-5 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[#011c3a]/45 backdrop-blur-md border border-white/15"
+          className="absolute bottom-5 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-2 px-3 py-2 rounded-full bg-[#011c3a]/45 backdrop-blur-md border border-white/15"
         >
           {carouselSlides.map((slide, idx) => {
             const isActive = idx === normalizedIndex;
+            const isVideo = slide.type === 'video';
             return (
               <button
                 key={slide.id}
@@ -319,14 +588,34 @@ export function HeroSection({ onShopCollection }: HeroSectionProps) {
                 role="tab"
                 aria-selected={isActive}
                 data-testid={`hero-slider-dot-${idx + 1}`}
-                aria-label={`Show hero banner ${idx + 1} of ${carouselSlides.length}`}
-                onClick={() => setCurrentIndex(idx)}
-                className={`h-2 rounded-full transition-all duration-300 cursor-pointer ${
-                  isActive
-                    ? 'w-6 bg-[#FFFE54]'
-                    : 'w-2 bg-white/45 hover:bg-white/75'
+                aria-label={`Show hero ${isVideo ? 'video' : 'image'} slide ${idx + 1} of ${carouselSlides.length}`}
+                onClick={() => goToSlide(idx)}
+                className={`relative h-2 rounded-full overflow-hidden transition-all duration-300 cursor-pointer ${
+                  isActive ? 'w-10 bg-white/25' : 'w-2 bg-white/45 hover:bg-white/75'
                 }`}
-              />
+              >
+                {isActive &&
+                  (isVideo ? (
+                    <span
+                      style={{
+                        transform: `scaleX(${videoProgress})`,
+                        transformOrigin: 'left center',
+                      }}
+                      className="block w-full h-full bg-[#FFFE54] rounded-full will-change-transform"
+                    />
+                  ) : autoPlayEnabled && !isHovered && !prefersReducedMotion ? (
+                    <motion.span
+                      key={`progress-${slide.id}-${resetTick}-${normalizedIndex}`}
+                      initial={{ scaleX: 0 }}
+                      animate={{ scaleX: 1 }}
+                      transition={{ duration: durationMs / 1000, ease: 'linear' }}
+                      style={{ transformOrigin: 'left center' }}
+                      className="block w-full h-full bg-[#FFFE54] rounded-full will-change-transform"
+                    />
+                  ) : (
+                    <span className="block w-full h-full bg-[#FFFE54] rounded-full" />
+                  ))}
+              </button>
             );
           })}
         </motion.div>

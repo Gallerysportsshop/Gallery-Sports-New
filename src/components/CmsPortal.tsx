@@ -708,7 +708,10 @@ export function CmsPortal({
       group: 'Hero',
       title: 'Hero Headline & Cover Slider',
       subtitle: 'Landing Fold #1 · Up to 5 Banners',
-      thumbnail: activeHeroSlides[0]?.image || content.hero.backgroundImage,
+      thumbnail:
+        activeHeroSlides[0]?.image ||
+        activeHeroSlides[0]?.poster ||
+        content.hero.backgroundImage,
       metricLeft: `${activeHeroSlides.length}/${heroSlides.length} slides active`,
       metricRight:
         content.hero.autoPlaySlider === false

@@ -4,6 +4,8 @@ import {
   Clock,
   Eye,
   EyeOff,
+  Film,
+  Image as ImageIcon,
   Images,
   Pencil,
   Plus,
@@ -20,6 +22,7 @@ import {
   clampHeroDurationSeconds,
   deleteHeroSlide,
   moveHeroSlide,
+  resolveHeroSlideMedia,
   resolveHeroSlides,
   toggleHeroSlideActive,
   updateHeroSlide,
@@ -44,7 +47,9 @@ export function CmsHeroSliderManager({
   embedded = false,
 }: CmsHeroSliderManagerProps) {
   const slides = resolveHeroSlides(hero);
-  const activeCount = slides.filter((s) => s.active && s.image.trim().length > 0).length;
+  const activeCount = slides.filter(
+    (s) => s.active && resolveHeroSlideMedia(s).src.length > 0
+  ).length;
   const durationSeconds = clampHeroDurationSeconds(
     hero.slideDurationSeconds ?? DEFAULT_HERO_SLIDE_DURATION_SECONDS
   );
@@ -86,7 +91,7 @@ export function CmsHeroSliderManager({
               </span>
             </div>
             <p className="mt-0.5 text-[12px] text-[#616161]">
-              Upload or paste up to 5 full-bleed hero cover banners. Active slides rotate smoothly every {durationSeconds} seconds ({durationSeconds * 1000}ms).
+              Add up to {MAX_HERO_SLIDES} mixed Image &amp; Video hero slides. Images rotate every {durationSeconds}s; videos autoplay muted and advance automatically when they finish.
             </p>
           </div>
         </div>
@@ -240,6 +245,8 @@ export function CmsHeroSliderManager({
           const isFirst = idx === 0;
           const isLast = idx === slides.length - 1;
           const canDelete = slides.length > 1;
+          const media = resolveHeroSlideMedia(slide);
+          const isVideo = media.type === 'video';
           return (
             <div
               key={slide.id}
@@ -356,24 +363,116 @@ export function CmsHeroSliderManager({
                 </div>
               </div>
 
-              <CmsImageField
-                label={`Slide ${idx + 1} Cover Banner`}
-                recommendedSize="1920 × 1080px"
-                value={slide.image}
-                defaultUrl={
-                  idx === 0 ? DEFAULT_SITE_CONTENT.hero.backgroundImage : undefined
-                }
-                onChange={(url) =>
-                  onUpdateHero(updateHeroSlide(hero, slide.id, { image: url }))
-                }
-              />
+              {/* Media Type Toggle: Image | Video */}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11.5px] font-medium text-[#4A4A4A]">
+                  Slide Media Type:
+                </span>
+                <div className="inline-flex rounded-[7px] border border-[#D4D4D4] bg-[#F5F5F5] p-0.5">
+                  <button
+                    type="button"
+                    data-testid={`hero-slide-type-image-${idx + 1}`}
+                    onClick={() =>
+                      onUpdateHero(
+                        updateHeroSlide(hero, slide.id, {
+                          type: 'image',
+                          image: media.type === 'image' ? media.src : media.poster || '',
+                          src: undefined,
+                        })
+                      )
+                    }
+                    className={`inline-flex items-center gap-1 h-6 px-2.5 rounded-[5px] text-[11.5px] font-medium transition-colors cursor-pointer ${
+                      !isVideo
+                        ? 'bg-white text-[#1A1A1A] shadow-xs'
+                        : 'text-[#616161] hover:text-[#1A1A1A]'
+                    }`}
+                  >
+                    <ImageIcon className="w-3 h-3" />
+                    <span>Image</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`hero-slide-type-video-${idx + 1}`}
+                    onClick={() =>
+                      onUpdateHero(
+                        updateHeroSlide(hero, slide.id, {
+                          type: 'video',
+                          poster: media.poster || (media.type === 'image' ? media.src : ''),
+                          src: media.type === 'video' ? media.src : '',
+                        })
+                      )
+                    }
+                    className={`inline-flex items-center gap-1 h-6 px-2.5 rounded-[5px] text-[11.5px] font-medium transition-colors cursor-pointer ${
+                      isVideo
+                        ? 'bg-white text-[#1A1A1A] shadow-xs'
+                        : 'text-[#616161] hover:text-[#1A1A1A]'
+                    }`}
+                  >
+                    <Film className="w-3 h-3" />
+                    <span>Video</span>
+                  </button>
+                </div>
+              </div>
+
+              {isVideo ? (
+                <div className="space-y-3">
+                  <div>
+                    <label
+                      htmlFor={`hero-slide-video-${slide.id}`}
+                      className="block text-[11.5px] font-medium text-[#4A4A4A] mb-1"
+                    >
+                      Slide {idx + 1} Video URL (MP4 / WebM)
+                    </label>
+                    <input
+                      id={`hero-slide-video-${slide.id}`}
+                      type="url"
+                      data-testid={`hero-slide-video-input-${idx + 1}`}
+                      value={media.src}
+                      onChange={(e) =>
+                        onUpdateHero(
+                          updateHeroSlide(hero, slide.id, {
+                            type: 'video',
+                            src: e.target.value,
+                          })
+                        )
+                      }
+                      placeholder="https://cdn.example.com/hero-reel.mp4"
+                      className="w-full h-8 rounded-[7px] border border-[#D4D4D4] bg-[#FAFAFA] px-2.5 text-[12px] text-[#1A1A1A] focus:bg-white focus:outline-none focus:border-[#1A1A1A]"
+                    />
+                  </div>
+                  <CmsImageField
+                    label={`Slide ${idx + 1} Video Poster (Optional fallback while loading)`}
+                    recommendedSize="1920 × 1080px"
+                    value={media.poster}
+                    onChange={(url) =>
+                      onUpdateHero(
+                        updateHeroSlide(hero, slide.id, { poster: url })
+                      )
+                    }
+                  />
+                </div>
+              ) : (
+                <CmsImageField
+                  label={`Slide ${idx + 1} Cover Banner`}
+                  recommendedSize="1920 × 1080px"
+                  value={slide.image}
+                  defaultUrl={
+                    idx === 0 ? DEFAULT_SITE_CONTENT.hero.backgroundImage : undefined
+                  }
+                  onChange={(url) =>
+                    onUpdateHero(
+                      updateHeroSlide(hero, slide.id, { image: url, type: 'image' })
+                    )
+                  }
+                />
+              )}
 
               <div>
                 <label
                   htmlFor={`hero-slide-alt-${slide.id}`}
                   className="block text-[11.5px] font-medium text-[#4A4A4A] mb-1"
                 >
-                  Banner Alt Text (Accessibility &amp; SEO)
+                  {isVideo ? 'Video Aria Label / Alt Text' : 'Banner Alt Text (Accessibility & SEO)'}
                 </label>
                 <input
                   id={`hero-slide-alt-${slide.id}`}
@@ -384,9 +483,93 @@ export function CmsHeroSliderManager({
                       updateHeroSlide(hero, slide.id, { alt: e.target.value })
                     )
                   }
-                  placeholder={`Gallery Sports hero banner ${idx + 1}`}
+                  placeholder={`Gallery Sports hero ${isVideo ? 'video' : 'banner'} ${idx + 1}`}
                   className="w-full h-8 rounded-[7px] border border-[#D4D4D4] bg-[#FAFAFA] px-2.5 text-[12px] text-[#1A1A1A] focus:bg-white focus:outline-none focus:border-[#1A1A1A]"
                 />
+              </div>
+
+              {/* Optional Per-Slide Copy & CTA Overrides */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[#EFEFEF]">
+                <div>
+                  <label
+                    htmlFor={`hero-slide-headline-${slide.id}`}
+                    className="block text-[11px] font-medium text-[#616161] mb-1"
+                  >
+                    Slide Headline (optional)
+                  </label>
+                  <input
+                    id={`hero-slide-headline-${slide.id}`}
+                    type="text"
+                    value={slide.headline ?? ''}
+                    onChange={(e) =>
+                      onUpdateHero(
+                        updateHeroSlide(hero, slide.id, { headline: e.target.value })
+                      )
+                    }
+                    placeholder="Inherits main hero headline"
+                    className="w-full h-8 rounded-[7px] border border-[#D4D4D4] bg-[#FAFAFA] px-2.5 text-[12px] text-[#1A1A1A] focus:bg-white focus:outline-none focus:border-[#1A1A1A]"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor={`hero-slide-subtext-${slide.id}`}
+                    className="block text-[11px] font-medium text-[#616161] mb-1"
+                  >
+                    Slide Subtext (optional)
+                  </label>
+                  <input
+                    id={`hero-slide-subtext-${slide.id}`}
+                    type="text"
+                    value={slide.subtext ?? ''}
+                    onChange={(e) =>
+                      onUpdateHero(
+                        updateHeroSlide(hero, slide.id, { subtext: e.target.value })
+                      )
+                    }
+                    placeholder="Inherits main hero subtitle"
+                    className="w-full h-8 rounded-[7px] border border-[#D4D4D4] bg-[#FAFAFA] px-2.5 text-[12px] text-[#1A1A1A] focus:bg-white focus:outline-none focus:border-[#1A1A1A]"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor={`hero-slide-ctatext-${slide.id}`}
+                    className="block text-[11px] font-medium text-[#616161] mb-1"
+                  >
+                    CTA Button Label (optional)
+                  </label>
+                  <input
+                    id={`hero-slide-ctatext-${slide.id}`}
+                    type="text"
+                    value={slide.ctaText ?? ''}
+                    onChange={(e) =>
+                      onUpdateHero(
+                        updateHeroSlide(hero, slide.id, { ctaText: e.target.value })
+                      )
+                    }
+                    placeholder="Inherits Shop Collection"
+                    className="w-full h-8 rounded-[7px] border border-[#D4D4D4] bg-[#FAFAFA] px-2.5 text-[12px] text-[#1A1A1A] focus:bg-white focus:outline-none focus:border-[#1A1A1A]"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor={`hero-slide-ctalink-${slide.id}`}
+                    className="block text-[11px] font-medium text-[#616161] mb-1"
+                  >
+                    CTA Link URL (optional)
+                  </label>
+                  <input
+                    id={`hero-slide-ctalink-${slide.id}`}
+                    type="text"
+                    value={slide.ctaLink ?? ''}
+                    onChange={(e) =>
+                      onUpdateHero(
+                        updateHeroSlide(hero, slide.id, { ctaLink: e.target.value })
+                      )
+                    }
+                    placeholder="/shop or https://..."
+                    className="w-full h-8 rounded-[7px] border border-[#D4D4D4] bg-[#FAFAFA] px-2.5 text-[12px] text-[#1A1A1A] focus:bg-white focus:outline-none focus:border-[#1A1A1A]"
+                  />
+                </div>
               </div>
             </div>
           );

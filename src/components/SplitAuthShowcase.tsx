@@ -110,12 +110,12 @@ export function SplitAuthShowcase({
 
       {/* Left Showcase Column */}
       <div className="relative z-10 flex-1 flex flex-col justify-between px-6 sm:px-10 lg:px-12 xl:px-16 pt-6 pb-8 lg:py-10 min-h-[260px] lg:min-h-screen">
-        {/* Top Row: Bare Logo (no border/box) + Back to Website */}
+        {/* Top Row: Bare Logo (no border/box) */}
         <motion.div
           initial={{ opacity: 0, y: -14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.55, delay: 0.08, ease: EASE_OUT_EXPO }}
-          className="flex items-center justify-between gap-4"
+          className="flex items-center gap-4"
         >
           <div className="flex items-center gap-2.5 min-w-0">
             {global.brandLogoUrl ? (
@@ -137,16 +137,6 @@ export function SplitAuthShowcase({
               </span>
             )}
           </div>
-
-          <button
-            type="button"
-            onClick={onBackToWebsite}
-            data-testid={`${portal}-auth-back-btn`}
-            className="inline-flex items-center gap-1.5 text-[13px] font-medium text-white/90 hover:text-white px-3 py-1.5 rounded-full hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Website</span>
-          </button>
         </motion.div>
 
         {/* Bottom Copy + Animated Pill Dots */}
@@ -226,6 +216,15 @@ export function SplitAuthShowcase({
             transition={{ duration: 0.45, delay: 0.2, ease: EASE_OUT_EXPO }}
             className="w-full max-w-[390px] mx-auto"
           >
+            <button
+              type="button"
+              onClick={onBackToWebsite}
+              data-testid={`${portal}-auth-back-btn`}
+              className="group mb-6 inline-flex items-center gap-1.5 text-[13px] font-medium text-[#64748b] hover:text-[#0f172a] transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 transition-transform duration-200 group-hover:-translate-x-0.5" />
+              <span>Back to Website</span>
+            </button>
             {children}
           </motion.div>
         </motion.div>
