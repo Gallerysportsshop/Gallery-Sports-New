@@ -80,6 +80,38 @@ interface ShopProductCardProps {
   onOpenQuickView: () => void;
 }
 
+const SIZE_VARIANT_ORDER = [
+  'xxs',
+  'xs',
+  's',
+  'm',
+  'l',
+  'xl',
+  'xxl',
+  'xxxl',
+  '2xl',
+  '3xl',
+  '4xl',
+  'small',
+  'medium',
+  'large',
+];
+
+function getSmallestVariant(variants: readonly string[]): string | undefined {
+  if (variants.length === 0) return undefined;
+  let best = variants[0];
+  let bestRank = SIZE_VARIANT_ORDER.indexOf(best.trim().toLowerCase());
+  for (let i = 1; i < variants.length; i += 1) {
+    const candidate = variants[i];
+    const rank = SIZE_VARIANT_ORDER.indexOf(candidate.trim().toLowerCase());
+    if (rank !== -1 && (bestRank === -1 || rank < bestRank)) {
+      best = candidate;
+      bestRank = rank;
+    }
+  }
+  return best;
+}
+
 function ShopProductCard({
   product,
   categoryLabel,
@@ -101,11 +133,17 @@ function ShopProductCard({
   const tagRef = useRef<HangingPriceTagHandle | null>(null);
   const inView = useInView(cardRef, { once: true, amount: 0.06 });
   const isCardVisible = isTopPriorityRow || inView;
-  const isSizeDock = product.variants.every((v) => v.length <= 3);
+  const isOnlyStandardVariant =
+    product.variants.length === 1 &&
+    product.variants[0].trim().toLowerCase() === 'standard';
+  const isNamedSizeDock = product.variants.every((v) =>
+    SIZE_VARIANT_ORDER.includes(v.trim().toLowerCase())
+  );
   const needsExplicitSize = requiresExplicitSizeSelection(product);
+  const defaultPriceVariant = getSmallestVariant(product.variants);
   const pricing = resolveEffectiveProductPricing(
     product,
-    activeVariant || product.variants[0],
+    activeVariant || defaultPriceVariant,
     promotions
   );
   const displayPrice = pricing.finalPrice;
@@ -236,12 +274,18 @@ function ShopProductCard({
               >
                 {product.name}
               </button>
-              <div className="flex items-baseline gap-1.5 shrink-0">
+              <div className="flex items-baseline gap-1.5 shrink-0 tabular-nums">
                 {pricing.hasDiscount && (
-                  <span className="text-[12.5px] text-[#0A0A0A]/70 line-through tabular-nums">
+                  <span className="text-[12.5px] text-[#0A0A0A]/70 line-through">
                     {formatTakaPrice(pricing.originalPrice)}
                   </span>
                 )}
+                <span
+                  data-testid={`card-price-${product.id}`}
+                  className="text-[15.5px] sm:text-[16px] font-semibold text-[#0A0A0A]"
+                >
+                  {formatTakaPrice(displayPrice)}
+                </span>
               </div>
             </div>
             <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[13px]">
@@ -273,43 +317,47 @@ function ShopProductCard({
             data-testid={`card-actions-${product.id}`}
             className="flex flex-wrap items-center justify-between gap-2 pt-0.5"
           >
-            <div
-              data-testid={`card-variants-${product.id}`}
-              className={`flex flex-wrap items-center gap-1.5 rounded-lg transition-all ${
-                sizeError
-                  ? 'ring-2 ring-red-500 bg-red-50/90 px-1.5 py-1'
-                  : ''
-              }`}
-            >
-              <span
-                className={`text-[11.5px] font-semibold uppercase tracking-[0.06em] shrink-0 ${
-                  sizeError ? 'text-red-600' : 'text-[#0A0A0A]/75'
+            {!isOnlyStandardVariant && (
+              <div
+                data-testid={`card-variants-${product.id}`}
+                className={`flex flex-wrap items-center gap-1.5 rounded-lg transition-all ${
+                  sizeError
+                    ? 'ring-2 ring-red-500 bg-red-50/90 px-1.5 py-1'
+                    : ''
                 }`}
               >
-                {isSizeDock || needsExplicitSize ? 'Size' : 'Opt'}
-              </span>
-              {product.variants.map((variant) => {
-                const isActive = activeVariant === variant;
-                return (
-                  <button
-                    key={variant}
-                    type="button"
-                    aria-pressed={isActive}
-                    data-testid={`card-variant-${product.id}-${variant}`}
-                    onClick={() => onSelectVariant(variant)}
-                    className={`min-w-[32px] h-7 px-2 rounded-md text-[12px] font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      isActive
-                        ? 'border-[#01233E] bg-[#01233E] text-white'
-                        : sizeError
-                        ? 'border-red-400 bg-white text-[#0A0A0A] hover:border-[#01233E]'
-                        : 'border-black/15 bg-white text-[#0A0A0A]/85 hover:border-[#01233E]'
+                {(isNamedSizeDock || needsExplicitSize) && (
+                  <span
+                    className={`text-[11.5px] font-semibold uppercase tracking-[0.06em] shrink-0 ${
+                      sizeError ? 'text-red-600' : 'text-[#0A0A0A]/75'
                     }`}
                   >
-                    {variant}
-                  </button>
-                );
-              })}
-            </div>
+                    Size
+                  </span>
+                )}
+                {product.variants.map((variant) => {
+                  const isActive = activeVariant === variant;
+                  return (
+                    <button
+                      key={variant}
+                      type="button"
+                      aria-pressed={isActive}
+                      data-testid={`card-variant-${product.id}-${variant}`}
+                      onClick={() => onSelectVariant(variant)}
+                      className={`min-w-[32px] h-7 px-2 rounded-md text-[12px] font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        isActive
+                          ? 'border-[#01233E] bg-[#01233E] text-white'
+                          : sizeError
+                          ? 'border-red-400 bg-white text-[#0A0A0A] hover:border-[#01233E]'
+                          : 'border-black/15 bg-white text-[#0A0A0A]/85 hover:border-[#01233E]'
+                      }`}
+                    >
+                      {variant}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <button
               type="button"
@@ -627,7 +675,7 @@ export function ShopPage({
                   id="shop-search-input"
                   type="search"
                   aria-label="Search sports products"
-                  placeholder="Jersey, jarsi, জার্সি, racket..."
+                  placeholder="Search products..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="w-full h-9 pl-9 pr-4 rounded-full bg-[#F8F8F6] text-[13.5px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/60 border border-black/15 focus:outline-none focus:ring-2 focus:ring-[#01233E]"

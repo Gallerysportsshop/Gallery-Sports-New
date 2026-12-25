@@ -149,7 +149,7 @@ export function ProductSearchModal({
                   id="navbar-product-search-input"
                   ref={inputRef}
                   type="text"
-                  placeholder="Search jersey, jarsi, জার্সি, racket, ball..."
+                  placeholder="Search products..."
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   className="w-full h-12 pl-11 pr-20 rounded-2xl bg-[#F4F6F8] text-[15px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/60 border border-black/10 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
