@@ -18,11 +18,13 @@ type NavRoute =
   | 'shop'
   | 'product-detail'
   | 'track-order'
+  | 'review'
   | 'contact'
   | 'cms'
   | 'privacy-policy'
   | 'delivery-policy'
-  | 'return-policy';
+  | 'return-policy'
+  | 'not-found';
 
 interface NavbarProps {
   currentRoute: NavRoute;

@@ -523,6 +523,7 @@ export function CmsOrdersPanel({
       <CmsOrderDetailSplitView
         key={normalizeOrderId(selectedOrder.orderId)}
         order={selectedOrder}
+        adminToken={adminToken}
         autoSendWhatsApp
         readOnly={readOnly}
         isSaving={savingId === normalizeOrderId(selectedOrder.orderId)}

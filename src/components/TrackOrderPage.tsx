@@ -35,7 +35,7 @@ export function TrackOrderPage({
   const runLookup = async (rawId: string, updateUrl = true) => {
     const cleaned = normalizeOrderId(rawId);
     if (!cleaned) {
-      setError('Please enter your Order ID (for example GS-1042).');
+      setError('Please enter your Order ID (for example GS-8K4P2).');
       return;
     }
     setLoading(true);
@@ -127,7 +127,7 @@ export function TrackOrderPage({
                   setQueryId(e.target.value);
                   if (error) setError(null);
                 }}
-                placeholder="e.g. GS-1042"
+                placeholder="e.g. GS-8K4P2"
                 className="w-full h-12 pl-11 pr-4 rounded-2xl bg-[#F5F4F0] border border-black/10 text-[15px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/60 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#01233E]/20"
               />
             </div>

@@ -46,6 +46,7 @@ import { ShippingLabelModal } from './CmsPrintableDocuments';
 
 interface CmsOrderDetailSplitViewProps {
   order: CustomerOrderRecord;
+  adminToken?: string;
   autoSendWhatsApp: boolean;
   isSaving: boolean;
   isDispatchingPathao: boolean;
@@ -70,6 +71,7 @@ interface CmsOrderDetailSplitViewProps {
 
 export function CmsOrderDetailSplitView({
   order,
+  adminToken,
   autoSendWhatsApp,
   isSaving,
   isDispatchingPathao,
@@ -88,6 +90,54 @@ export function CmsOrderDetailSplitView({
 
   const [statusDraft, setStatusDraft] = useState<OrderStatus>(order.status);
   const [etaDraft, setEtaDraft] = useState(order.estimatedDelivery ?? '');
+  const [reviewInviteState, setReviewInviteState] = useState<{
+    loading: boolean;
+    copied: boolean;
+    shareUrl?: string;
+    whatsappShareUrl?: string;
+    error?: string;
+  }>({ loading: false, copied: false });
+
+  const handleCopyReviewLink = async () => {
+    if (!adminToken) return;
+    setReviewInviteState({ loading: true, copied: false });
+    try {
+      const res = await fetch(
+        `/api/admin/reviews/invite-link/${encodeURIComponent(orderId)}`,
+        {
+          headers: { Authorization: `Bearer ${adminToken}` },
+        }
+      );
+      const payload = (await res.json().catch(() => ({}))) as {
+        shareUrl?: string;
+        whatsappShareUrl?: string;
+        error?: string;
+      };
+      if (!res.ok || !payload.shareUrl) {
+        setReviewInviteState({
+          loading: false,
+          copied: false,
+          error: payload.error || 'Could not generate review link.',
+        });
+        return;
+      }
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(payload.shareUrl).catch(() => {});
+      }
+      setReviewInviteState({
+        loading: false,
+        copied: true,
+        shareUrl: payload.shareUrl,
+        whatsappShareUrl: payload.whatsappShareUrl,
+      });
+    } catch {
+      setReviewInviteState({
+        loading: false,
+        copied: false,
+        error: 'Network error while generating review link.',
+      });
+    }
+  };
   const [editingNotes, setEditingNotes] = useState(false);
   const [notesDraft, setNotesDraft] = useState(order.notes ?? '');
   const [editingAddress, setEditingAddress] = useState(false);
@@ -732,6 +782,38 @@ export function CmsOrderDetailSplitView({
                 <span>Message on WhatsApp</span>
                 <ExternalLink className="w-3 h-3" />
               </a>
+            )}
+            {order.status === 'Delivered' && adminToken && (
+              <div className="pt-2 border-t border-[#EFEFEF] space-y-1.5">
+                <button
+                  type="button"
+                  data-testid="cms-copy-review-link-btn"
+                  disabled={reviewInviteState.loading}
+                  onClick={() => void handleCopyReviewLink()}
+                  className="w-full h-8 px-3 rounded-[7px] border border-[#D4D4D4] bg-[#FAFAFA] hover:bg-[#F1F1F1] text-[12px] font-medium text-[#1A1A1A] cursor-pointer disabled:opacity-60"
+                >
+                  {reviewInviteState.loading
+                    ? 'Generating link...'
+                    : reviewInviteState.copied
+                    ? 'Review link copied!'
+                    : 'Copy verified review link'}
+                </button>
+                {reviewInviteState.whatsappShareUrl && (
+                  <a
+                    href={reviewInviteState.whatsappShareUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#008060] hover:underline"
+                  >
+                    <MessageCircle className="w-3 h-3" />
+                    <span>Share link via WhatsApp</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+                {reviewInviteState.error && (
+                  <p className="text-[11.5px] text-red-600">{reviewInviteState.error}</p>
+                )}
+              </div>
             )}
           </div>
 

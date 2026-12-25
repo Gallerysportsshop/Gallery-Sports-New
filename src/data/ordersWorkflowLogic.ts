@@ -9,7 +9,7 @@ import type {
   ShippingCarrierName,
   ShippingLabelStatus,
 } from './orderStatusCore';
-import { normalizeOrderId } from './orderStatusCore';
+import { generateRandomOrderId, normalizeOrderId } from './orderStatusCore';
 import type { HubLocation, ShopProduct } from './shopData';
 import { DEFAULT_HUBS, SHOP_ASSETS } from './shopData';
 import {
@@ -623,17 +623,7 @@ export function nextDraftNumber(
 export function nextLiveOrderId(
   existingOrders: readonly Pick<CustomerOrderRecord, 'orderId'>[] = []
 ): string {
-  let maxNum = 1042;
-  for (const ord of existingOrders) {
-    const match = ord.orderId.match(/(\d+)/);
-    if (match) {
-      const parsed = Number(match[1]);
-      if (Number.isFinite(parsed) && parsed > maxNum) {
-        maxNum = parsed;
-      }
-    }
-  }
-  return `PDL-${maxNum + 1}`;
+  return generateRandomOrderId(existingOrders.map((ord) => ord.orderId));
 }
 
 export function calculateDraftTotals(params: {

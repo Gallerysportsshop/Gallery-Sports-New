@@ -3,6 +3,7 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registerApiRoutes } from './src/server/apiRouter.ts';
+import { isKnownFrontendRoute } from './src/server/seoAndRedirects.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -26,8 +27,9 @@ async function startServer() {
   } else {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    app.get('*', (req, res) => {
+      const status = isKnownFrontendRoute(req.path) ? 200 : 404;
+      res.status(status).sendFile(path.join(distDir, 'index.html'));
     });
   }
 

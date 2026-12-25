@@ -29,6 +29,13 @@ import { createLogisticsConfigStore } from './logisticsConfigStore.ts';
 import { createOrderStore, isValidOrderStatusInput } from './orderStore.ts';
 import { createPathaoCourierClient } from './pathaoCourier.ts';
 import { createRedxCourierClient } from './redxClient.ts';
+import { createReviewsStore } from './reviewsStore.ts';
+import {
+  buildRobotsTxt,
+  buildSitemapXml,
+  resolveLegacyRedirectSlug,
+  resolveSiteOrigin,
+} from './seoAndRedirects.ts';
 import { createWhatsAppNotifier } from './whatsappNotifier.ts';
 
 export interface ApiAppOptions {
@@ -45,12 +52,16 @@ export function registerApiRoutes(
   const customersFilePath = path.resolve(safeDataDir, 'customers.json');
   const contactFilePath = path.resolve(safeDataDir, 'contact-inquiries.json');
   const logisticsFilePath = path.resolve(safeDataDir, 'logistics-secrets.json');
+  const reviewsFilePath = path.resolve(safeDataDir, 'reviews.json');
 
   const authService = createCmsAuthService(process.env, {
     storageFilePath: authFilePath,
   });
   const orderStore = createOrderStore({
     storageFilePath: ordersFilePath,
+  });
+  const reviewsStore = createReviewsStore({
+    storageFilePath: reviewsFilePath,
   });
   const customerStore = createCustomerStore(process.env, {
     storageFilePath: customersFilePath,
@@ -73,14 +84,62 @@ export function registerApiRoutes(
   app.set('trust proxy', 1);
   app.use('/api/webhooks/pathao', express.text({ type: '*/*', limit: '100kb' }));
   app.use('/api/webhooks/redx', express.text({ type: '*/*', limit: '100kb' }));
-  app.use(
+  // Higher body limit strictly for verified-buyer review photo uploads (still strictly validated & capped at 1.5MB decoded)
+  app.use('/api/reviews/submit', express.json({ limit: '2.5mb' }));
+  app.use((req, res, next) => {
+    if (req.path === '/api/reviews/submit') {
+      next();
+      return;
+    }
     express.json({
       limit: '100kb',
-      verify: (req, _res, buf) => {
-        (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
+      verify: (verifyReq, _res, buf) => {
+        (verifyReq as express.Request & { rawBody?: Buffer }).rawBody = buf;
       },
-    })
-  );
+    })(req, res, next);
+  });
+
+  const buildReviewInviteUrls = (req: express.Request, orderId: string, token: string, phone?: string) => {
+    const origin = resolveSiteOrigin(req.get('host'), req.protocol);
+    const relativePath = `/review?token=${encodeURIComponent(token)}`;
+    const shareUrl = `${origin}${relativePath}`;
+    const digits = (phone ?? '').replace(/\D+/g, '');
+    const waNumber = digits.startsWith('01') && digits.length === 11
+      ? `88${digits}`
+      : digits.startsWith('8801')
+      ? digits
+      : '';
+    const message = `Thank you for ordering from Gallery Sports (Order #${orderId}). Please share your verified review here: ${shareUrl}`;
+    const whatsappShareUrl = waNumber
+      ? `https://wa.me/${waNumber}?text=${encodeURIComponent(message)}`
+      : `https://wa.me/?text=${encodeURIComponent(message)}`;
+    return { token, relativePath, shareUrl, whatsappShareUrl };
+  };
+
+  // Dynamic robots.txt, sitemap.xml, and 301 redirects from legacy product IDs to clean slugs
+  app.get('/robots.txt', (req, res) => {
+    const origin = resolveSiteOrigin(req.get('host'), req.protocol);
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.send(buildRobotsTxt(origin));
+  });
+
+  app.get('/sitemap.xml', (req, res) => {
+    const origin = resolveSiteOrigin(req.get('host'), req.protocol);
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.send(buildSitemapXml(origin));
+  });
+
+  app.get('/shop/:slugOrId', (req, res, next) => {
+    const rawSlug = req.params.slugOrId ?? '';
+    const canonicalSlug = resolveLegacyRedirectSlug(rawSlug);
+    if (canonicalSlug) {
+      const qsIndex = req.originalUrl.indexOf('?');
+      const query = qsIndex >= 0 ? req.originalUrl.slice(qsIndex) : '';
+      res.redirect(301, `/shop/${encodeURIComponent(canonicalSlug)}${query}`);
+      return;
+    }
+    next();
+  });
 
   const getClientIp = (req: express.Request): string =>
     req.ip || req.socket?.remoteAddress || 'unknown';
@@ -780,12 +839,23 @@ export function registerApiRoutes(
       `Update order #${updated.orderId} -> ${updated.status}`
     );
 
+    const reviewInvite =
+      updated.status === 'Delivered'
+        ? buildReviewInviteUrls(
+            req,
+            updated.orderId,
+            reviewsStore.ensureInviteTokenForOrder(updated.orderId),
+            updated.phone
+          )
+        : undefined;
+
     res.json({
       order: updated,
       whatsappNotification,
       cloudApiConfigured: whatsappNotifier.isCloudApiConfigured(),
       pathaoConfigured: pathaoCourier.isDispatchConfigured(),
       githubSynced: syncRes.synced,
+      ...(reviewInvite ? { reviewInvite } : {}),
     });
   });
 
@@ -1277,6 +1347,10 @@ export function registerApiRoutes(
       note: verified.note || updated.order.pathao?.courierStatusLabel || 'Order status synced.',
     });
 
+    if (updated.order.status === 'Delivered') {
+      reviewsStore.ensureInviteTokenForOrder(updated.order.orderId);
+    }
+
     res.status(200).json({
       status: 'accepted',
       matched: true,
@@ -1365,6 +1439,10 @@ export function registerApiRoutes(
       note: verified.note || updated.order.redx?.courierStatusLabel || 'Order status synced.',
     });
 
+    if (updated.order.status === 'Delivered') {
+      reviewsStore.ensureInviteTokenForOrder(updated.order.orderId);
+    }
+
     res.status(200).json({
       status: 'accepted',
       matched: true,
@@ -1394,6 +1472,92 @@ export function registerApiRoutes(
       subject: result.subject,
       recipient: result.recipient,
       mailtoFallbackUrl: result.mailtoFallbackUrl,
+    });
+  });
+
+  // Verified-Buyer Product Reviews (public read, delivered-order token required to submit)
+  app.get('/api/reviews', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const productId = typeof req.query.productId === 'string' ? req.query.productId : undefined;
+    res.json({
+      reviews: reviewsStore.listPublicReviews(productId),
+    });
+  });
+
+  app.get('/api/reviews/invite', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const token = typeof req.query.token === 'string' ? req.query.token : '';
+    const result = reviewsStore.getInviteByToken(token, orderStore);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ invite: result.invite });
+  });
+
+  app.post('/api/reviews/pending', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = (req.body ?? {}) as { orders?: unknown };
+    const rawOrders = Array.isArray(body.orders) ? body.orders : [];
+    const candidates = rawOrders
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .slice(0, 20)
+      .map((item) => ({
+        orderId: typeof item.orderId === 'string' ? item.orderId : undefined,
+        email: typeof item.email === 'string' ? item.email : undefined,
+        phone: typeof item.phone === 'string' ? item.phone : undefined,
+      }));
+    const pending = reviewsStore.getPendingInvitesForVerifiedOrders(candidates, orderStore);
+    res.json({ pending });
+  });
+
+  app.post('/api/reviews/submit', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const result = reviewsStore.submitVerifiedReview(
+      {
+        token: body.token,
+        productId: body.productId,
+        authorName: body.authorName,
+        rating: body.rating,
+        comment: body.comment,
+        sizeFit: body.sizeFit,
+        photoUrl: body.photoUrl,
+      },
+      orderStore
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ review: result.review });
+  });
+
+  app.get('/api/admin/reviews/invite-link/:orderId', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verified = authService.verifyBearerToken(req.headers.authorization);
+    if (!verified.valid) {
+      res.status(401).json({ error: 'Admin authentication required.' });
+      return;
+    }
+    const order = orderStore.findByOrderId(req.params.orderId);
+    if (!order) {
+      res.status(404).json({ error: 'Order ID not found.' });
+      return;
+    }
+    if (order.status !== 'Delivered') {
+      res.status(409).json({
+        error: 'Review links are only available once an order is marked Delivered.',
+      });
+      return;
+    }
+    const token = reviewsStore.ensureInviteTokenForOrder(order.orderId);
+    const invite = buildReviewInviteUrls(req, order.orderId, token, order.phone);
+    res.json({
+      orderId: order.orderId,
+      ...invite,
+      automatedSendingNote:
+        'Manual link ready to copy or share on WhatsApp. Automated 2–3 day post-delivery sending requires connecting a WhatsApp Business API or SMS gateway scheduler.',
     });
   });
 

@@ -205,6 +205,45 @@ export function normalizeOrderId(rawId: string): string {
   return rawId.trim().replace(/^#+/, '').toUpperCase();
 }
 
+const ORDER_ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function randomOrderCode(length = 5): string {
+  const bytes = new Uint8Array(length);
+  if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  let code = '';
+  for (let i = 0; i < length; i += 1) {
+    code += ORDER_ID_ALPHABET[bytes[i] % ORDER_ID_ALPHABET.length];
+  }
+  return code;
+}
+
+export function generateRandomOrderId(existingIds?: Iterable<string>): string {
+  const used = new Set<string>();
+  if (existingIds) {
+    for (const id of existingIds) {
+      const normalized = normalizeOrderId(id);
+      if (normalized) used.add(normalized);
+    }
+  }
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const candidate = `GS-${randomOrderCode(5)}`;
+    if (!used.has(candidate)) {
+      return candidate;
+    }
+  }
+  return `GS-${randomOrderCode(6)}`;
+}
+
+export function isRandomOrderId(rawId: string): boolean {
+  return /^GS-[A-Z0-9]{5,8}$/.test(normalizeOrderId(rawId));
+}
+
 export function normalizeOrderStatus(rawStatus: string | undefined): OrderStatus {
   if (!rawStatus) return 'Order Placed';
   if ((ORDER_STATUS_STEPS as readonly string[]).includes(rawStatus)) {

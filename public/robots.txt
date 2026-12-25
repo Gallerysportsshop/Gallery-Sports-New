@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /cms
+Disallow: /api/
+Disallow: /review
+
+Sitemap: https://gallerysports.shop/sitemap.xml

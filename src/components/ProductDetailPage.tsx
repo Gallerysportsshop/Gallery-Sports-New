@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
+  BadgeCheck,
   Check,
   MessageCircle,
   Minus,
@@ -20,15 +21,13 @@ import {
   APPAREL_SIZE_CHART,
   BOTTOMS_SIZE_CHART,
   type ProductReviewItem,
-  addProductReviewRecord,
   buildProductPath,
   computeReviewSummary,
-  loadAllProductReviews,
   requiresExplicitSizeSelection,
-  saveAllProductReviews,
   shouldShowApparelSizeGuide,
-  validateProductReviewInput,
 } from '../data/productReviewsLogic';
+import { resolveProductFromSlugOrId } from '../data/productSlugs';
+import { NotFoundPage } from './NotFoundPage';
 import {
   DEFAULT_FREE_SHIPPING_RULE,
   resolveEffectiveProductPricing,
@@ -112,10 +111,11 @@ export function ProductDetailPage({
   const prefersReducedMotion = Boolean(useReducedMotion());
   const { products, categories } = content.shopPage;
 
-  const product = useMemo(
-    () => products.find((p) => p.id === productId) ?? null,
+  const resolvedMatch = useMemo(
+    () => resolveProductFromSlugOrId(productId, products),
     [products, productId]
   );
+  const product = resolvedMatch?.product ?? null;
 
   const [selectedVariant, setSelectedVariant] = useState<string>(() =>
     resolveInitialVariant(product, initialSelection?.variant)
@@ -129,24 +129,17 @@ export function ProductDetailPage({
   const [sizeUnit, setSizeUnit] = useState<'in' | 'cm'>('in');
   const [sizeTab, setSizeTab] = useState<'tops' | 'bottoms'>('tops');
 
-  // Local customer reviews state
-  const [reviewsMap, setReviewsMap] = useState<Record<string, ProductReviewItem[]>>(() =>
-    loadAllProductReviews()
-  );
-  const [reviewerName, setReviewerName] = useState('');
-  const [reviewRating, setReviewRating] = useState(5);
-  const [reviewFit, setReviewFit] = useState<ProductReviewItem['sizeFit']>('True to size');
-  const [reviewComment, setReviewComment] = useState('');
-  const [reviewError, setReviewError] = useState<string | null>(null);
-  const [reviewSaved, setReviewSaved] = useState(false);
+  // Verified-buyer customer reviews fetched from server
+  const [productReviews, setProductReviews] = useState<ProductReviewItem[]>([]);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [lightboxPhoto, setLightboxPhoto] = useState<string | null>(null);
 
   useEffect(() => {
     setSelectedVariant(resolveInitialVariant(product, initialSelection?.variant));
     setQuantity(clampInitialQuantity(product, initialSelection?.quantity));
     setSizeError(false);
     setCopiedLink(false);
-    setReviewError(null);
-    setReviewSaved(false);
+    setLightboxPhoto(null);
     if (product && /short|legging|pant|trouser/i.test(product.name)) {
       setSizeTab('bottoms');
     } else {
@@ -154,28 +147,43 @@ export function ProductDetailPage({
     }
   }, [product?.id, initialSelection?.variant, initialSelection?.quantity]);
 
+  useEffect(() => {
+    if (!product) {
+      setProductReviews([]);
+      return;
+    }
+    let active = true;
+    setReviewsLoading(true);
+    fetch(`/api/reviews?productId=${encodeURIComponent(product.id)}`)
+      .then(async (res) => {
+        if (!res.ok) return [];
+        const data = (await res.json()) as { reviews?: ProductReviewItem[] };
+        return Array.isArray(data.reviews) ? data.reviews : [];
+      })
+      .then((list) => {
+        if (active) setProductReviews(list);
+      })
+      .catch(() => {
+        if (active) setProductReviews([]);
+      })
+      .finally(() => {
+        if (active) setReviewsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [product?.id]);
+
   if (!product) {
     return (
-      <main
-        data-testid="product-detail-not-found"
-        className="w-full min-h-[65vh] bg-[#F5F4F0] text-[#0A0A0A] pt-24 md:pt-32 pb-20 px-6 flex items-center justify-center"
-      >
-        <div className="max-w-[460px] w-full rounded-3xl bg-white border border-black/10 p-8 text-center shadow-sm">
-          <h1 className="text-[26px] font-medium tracking-[-0.025em]">
-            Product not found
-          </h1>
-          <p className="mt-2 text-[14.5px] text-[#0A0A0A]/65">
-            This item may have been removed or the link may be outdated.
-          </p>
-          <button
-            type="button"
-            onClick={onBackToShop}
-            className="mt-6 h-11 px-6 rounded-full bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A] text-[14px] font-medium cursor-pointer transition-colors"
-          >
-            Back to Shop
-          </button>
-        </div>
-      </main>
+      <NotFoundPage
+        onGoToShop={onBackToShop}
+        onGoHome={() => {
+          if (typeof window !== 'undefined') {
+            window.location.href = '/';
+          }
+        }}
+      />
     );
   }
 
@@ -207,7 +215,6 @@ export function ProductDetailPage({
   const outsideDhakaRate = shippingRates.outsideDhakaRate;
   const freeShippingRule = content.promotions?.freeShippingRule ?? DEFAULT_FREE_SHIPPING_RULE;
 
-  const productReviews = reviewsMap[product.id] ?? [];
   const reviewSummary = computeReviewSummary(productReviews);
 
   const relatedProducts = products
@@ -218,7 +225,7 @@ export function ProductDetailPage({
       ? relatedProducts
       : products.filter((p) => p.id !== product.id).slice(0, 3);
 
-  const sharePath = buildProductPath(product.id);
+  const sharePath = buildProductPath(product.id, product.name);
   const shareUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}${sharePath}`
@@ -269,35 +276,6 @@ export function ProductDetailPage({
     if (openBag) {
       onOpenCart();
     }
-  };
-
-  const handleSubmitReview = (e: React.FormEvent) => {
-    e.preventDefault();
-    const validation = validateProductReviewInput({
-      authorName: reviewerName,
-      rating: reviewRating,
-      comment: reviewComment,
-    });
-    if (!validation.ok) {
-      setReviewError(validation.error);
-      setReviewSaved(false);
-      return;
-    }
-    const nextMap = addProductReviewRecord(reviewsMap, {
-      productId: product.id,
-      authorName: reviewerName,
-      rating: reviewRating,
-      comment: reviewComment,
-      sizeFit: showSizeGuide ? reviewFit : undefined,
-    });
-    setReviewsMap(nextMap);
-    saveAllProductReviews(nextMap);
-    setReviewerName('');
-    setReviewRating(5);
-    setReviewComment('');
-    setReviewError(null);
-    setReviewSaved(true);
-    setTimeout(() => setReviewSaved(false), 3000);
   };
 
   return (
@@ -431,7 +409,7 @@ export function ProductDetailPage({
                     </>
                   ) : (
                     <span className="text-[#0A0A0A]/70 hover:underline">
-                      No reviews yet · Write a review
+                      No verified reviews yet
                     </span>
                   )}
                 </a>
@@ -692,9 +670,11 @@ export function ProductDetailPage({
                   Customer Reviews
                 </h2>
                 <p className="mt-1 text-[14px] text-[#0A0A0A]/70">
-                  {reviewSummary.count > 0
-                    ? `${reviewSummary.averageRating.toFixed(1)} out of 5 based on ${reviewSummary.count} review${reviewSummary.count === 1 ? '' : 's'}.`
-                    : 'No reviews yet for this product. Share your experience after ordering.'}
+                  {reviewsLoading
+                    ? 'Loading verified buyer reviews...'
+                    : reviewSummary.count > 0
+                    ? `${reviewSummary.averageRating.toFixed(1)} out of 5 based on ${reviewSummary.count} verified review${reviewSummary.count === 1 ? '' : 's'}.`
+                    : 'No verified reviews yet for this product.'}
                 </p>
               </div>
 
@@ -744,12 +724,21 @@ export function ProductDetailPage({
               {productReviews.length > 0 && (
                 <div className="divide-y divide-black/8">
                   {productReviews.map((review) => (
-                    <article key={review.id} className="py-4 first:pt-0 space-y-1.5">
+                    <article key={review.id} className="py-4 first:pt-0 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="text-[14px] font-semibold text-[#0A0A0A]">
                             {review.authorName}
                           </span>
+                          {review.verifiedBuyer && (
+                            <span
+                              data-testid="verified-buyer-badge"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[11.5px] font-semibold text-emerald-700"
+                            >
+                              <BadgeCheck className="w-3 h-3" />
+                              <span>Verified Buyer</span>
+                            </span>
+                          )}
                           {review.sizeFit && (
                             <span className="px-2 py-0.5 rounded-full bg-[#F5F4F0] text-[12px] font-medium text-[#0A0A0A]/75">
                               {review.sizeFit}
@@ -775,128 +764,73 @@ export function ProductDetailPage({
                       <p className="text-[14px] leading-[1.55] text-[#0A0A0A]/80">
                         {review.comment}
                       </p>
+                      {review.photoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setLightboxPhoto(review.photoUrl ?? null)}
+                          className="inline-block rounded-xl overflow-hidden border border-black/10 hover:opacity-90 transition-opacity cursor-pointer"
+                        >
+                          <img
+                            src={review.photoUrl}
+                            alt={`Customer photo by ${review.authorName}`}
+                            className="w-24 h-24 object-cover"
+                          />
+                        </button>
+                      )}
                     </article>
                   ))}
                 </div>
               )}
             </div>
 
-            {/* Right Write a Review Form */}
-            <form
-              onSubmit={handleSubmitReview}
-              data-testid="pdp-review-form"
-              className="lg:col-span-5 rounded-2xl bg-[#F5F4F0] p-5 space-y-4 self-start"
+            {/* Right Verified Buyers Only Notice */}
+            <div
+              data-testid="pdp-verified-review-policy"
+              className="lg:col-span-5 rounded-2xl bg-[#F5F4F0] border border-black/6 p-5 space-y-3 self-start"
             >
-              <h3 className="text-[16px] font-semibold text-[#0A0A0A]">
-                Write a review
-              </h3>
-
-              <div>
-                <span className="block text-[12px] font-medium text-[#0A0A0A]/75 mb-1.5">
-                  Rating
-                </span>
-                <div className="flex items-center gap-1">
-                  {[1, 2, 3, 4, 5].map((star) => (
-                    <button
-                      key={star}
-                      type="button"
-                      aria-label={`Rate ${star} out of 5 stars`}
-                      onClick={() => setReviewRating(star)}
-                      className="p-1 cursor-pointer"
-                    >
-                      <Star
-                        className={`w-5 h-5 transition-colors ${
-                          star <= reviewRating
-                            ? 'fill-[#F59E0B] text-[#F59E0B]'
-                            : 'text-black/20 hover:text-[#F59E0B]/60'
-                        }`}
-                      />
-                    </button>
-                  ))}
-                </div>
+              <div className="inline-flex items-center gap-2 text-[#01233E]">
+                <BadgeCheck className="w-5 h-5" />
+                <h3 className="text-[16px] font-semibold text-[#0A0A0A]">
+                  Verified Buyers Only
+                </h3>
               </div>
-
-              <div>
-                <label
-                  htmlFor="pdp-reviewer-name"
-                  className="block text-[12px] font-medium text-[#0A0A0A]/75 mb-1"
-                >
-                  Your name
-                </label>
-                <input
-                  id="pdp-reviewer-name"
-                  data-testid="pdp-reviewer-name"
-                  type="text"
-                  value={reviewerName}
-                  onChange={(e) => setReviewerName(e.target.value)}
-                  placeholder="e.g. Sajid Rahman"
-                  className="w-full h-10 rounded-xl bg-white border border-black/10 px-3 text-[13.5px] focus:outline-none focus:ring-2 focus:ring-[#01233E]/20"
-                />
-              </div>
-
-              {showSizeGuide && (
-                <div>
-                  <span className="block text-[12px] font-medium text-[#0A0A0A]/75 mb-1">
-                    How did it fit?
-                  </span>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(['Runs small', 'True to size', 'Runs large'] as const).map((fit) => (
-                      <button
-                        key={fit}
-                        type="button"
-                        onClick={() => setReviewFit(fit)}
-                        className={`h-8 rounded-lg text-[12px] font-medium border cursor-pointer transition-colors ${
-                          reviewFit === fit
-                            ? 'bg-[#01233E] text-white border-[#01233E]'
-                            : 'bg-white text-[#0A0A0A]/80 border-black/15 hover:text-[#0A0A0A]'
-                        }`}
-                      >
-                        {fit}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <label
-                  htmlFor="pdp-review-comment"
-                  className="block text-[12px] font-medium text-[#0A0A0A]/75 mb-1"
-                >
-                  Your review
-                </label>
-                <textarea
-                  id="pdp-review-comment"
-                  data-testid="pdp-review-comment"
-                  rows={3}
-                  value={reviewComment}
-                  onChange={(e) => setReviewComment(e.target.value)}
-                  placeholder="Share fabric feel, sizing accuracy, or delivery experience..."
-                  className="w-full rounded-xl bg-white border border-black/10 px-3 py-2 text-[13.5px] focus:outline-none focus:ring-2 focus:ring-[#01233E]/20"
-                />
-              </div>
-
-              {reviewError && (
-                <p role="alert" className="text-[12px] font-medium text-red-600">
-                  {reviewError}
-                </p>
-              )}
-              {reviewSaved && (
-                <p className="text-[12px] font-medium text-[#008060]">
-                  Thank you! Your review has been posted.
-                </p>
-              )}
-
-              <button
-                type="submit"
-                data-testid="pdp-review-submit"
-                className="w-full h-10 rounded-full bg-[#0A0A0A] hover:bg-[#01233E] text-white text-[13.5px] font-medium transition-colors cursor-pointer"
-              >
-                Post review
-              </button>
-            </form>
+              <p className="text-[13.5px] leading-[1.6] text-[#0A0A0A]/75">
+                To keep every review genuine, only customers whose order has been delivered can write a review.
+              </p>
+              <p className="text-[13px] leading-[1.55] text-[#0A0A0A]/65">
+                After your order is marked <span className="font-semibold text-[#0A0A0A]">Delivered</span>, you will receive a unique review link (or see a review prompt the next time you visit Gallery Sports).
+              </p>
+            </div>
           </div>
         </section>
+
+        {lightboxPhoto &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Review photo preview"
+              onClick={() => setLightboxPhoto(null)}
+              className="fixed inset-0 z-[90] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+            >
+              <button
+                type="button"
+                aria-label="Close photo preview"
+                onClick={() => setLightboxPhoto(null)}
+                className="absolute top-5 right-5 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+              <img
+                src={lightboxPhoto}
+                alt="Verified buyer review photo"
+                onClick={(e) => e.stopPropagation()}
+                className="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl"
+              />
+            </div>,
+            document.body
+          )}
 
         {/* Related Gear */}
         {fallbackRelated.length > 0 && (

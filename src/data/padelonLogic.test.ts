@@ -2738,7 +2738,7 @@ test('Draft order totals, live conversion, and hub stock deduction synchronize c
   ];
 
   assert.equal(nextDraftNumber(sampleDrafts), '#D109');
-  assert.equal(nextLiveOrderId(DEMO_SEED_ORDERS), 'PDL-1043');
+  assert.match(nextLiveOrderId(DEMO_SEED_ORDERS), /^GS-[A-Z0-9]{5}$/);
 
   const totals = calculateDraftTotals({
     items: [
@@ -4837,7 +4837,7 @@ test('Shop UX fixes: explicit clothing size selection, size guide L/XL/XXL only,
   assert.ok(speedoShirt);
   assert.equal(requiresExplicitSizeSelection(speedoShirt), true);
 
-  // Single-variant accessories & non-apparel board sizes do not force apparel size selection
+  // Single-variant accessories do not force size selection; multi-size items (including Small/Medium/Large) do
   const tennisBall = DEFAULT_SITE_CONTENT.shopPage.products.find(
     (p) => p.id === 'custom-product-1796665007215'
   );
@@ -4849,7 +4849,7 @@ test('Shop UX fixes: explicit clothing size selection, size guide L/XL/XXL only,
       category: 'outdoor',
       variants: ['Small', 'Medium', 'Large'],
     }),
-    false
+    true
   );
 
   // 2. Size guides exclude unsold S and M rows and keep L, XL, XXL

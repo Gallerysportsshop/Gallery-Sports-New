@@ -22,7 +22,10 @@ import {
   validateCheckoutField,
   validateCheckoutForm,
 } from '../data/shopData';
-import type { CustomerOrderRecord } from '../data/orderStatusCore';
+import {
+  type CustomerOrderRecord,
+  generateRandomOrderId,
+} from '../data/orderStatusCore';
 import {
   BANGLADESH_DISTRICTS,
   DEFAULT_SHIPPING_SETTINGS,
@@ -284,9 +287,8 @@ export function CartDrawer({
       return;
     }
 
-    const orderNum = Math.floor(1000 + Math.random() * 9000);
     const nextConfirmation: OrderConfirmation = {
-      orderId: `PDL-${orderNum}`,
+      orderId: generateRandomOrderId(),
       customerName: formValues.fullName.trim(),
       email: formValues.email.trim(),
       phone: formValues.phone.trim(),

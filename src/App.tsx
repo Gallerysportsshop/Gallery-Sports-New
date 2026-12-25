@@ -8,17 +8,20 @@ import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { CartDrawer } from './components/CartDrawer';
 import { CmsAuthGate, CmsAuthSession } from './components/CmsAuthGate';
 import { CmsPortal } from './components/CmsPortal';
+import { DeliveredReviewPopup } from './components/DeliveredReviewPopup';
 import { FeaturedProductsSection } from './components/FeaturedProductsSection';
 import { ContactPage } from './components/ContactPage';
 import { FaqSection } from './components/FaqSection';
 import { HeroSection } from './components/HeroSection';
 import { HowToJoinSection } from './components/HowToJoinSection';
 import { Navbar } from './components/Navbar';
+import { NotFoundPage } from './components/NotFoundPage';
 import { PageTransitionProvider, usePageTransition } from './components/PageTransitionCurtain';
 import { PolicyPage } from './components/PolicyPage';
 import { ProductDetailPage } from './components/ProductDetailPage';
 import { ProductSearchModal } from './components/ProductSearchModal';
 import { CustomerPortalModal } from './components/CustomerPortalModal';
+import { ReviewInvitePage } from './components/ReviewInvitePage';
 import { ServicesSection } from './components/ServicesSection';
 import { ShopPage } from './components/ShopPage';
 import { SmoothScrollProvider, useSmoothScroll } from './components/SmoothScrollManager';
@@ -39,6 +42,7 @@ import {
   buildProductPath,
   parseProductIdFromPath,
 } from './data/productReviewsLogic';
+import { resolveProductFromSlugOrId } from './data/productSlugs';
 import {
   CustomerOrderRecord,
   CustomerProfile,
@@ -66,26 +70,34 @@ type AppRoute =
   | 'shop'
   | 'product-detail'
   | 'track-order'
+  | 'review'
   | 'contact'
   | 'cms'
   | 'privacy-policy'
   | 'delivery-policy'
-  | 'return-policy';
+  | 'return-policy'
+  | 'not-found';
 
 const CART_STORAGE_KEY = 'padelon_cart_v1';
 const ORDERS_STORAGE_KEY = 'padelon_orders_v1';
 
 function resolveRouteFromPath(pathname: string): AppRoute {
-  if (pathname.endsWith('/cms')) return 'cms';
-  if (pathname.endsWith('/contact')) return 'contact';
-  if (pathname.endsWith('/about')) return 'about';
-  if (pathname.includes('/track-order')) return 'track-order';
-  if (parseProductIdFromPath(pathname)) return 'product-detail';
-  if (pathname.endsWith('/shop')) return 'shop';
-  if (pathname.endsWith('/privacy-policy')) return 'privacy-policy';
-  if (pathname.endsWith('/delivery-policy')) return 'delivery-policy';
-  if (pathname.endsWith('/return-policy')) return 'return-policy';
-  return 'home';
+  const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname || '/';
+  const lower = normalized.toLowerCase();
+  if (lower === '/' || lower === '/home') return 'home';
+  if (lower === '/cms') return 'cms';
+  if (lower === '/contact') return 'contact';
+  if (lower === '/about') return 'about';
+  if (lower === '/track-order') return 'track-order';
+  if (lower === '/review') return 'review';
+  if (lower === '/shop') return 'shop';
+  if (lower === '/privacy-policy') return 'privacy-policy';
+  if (lower === '/delivery-policy') return 'delivery-policy';
+  if (lower === '/return-policy') return 'return-policy';
+  if (/^\/shop\/[^/]+$/i.test(normalized) && parseProductIdFromPath(normalized)) {
+    return 'product-detail';
+  }
+  return 'not-found';
 }
 
 function RouteScrollReset({ resetKey }: { resetKey: string }) {
@@ -175,6 +187,20 @@ function AppShell() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
+  // Automatically normalize legacy product IDs/slugs (e.g., chess/pickleball or custom-product-*) to clean canonical URLs
+  useEffect(() => {
+    if (route !== 'product-detail' || !activeProductId) return;
+    const match = resolveProductFromSlugOrId(activeProductId, content.shopPage.products);
+    if (!match) return;
+    const canonicalPath = buildProductPath(match.product.id, match.product.name);
+    if (match.product.id !== activeProductId) {
+      setActiveProductId(match.product.id);
+    }
+    if (window.location.pathname !== canonicalPath) {
+      window.history.replaceState({}, '', `${canonicalPath}${window.location.search}`);
+    }
+  }, [route, activeProductId, content.shopPage.products]);
+
   useEffect(() => {
     const onAdminShortcutKeyDown = (e: KeyboardEvent) => {
       if (!shouldTriggerAdminShortcut(e, document.activeElement)) return;
@@ -258,7 +284,12 @@ function AppShell() {
     }
 
     if (nextRoute === 'product-detail' && activeProductId) {
-      window.history.pushState({}, '', buildProductPath(activeProductId));
+      const targetProd = content.shopPage.products.find((p) => p.id === activeProductId);
+      window.history.pushState(
+        {},
+        '',
+        buildProductPath(activeProductId, targetProd?.name)
+      );
       window.scrollTo(0, 0);
       return;
     }
@@ -342,7 +373,7 @@ function AppShell() {
       setActiveProductId(product.id);
       setPendingShopProductId(null);
       setRoute('product-detail');
-      window.history.pushState({}, '', buildProductPath(product.id));
+      window.history.pushState({}, '', buildProductPath(product.id, product.name));
       window.scrollTo(0, 0);
     });
   };
@@ -567,7 +598,11 @@ function AppShell() {
       <RouteScrollReset resetKey={`${route}:${activeProductId ?? ''}:${transitionCount}`} />
       <div
         className={`min-h-screen overflow-x-clip text-[#0A0A0A] ${
-          route === 'shop' || route === 'product-detail' || route === 'track-order'
+          route === 'shop' ||
+          route === 'product-detail' ||
+          route === 'track-order' ||
+          route === 'review' ||
+          route === 'not-found'
             ? 'bg-[#F5F4F0]'
             : 'bg-white'
         }`}
@@ -669,6 +704,28 @@ function AppShell() {
               onNavigate={(r, h) => navigate(r, h)}
             />
           </>
+        ) : route === 'review' ? (
+          <>
+            <ReviewInvitePage
+              onGoToShop={() => navigate('shop')}
+              onGoToTrackOrder={() => navigate('track-order')}
+            />
+            <BottomCtaAndFooter
+              showCtaBanner={false}
+              onNavigate={(r, h) => navigate(r, h)}
+            />
+          </>
+        ) : route === 'not-found' ? (
+          <>
+            <NotFoundPage
+              onGoToShop={() => navigate('shop')}
+              onGoHome={() => navigate('home')}
+            />
+            <BottomCtaAndFooter
+              showCtaBanner={false}
+              onNavigate={(r, h) => navigate(r, h)}
+            />
+          </>
         ) : route === 'privacy-policy' ||
           route === 'delivery-policy' ||
           route === 'return-policy' ? (
@@ -755,6 +812,16 @@ function AppShell() {
         }}
         onOpenSearch={() => setSearchOpen(true)}
         onOpenCustomerPortal={() => setCustomerPortalOpen(true)}
+      />
+
+      <DeliveredReviewPopup
+        customerOrders={orders}
+        suppress={route === 'review'}
+        onOpenReviewLink={(relativePath) => {
+          window.history.pushState({}, '', relativePath);
+          setRoute('review');
+          window.scrollTo(0, 0);
+        }}
       />
       </div>
     </SmoothScrollProvider>

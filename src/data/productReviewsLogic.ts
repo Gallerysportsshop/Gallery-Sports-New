@@ -1,3 +1,5 @@
+import { buildCleanProductPath } from './productSlugs.ts';
+
 export interface ProductReviewItem {
   id: string;
   productId: string;
@@ -5,6 +7,8 @@ export interface ProductReviewItem {
   rating: number;
   comment: string;
   sizeFit?: 'Runs small' | 'True to size' | 'Runs large';
+  photoUrl?: string;
+  verifiedBuyer?: boolean;
   createdAt: string;
 }
 
@@ -30,6 +34,29 @@ export interface BottomSizeChartRow {
   lengthCm: string;
 }
 
+/**
+ * Single configuration point for an optional photo-review discount incentive.
+ * Disabled by default with no invented discount amount — update here once decided.
+ */
+export const PHOTO_REVIEW_DISCOUNT_CONFIG: {
+  enabled: boolean;
+  type: 'percent' | 'fixed';
+  amount: number | null;
+  label: string;
+} = {
+  enabled: false,
+  type: 'percent',
+  amount: null,
+  label: '',
+};
+
+export const MAX_REVIEW_PHOTO_BYTES = 1_500_000;
+export const ALLOWED_REVIEW_PHOTO_MIME_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+] as const;
+
 export const PRODUCT_REVIEWS_STORAGE_KEY = 'gallery_sports_product_reviews_v1';
 
 export const APPAREL_SIZE_CHART: readonly SizeChartRow[] = [
@@ -44,9 +71,8 @@ export const BOTTOMS_SIZE_CHART: readonly BottomSizeChartRow[] = [
   { size: 'XXL', waistIn: '36–38"', lengthIn: '21" / 40"', waistCm: '91–97 cm', lengthCm: '53 / 102 cm' },
 ];
 
-export function buildProductPath(productId: string): string {
-  const clean = productId.trim();
-  return clean ? `/shop/${encodeURIComponent(clean)}` : '/shop';
+export function buildProductPath(productId: string, productName?: string): string {
+  return buildCleanProductPath(productId, productName);
 }
 
 export function parseProductIdFromPath(pathname: string): string | null {
@@ -76,6 +102,9 @@ export function shouldShowApparelSizeGuide(product: {
   return product.variants.some((v) => /^(XS|S|M|L|XL|XXL|2XL|3XL)$/i.test(v.trim()));
 }
 
+const EXPLICIT_SIZE_VARIANT_PATTERN =
+  /^(XS|S|M|L|XL|XXL|XXXL|2XL|3XL|4XL|SM|MD|LG|Small|Medium|Large|Extra\s+Large)$/i;
+
 export function requiresExplicitSizeSelection(product: {
   name: string;
   category: string;
@@ -84,13 +113,9 @@ export function requiresExplicitSizeSelection(product: {
   if (!Array.isArray(product.variants) || product.variants.length <= 1) {
     return false;
   }
-  const hasApparelLetterSizes = product.variants.some((v) =>
-    /^(XS|S|M|L|XL|XXL|2XL|3XL)$/i.test(v.trim())
+  return product.variants.some((v) =>
+    EXPLICIT_SIZE_VARIANT_PATTERN.test(v.trim())
   );
-  if (!hasApparelLetterSizes) {
-    return false;
-  }
-  return product.category === 'clothing' || shouldShowApparelSizeGuide(product);
 }
 
 export function clampReviewRating(rating: unknown): number {
@@ -119,19 +144,59 @@ export function computeReviewSummary(
   };
 }
 
+export function validateReviewPhotoDataUrl(
+  rawUrl: unknown
+): { ok: true; value: string | undefined } | { ok: false; error: string } {
+  if (rawUrl === undefined || rawUrl === null || rawUrl === '') {
+    return { ok: true, value: undefined };
+  }
+  if (typeof rawUrl !== 'string') {
+    return { ok: false, error: 'Invalid photo format.' };
+  }
+  const trimmed = rawUrl.trim();
+  const match = trimmed.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+  if (!match) {
+    return {
+      ok: false,
+      error: 'Only JPG, PNG, or WebP photos are allowed.',
+    };
+  }
+  const base64Payload = match[2];
+  const paddingBytes = base64Payload.endsWith('==') ? 2 : base64Payload.endsWith('=') ? 1 : 0;
+  const approxBytes = Math.floor((base64Payload.length * 3) / 4) - paddingBytes;
+  if (approxBytes <= 0) {
+    return { ok: false, error: 'Uploaded photo appears empty.' };
+  }
+  if (approxBytes > MAX_REVIEW_PHOTO_BYTES) {
+    return { ok: false, error: 'Photo must be 1.5 MB or smaller.' };
+  }
+  return { ok: true, value: trimmed };
+}
+
 export function validateProductReviewInput(input: {
   authorName: string;
   rating: number;
   comment: string;
+  photoUrl?: string;
 }): { ok: true } | { ok: false; error: string } {
   if (!input.authorName.trim() || input.authorName.trim().length < 2) {
     return { ok: false, error: 'Please enter your name (at least 2 characters).' };
+  }
+  if (input.authorName.trim().length > 60) {
+    return { ok: false, error: 'Name must be 60 characters or fewer.' };
   }
   if (!Number.isFinite(input.rating) || input.rating < 1 || input.rating > 5) {
     return { ok: false, error: 'Please choose a star rating from 1 to 5.' };
   }
   if (!input.comment.trim() || input.comment.trim().length < 8) {
     return { ok: false, error: 'Please write a short review (at least 8 characters).' };
+  }
+  if (input.comment.trim().length > 1000) {
+    return { ok: false, error: 'Review must be 1,000 characters or fewer.' };
+  }
+  const photoCheck = validateReviewPhotoDataUrl(input.photoUrl);
+  if (!photoCheck.ok) {
+    return photoCheck;
   }
   return { ok: true };
 }
@@ -168,6 +233,8 @@ export function addProductReviewRecord(
     rating: number;
     comment: string;
     sizeFit?: ProductReviewItem['sizeFit'];
+    photoUrl?: string;
+    verifiedBuyer?: boolean;
   },
   now = new Date()
 ): Record<string, ProductReviewItem[]> {
@@ -179,6 +246,8 @@ export function addProductReviewRecord(
     rating: clampReviewRating(input.rating),
     comment: input.comment.trim(),
     sizeFit: input.sizeFit,
+    ...(input.photoUrl ? { photoUrl: input.photoUrl } : {}),
+    ...(input.verifiedBuyer ? { verifiedBuyer: true } : {}),
     createdAt: now.toLocaleDateString('en-US', {
       month: 'short',
       day: 'numeric',

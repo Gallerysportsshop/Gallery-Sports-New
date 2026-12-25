@@ -7,6 +7,8 @@ import {
   buildInitialStageDates,
   formatPathaoStatusLabel,
   formatRedxStatusLabel,
+  generateRandomOrderId,
+  isRandomOrderId,
   mapPathaoStatusToOrderStatus,
   mapRedxStatusToOrderStatus,
   normalizeOrderId,
@@ -270,11 +272,16 @@ export interface OrderDetailsPatch {
   activityActor?: string;
 }
 
-export function sanitizeNewOrderPayload(raw: unknown): CustomerOrderRecord | null {
+export function sanitizeNewOrderPayload(
+  raw: unknown,
+  fallbackOrderId?: string
+): CustomerOrderRecord | null {
   if (!raw || typeof raw !== 'object') return null;
   const payload = raw as Record<string, unknown>;
 
-  const rawOrderId = typeof payload.orderId === 'string' ? normalizeOrderId(payload.orderId) : '';
+  const rawOrderId =
+    (typeof payload.orderId === 'string' && normalizeOrderId(payload.orderId)) ||
+    (fallbackOrderId ? normalizeOrderId(fallbackOrderId) : '');
   const customerName = typeof payload.customerName === 'string' ? payload.customerName.trim().slice(0, 120) : '';
   const email = typeof payload.email === 'string' ? payload.email.trim().slice(0, 160) : '';
   const phone = typeof payload.phone === 'string' ? payload.phone.trim().slice(0, 40) : '';
@@ -481,12 +488,34 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
     syncOrdersToGitHubIfConfigured(orders, env, fetchImpl, commitMessage);
 
   const createOrder = (rawPayload: unknown): CustomerOrderRecord | null => {
-    const sanitized = sanitizeNewOrderPayload(rawPayload);
+    const existingIds = orders.map((o) => normalizeOrderId(o.orderId));
+    const existingSet = new Set(existingIds);
+    const incomingRaw =
+      rawPayload && typeof rawPayload === 'object'
+        ? (rawPayload as Record<string, unknown>).orderId
+        : undefined;
+    const incomingNormalized =
+      typeof incomingRaw === 'string' ? normalizeOrderId(incomingRaw) : '';
+
+    // Enforce unique, random non-sequential GS-XXXXX IDs on all new orders
+    const shouldGenerateFresh =
+      !incomingNormalized ||
+      !isRandomOrderId(incomingNormalized) ||
+      existingSet.has(incomingNormalized);
+
+    const payloadWithSafeId =
+      rawPayload && typeof rawPayload === 'object'
+        ? {
+            ...(rawPayload as Record<string, unknown>),
+            orderId: shouldGenerateFresh
+              ? generateRandomOrderId(existingIds)
+              : incomingNormalized,
+          }
+        : rawPayload;
+
+    const sanitized = sanitizeNewOrderPayload(payloadWithSafeId);
     if (!sanitized) return null;
-    orders = [
-      sanitized,
-      ...orders.filter((o) => normalizeOrderId(o.orderId) !== sanitized.orderId),
-    ];
+    orders = [sanitized, ...orders];
     persist();
     return sanitized;
   };

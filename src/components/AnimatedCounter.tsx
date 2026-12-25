@@ -16,10 +16,14 @@ export function AnimatedCounter({
 }: AnimatedCounterProps) {
   const ref = useRef<HTMLSpanElement>(null);
   const isInView = useInView(ref, { once: true, amount: 0.25 });
-  const [displayValue, setDisplayValue] = useState(0);
+  const [displayValue, setDisplayValue] = useState(target);
 
   useEffect(() => {
-    if (!isInView) return;
+    setDisplayValue(target);
+  }, [target]);
+
+  useEffect(() => {
+    if (!isInView || target <= 0) return;
 
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
@@ -31,15 +35,20 @@ export function AnimatedCounter({
     }
 
     let frameId = 0;
-    const duration = 1100;
+    const duration = 900;
     const startTime = performance.now();
+    // Start from a non-zero floor so the visible statistic never flashes 0
+    const minNonZero = decimals > 0 ? Math.min(target, 0.1) : Math.min(target, 1);
+    const startValue = Math.max(minNonZero, target * 0.72);
+    setDisplayValue(startValue);
 
     const step = (now: number) => {
       const elapsed = now - startTime;
       const progress = Math.min(elapsed / duration, 1);
       // Ease out cubic
       const eased = 1 - Math.pow(1 - progress, 3);
-      setDisplayValue(target * eased);
+      const next = startValue + (target - startValue) * eased;
+      setDisplayValue(Math.max(minNonZero, Math.min(target, next)));
       if (progress < 1) {
         frameId = requestAnimationFrame(step);
       } else {
@@ -49,12 +58,13 @@ export function AnimatedCounter({
 
     frameId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frameId);
-  }, [isInView, target]);
+  }, [isInView, target, decimals]);
 
+  const safeValue = target > 0 ? Math.max(decimals > 0 ? 0.1 : 1, displayValue) : displayValue;
   const formatted =
     decimals > 0
-      ? displayValue.toFixed(decimals)
-      : Math.round(displayValue).toLocaleString('en-US');
+      ? safeValue.toFixed(decimals)
+      : Math.round(safeValue).toLocaleString('en-US');
 
   return (
     <span ref={ref} className={`tabular-nums ${className}`}>

@@ -1,11 +1,24 @@
 {
+  "redirects": [
+    { "source": "/shop/padelon-orbit-pickleball-duo", "destination": "/shop/ub-folding-magnetic-chess-board", "permanent": true },
+    { "source": "/shop/custom-product-1796923212530", "destination": "/shop/speedo-full-sleeve-compression-skin-t-shirt-black", "permanent": true },
+    { "source": "/shop/custom-product-1796922850491", "destination": "/shop/speedo-full-length-compression-skin-leggings-black", "permanent": true },
+    { "source": "/shop/custom-product-1796921253755", "destination": "/shop/speedo-compression-skin-shorts-black", "permanent": true },
+    { "source": "/shop/custom-product-1796911640948", "destination": "/shop/pro-young-single-table-tennis-bat-boxed", "permanent": true },
+    { "source": "/shop/custom-product-1796911233147", "destination": "/shop/ninja-3-star-table-tennis-ball-pack-of-3", "permanent": true },
+    { "source": "/shop/custom-product-1796910941065", "destination": "/shop/uno-regular-edition-card-game", "permanent": true },
+    { "source": "/shop/custom-product-1796910685728", "destination": "/shop/uno-show-em-no-mercy-card-game", "permanent": true },
+    { "source": "/shop/custom-product-1796910142624", "destination": "/shop/naruto-shippuden-uno-card-game-collector-edition", "permanent": true },
+    { "source": "/shop/custom-product-1796666217094", "destination": "/shop/pro-young-table-tennis-racket-set-2-paddles-3-balls", "permanent": true },
+    { "source": "/shop/custom-product-1796665007215", "destination": "/shop/dunlop-pro-all-court-tennis-ball-3-ball-jar", "permanent": true }
+  ],
   "rewrites": [
     {
       "source": "/api/(.*)",
       "destination": "/api/index"
     },
     {
-      "source": "/((?!api/|assets/|src/assets/|favicon.ico).*)",
+      "source": "/((?!api/|assets/|src/assets/|favicon.ico|robots.txt|sitemap.xml).*)",
       "destination": "/index.html"
     }
   ]
