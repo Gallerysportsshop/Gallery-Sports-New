@@ -6,6 +6,7 @@ import {
   useRef,
 } from 'react';
 import { type MotionValue, useReducedMotion } from 'motion/react';
+import { formatTakaPrice } from '../data/shopData';
 
 const BARCODE_BARS = [1.5, 1, 2, 1, 1.5, 1, 2, 1, 1.2] as const;
 
@@ -244,12 +245,20 @@ export const HangingPriceTag = forwardRef<HangingPriceTagHandle, HangingPriceTag
 
               <div className="flex flex-col items-center leading-none">
                 {hasDiscount && (
-                  <span className="text-[9.5px] font-medium text-[#0A0A0A]/55 line-through tabular-nums mb-0.5">
-                    ৳{originalPrice}
+                  <span className="text-[10px] font-medium text-[#0A0A0A]/75 line-through tabular-nums mb-0.5 whitespace-nowrap">
+                    {formatTakaPrice(originalPrice)}
                   </span>
                 )}
-                <span className="text-[15.5px] font-bold leading-none tracking-[-0.03em] text-[#0A0A0A] tabular-nums">
-                  ৳{price}
+                <span
+                  className={`${
+                    formatTakaPrice(price).length >= 6
+                      ? 'text-[12px]'
+                      : formatTakaPrice(price).length >= 5
+                      ? 'text-[13.5px]'
+                      : 'text-[15.5px]'
+                  } font-bold leading-none tracking-[-0.03em] text-[#0A0A0A] tabular-nums whitespace-nowrap`}
+                >
+                  {formatTakaPrice(price)}
                 </span>
               </div>
 

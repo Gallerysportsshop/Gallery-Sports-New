@@ -38,6 +38,7 @@ import {
   DEFAULT_WHATSAPP_ORDER_NUMBER,
   type ShopProduct,
   buildWhatsAppTeamKitsUrl,
+  formatTakaPrice,
   isProductInStock,
   resolveProductStock,
 } from '../data/shopData';
@@ -307,7 +308,7 @@ export function ProductDetailPage({
       <div className="max-w-[1200px] mx-auto px-5 sm:px-8 lg:px-10">
         {/* Top Breadcrumb & Share Row */}
         <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-          <div className="flex items-center gap-2 text-[13px] text-[#0A0A0A]/60">
+          <div className="flex items-center gap-2 text-[13px] text-[#0A0A0A]/75">
             <button
               type="button"
               data-testid="pdp-back-to-shop"
@@ -386,7 +387,7 @@ export function ProductDetailPage({
             className="lg:col-span-6 rounded-3xl bg-white border border-black/8 p-6 sm:p-8 shadow-[0_2px_16px_rgba(0,0,0,0.03)] space-y-6"
           >
             <div>
-              <p className="text-[12px] font-medium uppercase tracking-[0.06em] text-[#0A0A0A]/55">
+              <p className="text-[12.5px] font-medium uppercase tracking-[0.06em] text-[#0A0A0A]/70">
                 {categoryMeta?.label ?? product.category} · {product.edition}
               </p>
               <h1 className="mt-2 text-[28px] sm:text-[34px] font-medium leading-[1.12] tracking-[-0.028em] text-[#0A0A0A]">
@@ -400,11 +401,11 @@ export function ProductDetailPage({
                     data-testid="pdp-price"
                     className="inline-flex items-center px-3.5 py-1 rounded-xl bg-[#FFFE54] text-[22px] font-semibold tabular-nums text-[#0A0A0A]"
                   >
-                    ৳{pricing.finalPrice}
+                    {formatTakaPrice(pricing.finalPrice)}
                   </span>
                   {pricing.hasDiscount && (
-                    <span className="text-[15px] text-[#0A0A0A]/45 line-through tabular-nums">
-                      ৳{pricing.originalPrice}
+                    <span className="text-[15px] text-[#0A0A0A]/65 line-through tabular-nums">
+                      {formatTakaPrice(pricing.originalPrice)}
                     </span>
                   )}
                 </div>
@@ -418,18 +419,18 @@ export function ProductDetailPage({
                     className={`w-4 h-4 ${
                       reviewSummary.count > 0
                         ? 'fill-[#F59E0B] text-[#F59E0B]'
-                        : 'text-black/25'
+                        : 'text-black/35'
                     }`}
                   />
                   {reviewSummary.count > 0 ? (
                     <>
                       <span className="tabular-nums">{reviewSummary.averageRating.toFixed(1)}</span>
-                      <span className="text-[#0A0A0A]/50">
+                      <span className="text-[#0A0A0A]/70">
                         ({reviewSummary.count} review{reviewSummary.count === 1 ? '' : 's'})
                       </span>
                     </>
                   ) : (
-                    <span className="text-[#0A0A0A]/60 hover:underline">
+                    <span className="text-[#0A0A0A]/70 hover:underline">
                       No reviews yet · Write a review
                     </span>
                   )}
@@ -455,8 +456,8 @@ export function ProductDetailPage({
                       sizeError
                         ? 'text-red-600'
                         : activeVariant
-                        ? 'text-[#0A0A0A]/70'
-                        : 'text-[#0A0A0A]/50'
+                        ? 'text-[#0A0A0A]/75'
+                        : 'text-[#0A0A0A]/70'
                     }`}
                   >
                     {activeVariant || 'Select a size'}
@@ -584,7 +585,7 @@ export function ProductDetailPage({
                   }`}
                 >
                   {inStock
-                    ? `Add to Bag · ৳${pricing.finalPrice * effectiveQty}`
+                    ? `Add to Bag · ${formatTakaPrice(pricing.finalPrice * effectiveQty)}`
                     : 'Out of Stock'}
                 </button>
               </div>
@@ -603,10 +604,10 @@ export function ProductDetailPage({
             {/* Key Specs */}
             {visibleSpecs.length > 0 && (
               <div className="pt-5 border-t border-black/8">
-                <h2 className="text-[13px] font-semibold uppercase tracking-[0.06em] text-[#0A0A0A]/55 mb-3">
+                <h2 className="text-[13px] font-semibold uppercase tracking-[0.06em] text-[#0A0A0A]/75 mb-3">
                   Key Highlights
                 </h2>
-                <ul className="space-y-2 text-[13.5px] text-[#0A0A0A]/80">
+                <ul className="space-y-2 text-[14px] text-[#0A0A0A]/85">
                   {visibleSpecs.map((spec, idx) => (
                     <li key={`${spec}-${idx}`} className="flex items-start gap-2.5">
                       <Check className="w-4 h-4 text-[#01233E] shrink-0 mt-0.5" />
@@ -622,7 +623,7 @@ export function ProductDetailPage({
               data-testid="pdp-delivery-exchange-info"
               className="pt-5 border-t border-black/8 space-y-3"
             >
-              <div className="rounded-2xl bg-[#F5F4F0] p-4 space-y-2.5 text-[12.5px] text-[#0A0A0A]/80">
+              <div className="rounded-2xl bg-[#F5F4F0] p-4 space-y-2.5 text-[13.5px] text-[#0A0A0A]/85">
                 <div className="flex items-start gap-2.5">
                   <Truck className="w-4 h-4 text-[#01233E] shrink-0 mt-0.5" />
                   <div className="space-y-0.5">
@@ -630,14 +631,14 @@ export function ProductDetailPage({
                       Delivery Charge &amp; Estimated Time
                     </p>
                     <p>
-                      Inside Dhaka Metro: <span className="font-medium text-[#0A0A0A]">৳{insideDhakaRate}</span> · 24 to 48 hours
+                      Inside Dhaka Metro: <span className="font-medium text-[#0A0A0A]">{formatTakaPrice(insideDhakaRate)}</span> · 24 to 48 hours
                     </p>
                     <p>
-                      Outside Dhaka: <span className="font-medium text-[#0A0A0A]">৳{outsideDhakaRate}</span> · 48 to 72 hours
+                      Outside Dhaka: <span className="font-medium text-[#0A0A0A]">{formatTakaPrice(outsideDhakaRate)}</span> · 48 to 72 hours
                     </p>
                     {freeShippingRule.enabled && freeShippingRule.thresholdAmount > 0 && (
                       <p className="text-[#008060] font-medium">
-                        Free nationwide delivery on orders of ৳{freeShippingRule.thresholdAmount} or more.
+                        Free nationwide delivery on orders of {formatTakaPrice(freeShippingRule.thresholdAmount)} or more.
                       </p>
                     )}
                   </div>
@@ -690,7 +691,7 @@ export function ProductDetailPage({
                 <h2 className="text-[24px] font-medium tracking-[-0.025em] text-[#0A0A0A]">
                   Customer Reviews
                 </h2>
-                <p className="mt-1 text-[13.5px] text-[#0A0A0A]/60">
+                <p className="mt-1 text-[14px] text-[#0A0A0A]/70">
                   {reviewSummary.count > 0
                     ? `${reviewSummary.averageRating.toFixed(1)} out of 5 based on ${reviewSummary.count} review${reviewSummary.count === 1 ? '' : 's'}.`
                     : 'No reviews yet for this product. Share your experience after ordering.'}
@@ -732,7 +733,7 @@ export function ProductDetailPage({
                               style={{ width: `${pct}%` }}
                             />
                           </div>
-                          <span className="w-7 text-right text-[#0A0A0A]/55">{count}</span>
+                          <span className="w-7 text-right text-[#0A0A0A]/75">{count}</span>
                         </div>
                       );
                     })}
@@ -750,12 +751,12 @@ export function ProductDetailPage({
                             {review.authorName}
                           </span>
                           {review.sizeFit && (
-                            <span className="px-2 py-0.5 rounded-full bg-[#F5F4F0] text-[11px] font-medium text-[#0A0A0A]/70">
+                            <span className="px-2 py-0.5 rounded-full bg-[#F5F4F0] text-[12px] font-medium text-[#0A0A0A]/75">
                               {review.sizeFit}
                             </span>
                           )}
                         </div>
-                        <span className="text-[12px] text-[#0A0A0A]/50 tabular-nums">
+                        <span className="text-[12.5px] text-[#0A0A0A]/70 tabular-nums">
                           {review.createdAt}
                         </span>
                       </div>
@@ -844,10 +845,10 @@ export function ProductDetailPage({
                         key={fit}
                         type="button"
                         onClick={() => setReviewFit(fit)}
-                        className={`h-8 rounded-lg text-[11.5px] font-medium border cursor-pointer transition-colors ${
+                        className={`h-8 rounded-lg text-[12px] font-medium border cursor-pointer transition-colors ${
                           reviewFit === fit
                             ? 'bg-[#01233E] text-white border-[#01233E]'
-                            : 'bg-white text-[#0A0A0A]/75 border-black/10 hover:text-[#0A0A0A]'
+                            : 'bg-white text-[#0A0A0A]/80 border-black/15 hover:text-[#0A0A0A]'
                         }`}
                       >
                         {fit}
@@ -943,7 +944,7 @@ export function ProductDetailPage({
                         {item.name}
                       </span>
                       <span className="text-[14.5px] font-semibold tabular-nums shrink-0">
-                        ৳{itemPrice.finalPrice}
+                        {formatTakaPrice(itemPrice.finalPrice)}
                       </span>
                     </div>
                   </button>
@@ -957,11 +958,11 @@ export function ProductDetailPage({
       {/* Mobile Sticky Bottom Buy Bar */}
       <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-black/10 px-4 py-3 flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[12px] text-[#0A0A0A]/55 truncate">
+          <p className="text-[12px] text-[#0A0A0A]/70 truncate">
             {activeVariant || 'Select a size'}
           </p>
           <p className="text-[16px] font-semibold tabular-nums">
-            ৳{pricing.finalPrice * effectiveQty}
+            {formatTakaPrice(pricing.finalPrice * effectiveQty)}
           </p>
         </div>
         <button
@@ -1014,7 +1015,7 @@ export function ProductDetailPage({
                       <h3 className="text-[20px] font-semibold tracking-[-0.02em]">
                         Size Guide
                       </h3>
-                      <p className="text-[12.5px] text-[#0A0A0A]/60">
+                      <p className="text-[13px] text-[#0A0A0A]/70">
                         Standard athletic fit measurements. Size up for a looser feel.
                       </p>
                     </div>
@@ -1033,8 +1034,8 @@ export function ProductDetailPage({
                       <button
                         type="button"
                         onClick={() => setSizeTab('tops')}
-                        className={`px-3 py-1.5 rounded-md text-[12px] font-medium cursor-pointer ${
-                          sizeTab === 'tops' ? 'bg-[#01233E] text-white' : 'text-[#0A0A0A]/70'
+                        className={`px-3 py-1.5 rounded-md text-[12.5px] font-medium cursor-pointer ${
+                          sizeTab === 'tops' ? 'bg-[#01233E] text-white' : 'text-[#0A0A0A]/75'
                         }`}
                       >
                         Jerseys &amp; Tops
@@ -1042,8 +1043,8 @@ export function ProductDetailPage({
                       <button
                         type="button"
                         onClick={() => setSizeTab('bottoms')}
-                        className={`px-3 py-1.5 rounded-md text-[12px] font-medium cursor-pointer ${
-                          sizeTab === 'bottoms' ? 'bg-[#01233E] text-white' : 'text-[#0A0A0A]/70'
+                        className={`px-3 py-1.5 rounded-md text-[12.5px] font-medium cursor-pointer ${
+                          sizeTab === 'bottoms' ? 'bg-[#01233E] text-white' : 'text-[#0A0A0A]/75'
                         }`}
                       >
                         Shorts &amp; Leggings
@@ -1056,8 +1057,8 @@ export function ProductDetailPage({
                           key={unit}
                           type="button"
                           onClick={() => setSizeUnit(unit)}
-                          className={`px-2.5 py-1 rounded-md text-[12px] font-medium uppercase cursor-pointer ${
-                            sizeUnit === unit ? 'bg-white text-[#0A0A0A] shadow-xs' : 'text-[#0A0A0A]/60'
+                          className={`px-2.5 py-1 rounded-md text-[12.5px] font-medium uppercase cursor-pointer ${
+                            sizeUnit === unit ? 'bg-white text-[#0A0A0A] shadow-xs' : 'text-[#0A0A0A]/75'
                           }`}
                         >
                           {unit}

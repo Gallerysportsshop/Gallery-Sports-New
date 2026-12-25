@@ -3,6 +3,7 @@ import { Check, Layers, Plus, ShoppingBag } from 'lucide-react';
 import {
   type BundleCartComponent,
   type ShopProduct,
+  formatTakaPrice,
   resolveProductPrice,
 } from '../data/shopData';
 import {
@@ -136,11 +137,11 @@ export function StorefrontBundlesSection({
                   </div>
                   <div className="text-right shrink-0 tabular-nums">
                     <span className="text-[15px] font-bold text-[#0A0A0A]">
-                      ৳{combo.bundlePrice}
+                      {formatTakaPrice(combo.bundlePrice)}
                     </span>
                     {dynamicRegular > combo.bundlePrice && (
-                      <span className="block text-[11.5px] text-[#0A0A0A]/45 line-through">
-                        ৳{dynamicRegular}
+                      <span className="block text-[12px] text-[#0A0A0A]/70 line-through">
+                        {formatTakaPrice(dynamicRegular)}
                       </span>
                     )}
                   </div>
@@ -274,13 +275,13 @@ export function StorefrontBundlesSection({
                           {combo.bundle.title}
                         </h3>
                         {dynamicSavings > 0 && (
-                          <span className="px-2.5 py-0.5 rounded-full bg-[#D1F7C4] text-[#008060] text-[11.5px] font-semibold tabular-nums">
-                            Save ৳{dynamicSavings}
+                          <span className="px-2.5 py-0.5 rounded-full bg-[#D1F7C4] text-[#008060] text-[12px] font-semibold tabular-nums">
+                            Save {formatTakaPrice(dynamicSavings)}
                           </span>
                         )}
                       </div>
                       {combo.bundle.description && (
-                        <p className="mt-1 text-[13px] text-[#0A0A0A]/65">
+                        <p className="mt-1 text-[13.5px] text-[#0A0A0A]/75">
                           {combo.bundle.description}
                         </p>
                       )}
@@ -288,11 +289,11 @@ export function StorefrontBundlesSection({
 
                     <div className="text-right tabular-nums shrink-0">
                       <span className="inline-block px-3 py-1 rounded-xl bg-[#FFFE54] text-[16px] font-bold text-[#0A0A0A]">
-                        ৳{combo.bundlePrice}
+                        {formatTakaPrice(combo.bundlePrice)}
                       </span>
                       {dynamicRegular > combo.bundlePrice && (
-                        <span className="block mt-1 text-[12px] text-[#0A0A0A]/45 line-through">
-                          Regular ৳{dynamicRegular}
+                        <span className="block mt-1 text-[12.5px] text-[#0A0A0A]/70 line-through">
+                          Regular {formatTakaPrice(dynamicRegular)}
                         </span>
                       )}
                     </div>
@@ -343,8 +344,8 @@ export function StorefrontBundlesSection({
                                   </option>
                                 ))}
                               </select>
-                              <span className="text-[11px] text-[#0A0A0A]/55 tabular-nums">
-                                ৳{resolveProductPrice(product, activeVar)}
+                              <span className="text-[12px] text-[#0A0A0A]/75 tabular-nums">
+                                {formatTakaPrice(resolveProductPrice(product, activeVar))}
                               </span>
                             </div>
                           </div>

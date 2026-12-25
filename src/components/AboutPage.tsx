@@ -40,11 +40,11 @@ export function AboutPage({ onBookTour, onExploreShop }: AboutPageProps) {
             transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
             className="text-center max-w-[740px] mx-auto"
           >
-            <p className="text-[12px] tracking-[0.08em] text-[#0A0A0A]/60 mb-3">
+            <p className="text-[12.5px] tracking-[0.08em] text-[#0A0A0A]/70 mb-3">
               {aboutPage.eyebrow}
             </p>
             <h1 className="text-[36px] sm:text-[46px] md:text-[54px] leading-[1.08] tracking-[-0.03em] text-balance">
-              <span className="font-normal text-[#0A0A0A]/55">{aboutPage.headingMuted} </span>
+              <span className="font-normal text-[#0A0A0A]/70">{aboutPage.headingMuted} </span>
               <span className="font-medium text-[#0A0A0A] block">
                 {aboutPage.headingStrong}
                 <sup className="text-[19px] ml-0.5 font-normal">®</sup>
@@ -243,7 +243,7 @@ export function AboutPage({ onBookTour, onExploreShop }: AboutPageProps) {
                     className="rounded-[16px] bg-[#F4F6F8] border border-[#0A0A0A]/[0.06] p-5 md:p-6"
                   >
                     <div className="flex items-baseline gap-3">
-                      <span className="text-[12px] font-medium text-[#0A0A0A]/55">
+                      <span className="text-[12.5px] font-medium text-[#0A0A0A]/70">
                         {pillar.number}
                       </span>
                       <h3 className="text-[17px] font-medium tracking-[-0.02em] text-[#0A0A0A]">

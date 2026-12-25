@@ -247,14 +247,14 @@ export function BottomCtaAndFooter({
                 )}
               </a>
 
-              <p className="mt-5 max-w-[330px] text-[14.5px] leading-[1.6] text-[#0A0A0A]/60">
+              <p className="mt-5 max-w-[330px] text-[14.5px] leading-[1.6] text-[#0A0A0A]/75">
                 {global.footerDescription}
               </p>
 
               <a
                 href={`mailto:${footerEmail}`}
                 data-testid="footer-email-link"
-                className="mt-6 inline-flex items-center gap-2.5 text-[14px] font-medium text-[#0A0A0A]/60 hover:text-[#0A0A0A] transition-colors"
+                className="mt-6 inline-flex items-center gap-2.5 text-[14px] font-medium text-[#0A0A0A]/80 hover:text-[#0A0A0A] transition-colors"
               >
                 <Mail className="w-4 h-4 shrink-0" strokeWidth={1.85} aria-hidden="true" />
                 <span>{footerEmail}</span>
@@ -263,7 +263,7 @@ export function BottomCtaAndFooter({
 
             {/* Second Column: Tracked Navigation List */}
             <StaggerItem y={16} className="md:col-span-2 flex flex-col items-start">
-              <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-[#0A0A0A]/45 mb-4">
+              <p className="text-[12px] font-semibold uppercase tracking-[0.12em] text-[#0A0A0A]/75 mb-4">
                 Navigation
               </p>
               <nav aria-label="Footer navigation" className="flex flex-col items-start gap-2.5">
@@ -292,7 +292,7 @@ export function BottomCtaAndFooter({
 
             {/* Third Column: Store Policies matching reference section */}
             <StaggerItem y={16} className="md:col-span-3 flex flex-col items-start">
-              <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-[#0A0A0A]/45 mb-4">
+              <p className="text-[12px] font-semibold uppercase tracking-[0.12em] text-[#0A0A0A]/75 mb-4">
                 Policies
               </p>
               <nav
@@ -319,7 +319,7 @@ export function BottomCtaAndFooter({
 
             {/* Right Column: Tracked Connect Social Icon Buttons */}
             <StaggerItem y={16} className="sm:col-span-2 md:col-span-3 flex flex-col items-start">
-              <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-[#0A0A0A]/45 mb-4">
+              <p className="text-[12px] font-semibold uppercase tracking-[0.12em] text-[#0A0A0A]/75 mb-4">
                 Connect
               </p>
               <div className="flex flex-wrap items-center gap-2.5">
@@ -344,7 +344,7 @@ export function BottomCtaAndFooter({
 
         {/* Clean Minimal Bottom Copyright Bar on White */}
         <div className="border-t border-black/[0.07]">
-          <div className="max-w-[1140px] mx-auto px-6 md:px-10 xl:px-0 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-[12px] text-[#0A0A0A]/50">
+          <div className="max-w-[1140px] mx-auto px-6 md:px-10 xl:px-0 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-[13px] text-[#0A0A0A]/70">
             <span>{global.copyrightText}</span>
             <span>{global.brandName}®</span>
           </div>

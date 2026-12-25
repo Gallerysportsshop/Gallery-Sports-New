@@ -353,27 +353,262 @@ export const SHOP_PRODUCTS: ShopProduct[] = [
   },
 ];
 
-export type PriceRangeFilter = 'all' | 'under-50' | '50-100' | 'over-100';
+export type PriceRangeFilter = 'all' | 'under-50' | '50-100' | 'over-100' | (string & {});
 export type SortOption = 'featured' | 'price-asc' | 'price-desc';
+
+export interface DynamicPriceFilter {
+  id: string;
+  label: string;
+  min?: number;
+  max?: number;
+  count: number;
+}
 
 export const FREE_SHIPPING_THRESHOLD = 80;
 export const STANDARD_SHIPPING_FEE = 8;
+
+/**
+ * Format a Taka amount with English thousand separators (e.g. 12650 -> "৳12,650").
+ * Preserves non-zero decimal amounts (e.g. 12650.5 -> "৳12,650.50") without changing values.
+ */
+export function formatTakaPrice(amount: number): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  const hasDecimals = Math.abs(safe - Math.round(safe)) > 0.004;
+  return `৳${safe.toLocaleString('en-US', hasDecimals
+    ? { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+    : { maximumFractionDigits: 0 }
+  )}`;
+}
+
+/**
+ * Central Bangla / Banglish / English search synonym map.
+ * To add more synonyms later, add a word to an existing array or add a new group below.
+ * Matching is case-insensitive and applies across product name, category, edition, and description.
+ */
+export const SEARCH_SYNONYM_GROUPS: Record<string, readonly string[]> = {
+  jersey: [
+    'jersey',
+    'jarsi',
+    'jersy',
+    'jarsey',
+    'জার্সি',
+    'জারসি',
+    'shirt',
+    't-shirt',
+    'tshirt',
+    'tee',
+    'compression',
+    'clothing',
+    'apparel',
+  ],
+  shorts: ['shorts', 'short', 'half pant', 'শর্টস', 'হাফ প্যান্ট'],
+  leggings: ['leggings', 'legging', 'tights', 'লেগিংস', 'টাইটস'],
+  tableTennis: [
+    'table tennis',
+    'ping pong',
+    'tt',
+    'bat',
+    'paddle',
+    'racket',
+    'টেবিল টেনিস',
+    'ব্যাট',
+    'পিং পং',
+  ],
+  tennisBall: ['tennis ball', 'tennis', 'ball', 'bol', 'টেনিস বল', 'টেনিস', 'বল'],
+  uno: ['uno', 'card', 'cards', 'card game', 'ইউনো', 'তাস', 'কার্ড গেম'],
+  chess: ['chess', 'board game', 'দাবা'],
+  indoor: ['indoor', 'ইনডোর'],
+  outdoor: ['outdoor', 'আউটডোর'],
+};
+
+/**
+ * Expands a raw search query into normalized match terms using SEARCH_SYNONYM_GROUPS.
+ * Preserves exact substring matching for normal English queries.
+ */
+export function expandSearchTerms(rawQuery: string): string[] {
+  const normalizedQuery = rawQuery.trim().toLowerCase();
+  if (!normalizedQuery) return [];
+
+  const expanded = new Set<string>([normalizedQuery]);
+  const queryTokens = normalizedQuery.split(/\s+/).filter(Boolean);
+
+  for (const group of Object.values(SEARCH_SYNONYM_GROUPS)) {
+    const normalizedGroup = group.map((term) => term.toLowerCase());
+    const matchesGroup = normalizedGroup.some((term) => {
+      if (normalizedQuery === term) return true;
+      if (queryTokens.includes(term)) return true;
+      // Match multi-word or Bangla/Banglish phrase substrings cleanly
+      if (term.length >= 3 && normalizedQuery.includes(term)) return true;
+      return false;
+    });
+    if (matchesGroup) {
+      for (const term of normalizedGroup) {
+        expanded.add(term);
+      }
+    }
+  }
+
+  return Array.from(expanded);
+}
+
+function roundToNiceStep(value: number, step: number): number {
+  if (step <= 0) return Math.round(value);
+  return Math.round(value / step) * step;
+}
+
+function choosePriceStep(span: number): number {
+  if (span <= 300) return 50;
+  if (span <= 1200) return 100;
+  if (span <= 3000) return 250;
+  if (span <= 8000) return 500;
+  if (span <= 20000) return 1000;
+  if (span <= 50000) return 2500;
+  return 5000;
+}
+
+/**
+ * Checks whether a product price falls inside a dynamic or legacy price range filter.
+ */
+export function matchesPriceRange(
+  price: number,
+  priceRange: PriceRangeFilter | Pick<DynamicPriceFilter, 'id' | 'min' | 'max'>,
+  availableFilters?: readonly DynamicPriceFilter[]
+): boolean {
+  if (!priceRange || priceRange === 'all') return true;
+
+  if (typeof priceRange === 'object') {
+    if (typeof priceRange.min === 'number' && price < priceRange.min) return false;
+    if (typeof priceRange.max === 'number' && price > priceRange.max) return false;
+    return true;
+  }
+
+  // Legacy static IDs (kept for backward compatibility)
+  if (priceRange === 'under-50') return price < 50;
+  if (priceRange === '50-100') return price >= 50 && price <= 100;
+  if (priceRange === 'over-100') return price > 100;
+
+  if (availableFilters) {
+    const found = availableFilters.find((f) => f.id === priceRange);
+    if (found) {
+      return matchesPriceRange(price, found);
+    }
+  }
+
+  // Fallback parser for dynamic range IDs: "range-lt-300", "range-300-600", "range-gt-600"
+  const ltMatch = priceRange.match(/^range-lt-(\d+)$/);
+  if (ltMatch) return price < Number(ltMatch[1]);
+  const gtMatch = priceRange.match(/^range-gt-(\d+)$/);
+  if (gtMatch) return price > Number(gtMatch[1]);
+  const midMatch = priceRange.match(/^range-(\d+)-(\d+)$/);
+  if (midMatch) {
+    const min = Number(midMatch[1]);
+    const max = Number(midMatch[2]);
+    return price >= min && price <= max;
+  }
+
+  return true;
+}
+
+/**
+ * Generates realistic, non-empty price filter options from the actual min/max product prices.
+ * Every returned bracket is guaranteed to match at least one product.
+ */
+export function buildDynamicPriceFilters(
+  products: readonly Pick<ShopProduct, 'price'>[]
+): DynamicPriceFilter[] {
+  const prices = products
+    .map((p) => Number(p.price))
+    .filter((p) => Number.isFinite(p) && p >= 0)
+    .sort((a, b) => a - b);
+
+  const allOption: DynamicPriceFilter = {
+    id: 'all',
+    label: 'Any price',
+    count: products.length,
+  };
+
+  if (prices.length === 0) return [allOption];
+
+  const minPrice = prices[0];
+  const maxPrice = prices[prices.length - 1];
+  if (minPrice === maxPrice) return [allOption];
+
+  const span = maxPrice - minPrice;
+  const step = choosePriceStep(span);
+
+  // Split into 3 clean rounded brackets based on real catalog prices
+  let b1 = roundToNiceStep(minPrice + span / 3, step);
+  let b2 = roundToNiceStep(minPrice + (span * 2) / 3, step);
+
+  if (b1 <= minPrice) b1 = minPrice + step;
+  if (b2 <= b1) b2 = b1 + step;
+  if (b2 >= maxPrice) b2 = Math.max(b1 + step, roundToNiceStep(maxPrice - span / 4, step));
+
+  // If rounding collapses boundaries too tightly, fall back to a clean 2-way split
+  const rawBuckets: Array<{ id: string; label: string; min?: number; max?: number }> =
+    b1 < b2 && b1 > minPrice && b2 < maxPrice
+      ? [
+          {
+            id: `range-lt-${b1}`,
+            label: `Under ${formatTakaPrice(b1)}`,
+            max: b1 - 0.0001,
+          },
+          {
+            id: `range-${b1}-${b2}`,
+            label: `${formatTakaPrice(b1)} – ${formatTakaPrice(b2)}`,
+            min: b1,
+            max: b2,
+          },
+          {
+            id: `range-gt-${b2}`,
+            label: `Over ${formatTakaPrice(b2)}`,
+            min: b2 + 0.0001,
+          },
+        ]
+      : (() => {
+          const mid = roundToNiceStep((minPrice + maxPrice) / 2, step);
+          const pivot = mid > minPrice && mid <= maxPrice ? mid : Math.ceil((minPrice + maxPrice) / 2);
+          return [
+            {
+              id: `range-lt-${pivot}`,
+              label: `Under ${formatTakaPrice(pivot)}`,
+              max: pivot - 0.0001,
+            },
+            {
+              id: `range-${pivot}-${Math.ceil(maxPrice)}`,
+              label: `${formatTakaPrice(pivot)} & above`,
+              min: pivot,
+            },
+          ];
+        })();
+
+  const nonEmptyBuckets: DynamicPriceFilter[] = rawBuckets
+    .map((bucket) => ({
+      ...bucket,
+      count: prices.filter((p) => matchesPriceRange(p, bucket)).length,
+    }))
+    .filter((bucket) => bucket.count > 0);
+
+  // Only show price brackets when they actually subdivide the catalog (>1 option)
+  if (nonEmptyBuckets.length <= 1) {
+    return [allOption];
+  }
+
+  return [allOption, ...nonEmptyBuckets];
+}
 
 export function filterProducts(
   products: ShopProduct[],
   category: ShopCategoryId | 'all',
   query: string
 ): ShopProduct[] {
-  const normalizedQuery = query.trim().toLowerCase();
+  const expandedTerms = expandSearchTerms(query);
   return products.filter((item) => {
     const matchesCategory = category === 'all' || item.category === category;
     if (!matchesCategory) return false;
-    if (!normalizedQuery) return true;
-    return (
-      item.name.toLowerCase().includes(normalizedQuery) ||
-      item.edition.toLowerCase().includes(normalizedQuery) ||
-      item.description.toLowerCase().includes(normalizedQuery)
-    );
+    if (expandedTerms.length === 0) return true;
+    const searchableText = `${item.name} ${item.edition} ${item.description} ${item.category}`.toLowerCase();
+    return expandedTerms.some((term) => searchableText.includes(term));
   });
 }
 
@@ -381,17 +616,14 @@ export function queryProducts(
   products: ShopProduct[],
   options: {
     category: ShopCategoryId | 'all';
-    priceRange: PriceRangeFilter;
+    priceRange: PriceRangeFilter | DynamicPriceFilter;
     sortBy: SortOption;
     query: string;
   }
 ): ShopProduct[] {
-  const baseFiltered = filterProducts(products, options.category, options.query).filter((item) => {
-    if (options.priceRange === 'under-50') return item.price < 50;
-    if (options.priceRange === '50-100') return item.price >= 50 && item.price <= 100;
-    if (options.priceRange === 'over-100') return item.price > 100;
-    return true;
-  });
+  const baseFiltered = filterProducts(products, options.category, options.query).filter((item) =>
+    matchesPriceRange(item.price, options.priceRange)
+  );
 
   if (options.sortBy === 'price-asc') {
     return [...baseFiltered].sort((a, b) => a.price - b.price);

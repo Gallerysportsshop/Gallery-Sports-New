@@ -26,7 +26,7 @@ import {
   validateCustomerSignIn,
   validateCustomerSignUp,
 } from '../data/customerPortalData';
-import { CartItem, calculateCartTotals } from '../data/shopData';
+import { CartItem, calculateCartTotals, formatTakaPrice } from '../data/shopData';
 import { useGoogleSignIn } from '../hooks/useGoogleSignIn';
 import { OrderStatusTrackerCard } from './OrderStatusTrackerCard';
 import {
@@ -595,7 +595,7 @@ export function CustomerPortalModal({
               <div className="mt-5 pt-4 border-t border-[#F0F0F0]">
                 <div className="rounded-xl bg-[#F9FAFB] border border-[#E5E7EB] px-3.5 py-2.5 flex items-center justify-between gap-3">
                   <span className="text-[12.5px] text-[#4B5563] tabular-nums">
-                    {totals.itemCount} item{totals.itemCount > 1 ? 's' : ''} in bag (৳{totals.subtotal})
+                    {totals.itemCount} item{totals.itemCount > 1 ? 's' : ''} in bag ({formatTakaPrice(totals.subtotal)})
                   </span>
                   <button
                     type="button"
@@ -723,22 +723,22 @@ export function CustomerPortalModal({
                     {/* Summary Metrics Row */}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                       <div className="rounded-2xl bg-white p-4 border border-black/6">
-                        <p className="text-[12px] text-[#0A0A0A]/55">Member Tier</p>
+                        <p className="text-[12.5px] text-[#0A0A0A]/70">Member Tier</p>
                         <p className="mt-1 font-display text-[16px] font-bold text-[#0A0A0A]">
                           {customer.membershipTier}
                         </p>
-                        <p className="mt-0.5 text-[12px] text-[#0A0A0A]/55">
+                        <p className="mt-0.5 text-[12px] text-[#0A0A0A]/70">
                           Since {customer.memberSince}
                         </p>
                       </div>
                       <div className="rounded-2xl bg-white p-4 border border-black/6">
-                        <p className="text-[12px] text-[#0A0A0A]/55">Past Orders</p>
+                        <p className="text-[12.5px] text-[#0A0A0A]/70">Past Orders</p>
                         <p className="mt-1 font-display text-[22px] font-bold text-[#0A0A0A] tabular-nums">
                           {orders.length}
                         </p>
                       </div>
                       <div className="rounded-2xl bg-white p-4 border border-black/6">
-                        <p className="text-[12px] text-[#0A0A0A]/55">Products in Cart</p>
+                        <p className="text-[12.5px] text-[#0A0A0A]/70">Products in Cart</p>
                         <p className="mt-1 font-display text-[22px] font-bold text-[#0A0A0A] tabular-nums">
                           {totals.itemCount}
                         </p>
@@ -922,7 +922,7 @@ export function CustomerPortalModal({
 
                       <form onSubmit={handleTrackByOrderId} className="flex flex-col sm:flex-row gap-2.5">
                         <div className="relative flex-1">
-                          <Search className="w-4 h-4 text-[#0A0A0A]/45 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <Search className="w-4 h-4 text-[#0A0A0A]/60 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                           <input
                             type="text"
                             data-testid="track-order-id-input"
@@ -932,7 +932,7 @@ export function CustomerPortalModal({
                               setTrackOrderInput(e.target.value);
                               setTrackError(null);
                             }}
-                            className="w-full h-10 pl-10 pr-3.5 rounded-xl bg-[#ECEEEF] text-[13.5px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/45 border border-black/8 focus:outline-none focus:ring-2 focus:ring-[#0A0A0A]"
+                            className="w-full h-10 pl-10 pr-3.5 rounded-xl bg-[#ECEEEF] text-[13.5px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/60 border border-black/8 focus:outline-none focus:ring-2 focus:ring-[#0A0A0A]"
                           />
                         </div>
                         <button
@@ -953,7 +953,7 @@ export function CustomerPortalModal({
 
                       {orders.length > 1 && (
                         <div className="flex flex-wrap items-center gap-2 pt-1">
-                          <span className="text-[12px] text-[#0A0A0A]/55">Your orders:</span>
+                          <span className="text-[12px] text-[#0A0A0A]/70">Your orders:</span>
                           {orders.map((ord) => {
                             const ordId = normalizeOrderId(ord.orderId);
                             const isSelected =
@@ -1008,7 +1008,7 @@ export function CustomerPortalModal({
                       </>
                     ) : (
                       <div className="py-12 px-5 text-center rounded-2xl bg-white border border-black/6">
-                        <div className="w-12 h-12 rounded-full bg-[#ECEEEF] mx-auto flex items-center justify-center text-[#0A0A0A]/55">
+                        <div className="w-12 h-12 rounded-full bg-[#ECEEEF] mx-auto flex items-center justify-center text-[#0A0A0A]/70">
                           <Truck className="w-5 h-5" />
                         </div>
                         <h3 className="mt-4 font-display text-[18px] font-bold">
@@ -1036,7 +1036,7 @@ export function CustomerPortalModal({
                   <div className="rounded-2xl bg-white p-5 border border-black/6">
                     {cart.length === 0 ? (
                       <div className="py-10 text-center">
-                        <div className="w-12 h-12 rounded-full bg-[#ECEEEF] mx-auto flex items-center justify-center text-[#0A0A0A]/55">
+                        <div className="w-12 h-12 rounded-full bg-[#ECEEEF] mx-auto flex items-center justify-center text-[#0A0A0A]/70">
                           <ShoppingBag className="w-5 h-5" />
                         </div>
                         <h3 className="mt-4 font-display text-[18px] font-bold">
@@ -1076,7 +1076,7 @@ export function CustomerPortalModal({
                                 </div>
                               </div>
                               <span className="text-[14px] font-medium tabular-nums shrink-0">
-                                ৳{item.price * item.quantity}
+                                {formatTakaPrice(item.price * item.quantity)}
                               </span>
                             </div>
                           ))}
@@ -1084,8 +1084,8 @@ export function CustomerPortalModal({
 
                         <div className="flex items-center justify-between pt-3 border-t border-black/10">
                           <div className="text-[14px] tabular-nums">
-                            <span className="text-[#0A0A0A]/65">Subtotal: </span>
-                            <span className="font-semibold">৳{totals.subtotal}</span>
+                            <span className="text-[#0A0A0A]/70">Subtotal: </span>
+                            <span className="font-semibold">{formatTakaPrice(totals.subtotal)}</span>
                           </div>
                           <button
                             type="button"
@@ -1108,13 +1108,13 @@ export function CustomerPortalModal({
                   <div className="space-y-4">
                     {orders.length === 0 ? (
                       <div className="py-12 text-center rounded-2xl bg-white border border-black/6">
-                        <div className="w-12 h-12 rounded-full bg-[#ECEEEF] mx-auto flex items-center justify-center text-[#0A0A0A]/55">
+                        <div className="w-12 h-12 rounded-full bg-[#ECEEEF] mx-auto flex items-center justify-center text-[#0A0A0A]/70">
                           <Package className="w-5 h-5" />
                         </div>
                         <h3 className="mt-4 font-display text-[18px] font-bold">
                           No orders placed yet
                         </h3>
-                        <p className="mt-1 text-[14px] text-[#0A0A0A]/60">
+                        <p className="mt-1 text-[14px] text-[#0A0A0A]/70">
                           Completed bag checkouts appear here automatically.
                         </p>
                       </div>
@@ -1126,7 +1126,7 @@ export function CustomerPortalModal({
                           className="rounded-2xl bg-white border border-black/8 p-4 sm:p-5 space-y-3"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-black/8">
-                            <div className="text-[13px] text-[#0A0A0A]/70 tabular-nums">
+                            <div className="text-[13px] text-[#0A0A0A]/75 tabular-nums">
                               <span className="font-semibold text-[#0A0A0A]">
                                 Order #{order.orderId}
                               </span>
@@ -1136,7 +1136,7 @@ export function CustomerPortalModal({
                               <span className="font-medium text-[#01233E]">{order.status}</span>
                             </div>
                             <span className="text-[15px] font-semibold tabular-nums">
-                              ৳{order.total}
+                              {formatTakaPrice(order.total)}
                             </span>
                           </div>
 
@@ -1150,14 +1150,14 @@ export function CustomerPortalModal({
                                   {item.quantity}x {item.name} ({item.variant})
                                 </span>
                                 <span className="tabular-nums shrink-0">
-                                  ৳{item.price * item.quantity}
+                                  {formatTakaPrice(item.price * item.quantity)}
                                 </span>
                               </div>
                             ))}
                           </div>
 
                           <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
-                            <span className="text-[12px] text-[#0A0A0A]/55">
+                            <span className="text-[12.5px] text-[#0A0A0A]/70">
                               {order.address ? `${order.address}, ${order.city}` : order.city} ·{' '}
                               {order.paymentMethod === 'cod' ? 'Cash on Delivery' : 'Online Card'}
                             </span>

@@ -53,7 +53,7 @@ export function PolicyPage({ slug, onNavigate }: PolicyPageProps) {
           }
           className="max-w-[780px] mx-auto text-left sm:text-center"
         >
-          <p className="text-[11.5px] font-medium uppercase tracking-[0.16em] text-[#01233E]/70">
+          <p className="text-[12.5px] font-semibold uppercase tracking-[0.16em] text-[#01233E]">
             {activePolicy.eyebrow || 'PAGE'}
           </p>
           <h1
@@ -62,7 +62,7 @@ export function PolicyPage({ slug, onNavigate }: PolicyPageProps) {
           >
             {activePolicy.title}
           </h1>
-          <p className="mt-3.5 text-[11.5px] font-medium uppercase tracking-[0.12em] text-[#0A0A0A]/45 tabular-nums">
+          <p className="mt-3.5 text-[12.5px] font-medium uppercase tracking-[0.12em] text-[#0A0A0A]/70 tabular-nums">
             LAST UPDATED · {activePolicy.lastUpdated}
           </p>
         </motion.div>
@@ -81,12 +81,12 @@ export function PolicyPage({ slug, onNavigate }: PolicyPageProps) {
           }
           className="max-w-[760px] mx-auto"
         >
-          <p className="text-[14px] font-normal text-[#0A0A0A]/55 mb-5">
+          <p className="text-[14px] font-normal text-[#0A0A0A]/70 mb-5">
             Last updated: {activePolicy.lastUpdated}
           </p>
 
           {activePolicy.summary.trim() && (
-            <p className="text-[16px] sm:text-[17px] leading-[1.7] text-[#0A0A0A]/85 mb-8 font-normal">
+            <p className="text-[16.5px] sm:text-[17.5px] leading-[1.7] text-[#0A0A0A]/90 mb-8 font-normal">
               {activePolicy.summary}
             </p>
           )}
@@ -117,7 +117,7 @@ export function PolicyPage({ slug, onNavigate }: PolicyPageProps) {
                 return (
                   <ul
                     key={`ul-${idx}`}
-                    className="my-3 space-y-2 pl-5 list-disc marker:text-[#01233E]/60 text-[15.5px] leading-[1.72] text-[#0A0A0A]/80"
+                    className="my-3 space-y-2 pl-5 list-disc marker:text-[#01233E]/80 text-[16px] leading-[1.75] text-[#0A0A0A]/90"
                   >
                     {block.items.map((item, itemIdx) => (
                       <li key={`li-${idx}-${itemIdx}`}>{item}</li>
@@ -128,7 +128,7 @@ export function PolicyPage({ slug, onNavigate }: PolicyPageProps) {
               return (
                 <p
                   key={`p-${idx}`}
-                  className="text-[15.5px] leading-[1.75] text-[#0A0A0A]/80"
+                  className="text-[16px] leading-[1.75] text-[#0A0A0A]/90"
                 >
                   {block.text}
                 </p>
@@ -147,11 +147,11 @@ export function PolicyPage({ slug, onNavigate }: PolicyPageProps) {
                   <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[#0A0A0A]">
                     Attached Documents
                   </h2>
-                  <p className="mt-1 text-[13.5px] text-[#0A0A0A]/60">
+                  <p className="mt-1 text-[14px] text-[#0A0A0A]/75">
                     Official downloadable policy documentation and reference files.
                   </p>
                 </div>
-                <span className="text-[12px] font-medium text-[#01233E]/70 tabular-nums">
+                <span className="text-[12.5px] font-medium text-[#01233E] tabular-nums">
                   {validAttachments.length} {validAttachments.length === 1 ? 'Document' : 'Documents'}
                 </span>
               </div>
@@ -168,7 +168,7 @@ export function PolicyPage({ slug, onNavigate }: PolicyPageProps) {
                       <div className="flex items-start sm:items-center gap-3.5 min-w-0">
                         <div className="w-11 h-11 rounded-xl bg-[#01233E] text-[#FFFE54] flex flex-col items-center justify-center shrink-0">
                           <FileText className="w-4 h-4" strokeWidth={2} />
-                          <span className="text-[9px] font-bold uppercase tracking-wider leading-none mt-0.5">
+                          <span className="text-[10px] font-bold uppercase tracking-wider leading-none mt-0.5">
                             {(doc.fileType || 'PDF').slice(0, 4)}
                           </span>
                         </div>
@@ -176,7 +176,7 @@ export function PolicyPage({ slug, onNavigate }: PolicyPageProps) {
                           <p className="text-[15px] font-medium text-[#0A0A0A] truncate">
                             {doc.title}
                           </p>
-                          <p className="mt-0.5 text-[12.5px] text-[#0A0A0A]/55 truncate">
+                          <p className="mt-0.5 text-[13px] text-[#0A0A0A]/70 truncate">
                             {doc.fileName || 'policy-document.pdf'}
                             {doc.fileSizeLabel ? ` · ${doc.fileSizeLabel}` : ''}
                           </p>

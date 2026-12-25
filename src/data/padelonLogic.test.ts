@@ -8,11 +8,14 @@ import {
   validateContactForm,
 } from './padelonData';
 import {
+  SEARCH_SYNONYM_GROUPS,
   SHOP_PRODUCTS,
   addCartItem,
+  buildDynamicPriceFilters,
   buildWhatsAppTeamKitsUrl,
   calculateCartTotals,
   filterProducts,
+  formatTakaPrice,
   getFeaturedProducts,
   isProductInStock,
   isValidBangladeshMobile,
@@ -4873,6 +4876,99 @@ test('Shop UX fixes: explicit clothing size selection, size guide L/XL/XXL only,
   assert.ok(outdoorGames);
   assert.equal(outdoorGames.label, 'Outdoor Games');
   assert.equal(tennisBall.category, 'outdoor-games');
+});
+
+test('Search synonyms, global price sorting, dynamic price filters, and Taka formatting', () => {
+  const catalog = DEFAULT_SITE_CONTENT.shopPage.products;
+
+  // 1. Bangla/Banglish synonym map returns the same clothing products for jersey, jarsi, and জার্সি
+  assert.ok(Array.isArray(SEARCH_SYNONYM_GROUPS.jersey));
+  const jerseyIds = queryProducts(catalog, {
+    category: 'all',
+    priceRange: 'all',
+    sortBy: 'featured',
+    query: 'jersey',
+  })
+    .map((p) => p.id)
+    .sort();
+  const jarsiIds = queryProducts(catalog, {
+    category: 'all',
+    priceRange: 'all',
+    sortBy: 'featured',
+    query: 'jarsi',
+  })
+    .map((p) => p.id)
+    .sort();
+  const banglaIds = queryProducts(catalog, {
+    category: 'all',
+    priceRange: 'all',
+    sortBy: 'featured',
+    query: 'জার্সি',
+  })
+    .map((p) => p.id)
+    .sort();
+  assert.ok(jerseyIds.length >= 3);
+  assert.deepEqual(jarsiIds, jerseyIds);
+  assert.deepEqual(banglaIds, jerseyIds);
+
+  // Normal English search continues to match exact product names
+  const dunlopMatches = queryProducts(catalog, {
+    category: 'all',
+    priceRange: 'all',
+    sortBy: 'featured',
+    query: 'dunlop',
+  });
+  assert.ok(dunlopMatches.some((p) => /dunlop/i.test(p.name)));
+  const unoMatches = queryProducts(catalog, {
+    category: 'all',
+    priceRange: 'all',
+    sortBy: 'featured',
+    query: 'uno',
+  });
+  assert.ok(unoMatches.length >= 3);
+
+  // 2. Price sort orders ALL products across categories in a single unified list
+  const asc = queryProducts(catalog, {
+    category: 'all',
+    priceRange: 'all',
+    sortBy: 'price-asc',
+    query: '',
+  });
+  const desc = queryProducts(catalog, {
+    category: 'all',
+    priceRange: 'all',
+    sortBy: 'price-desc',
+    query: '',
+  });
+  assert.equal(asc.length, catalog.length);
+  assert.equal(desc.length, catalog.length);
+  for (let i = 1; i < asc.length; i += 1) {
+    assert.ok(asc[i].price >= asc[i - 1].price);
+    assert.ok(desc[i].price <= desc[i - 1].price);
+  }
+  assert.equal(asc[0].price, 100);
+  assert.equal(desc[0].price, 950);
+
+  // 3. Dynamic price filters derive from real product prices and never include empty ranges
+  const priceFilters = buildDynamicPriceFilters(catalog);
+  assert.ok(priceFilters.length >= 3);
+  assert.equal(priceFilters[0].id, 'all');
+  for (const pf of priceFilters) {
+    assert.equal(/Under ৳50/i.test(pf.label), false);
+    const matching = queryProducts(catalog, {
+      category: 'all',
+      priceRange: pf,
+      sortBy: 'featured',
+      query: '',
+    });
+    assert.ok(matching.length >= 1, `Expected price filter "${pf.label}" to match at least 1 product`);
+  }
+
+  // 4. Taka formatting adds thousand separators cleanly without changing values
+  assert.equal(formatTakaPrice(12650), '৳12,650');
+  assert.equal(formatTakaPrice(450), '৳450');
+  assert.equal(formatTakaPrice(0), '৳0');
+  assert.equal(formatTakaPrice(12650.5), '৳12,650.50');
 });
 
 

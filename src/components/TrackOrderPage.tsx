@@ -117,7 +117,7 @@ export function TrackOrderPage({
           </label>
           <div className="flex flex-col sm:flex-row gap-3">
             <div className="relative flex-1">
-              <Search className="w-4 h-4 text-[#0A0A0A]/45 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-[#0A0A0A]/60 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 id="track-order-id-input"
                 data-testid="track-order-input"
@@ -128,7 +128,7 @@ export function TrackOrderPage({
                   if (error) setError(null);
                 }}
                 placeholder="e.g. GS-1042"
-                className="w-full h-12 pl-11 pr-4 rounded-2xl bg-[#F5F4F0] border border-black/10 text-[15px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/45 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#01233E]/20"
+                className="w-full h-12 pl-11 pr-4 rounded-2xl bg-[#F5F4F0] border border-black/10 text-[15px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/60 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#01233E]/20"
               />
             </div>
             <button
@@ -161,7 +161,7 @@ export function TrackOrderPage({
 
           {recentOrders.length > 0 && (
             <div className="pt-3 border-t border-black/8 flex flex-wrap items-center gap-2">
-              <span className="text-[12px] text-[#0A0A0A]/55">Your recent orders:</span>
+              <span className="text-[12.5px] text-[#0A0A0A]/70">Your recent orders:</span>
               {recentOrders.slice(0, 4).map((ord) => {
                 const normalized = normalizeOrderId(ord.orderId);
                 return (

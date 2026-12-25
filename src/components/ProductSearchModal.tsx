@@ -7,6 +7,7 @@ import {
   ShopProduct,
   calculateCartTotals,
   filterProducts,
+  formatTakaPrice,
   isProductInStock,
   resolveProductStock,
 } from '../data/shopData';
@@ -124,8 +125,8 @@ export function ProductSearchModal({
                   <h2 className="text-[20px] sm:text-[22px] font-medium tracking-[-0.025em]">
                     Search Products
                   </h2>
-                  <p className="text-[13px] text-[#0A0A0A]/55">
-                    Browse jerseys, court accessories, indoor & outdoor gear directly
+                  <p className="text-[13.5px] text-[#0A0A0A]/75">
+                    Browse jerseys, court accessories, indoor &amp; outdoor gear directly
                   </p>
                 </div>
 
@@ -140,7 +141,7 @@ export function ProductSearchModal({
               </div>
 
               <div className="relative flex items-center">
-                <Search className="w-4 h-4 text-[#0A0A0A]/50 absolute left-4 pointer-events-none" />
+                <Search className="w-4 h-4 text-[#0A0A0A]/70 absolute left-4 pointer-events-none" />
                 <label htmlFor="navbar-product-search-input" className="sr-only">
                   Search sports products
                 </label>
@@ -148,10 +149,10 @@ export function ProductSearchModal({
                   id="navbar-product-search-input"
                   ref={inputRef}
                   type="text"
-                  placeholder="Type product name, edition, or gear (e.g. jersey, racket, ball)..."
+                  placeholder="Search jersey, jarsi, জার্সি, racket, ball..."
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  className="w-full h-12 pl-11 pr-20 rounded-2xl bg-[#F4F6F8] text-[15px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/45 border border-black/8 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
+                  className="w-full h-12 pl-11 pr-20 rounded-2xl bg-[#F4F6F8] text-[15px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/60 border border-black/10 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
                 />
                 {query.trim() && (
                   <button
@@ -209,13 +210,13 @@ export function ProductSearchModal({
             <div className="flex-1 overflow-y-auto p-5 sm:p-6">
               {results.length === 0 ? (
                 <div className="py-12 text-center">
-                  <div className="w-12 h-12 rounded-full bg-[#F4F6F8] mx-auto flex items-center justify-center text-[#0A0A0A]/55">
+                  <div className="w-12 h-12 rounded-full bg-[#F4F6F8] mx-auto flex items-center justify-center text-[#0A0A0A]/70">
                     <Search className="w-5 h-5" />
                   </div>
                   <h3 className="mt-4 text-[18px] font-medium">
                     No matching products found
                   </h3>
-                  <p className="mt-1 text-[14px] text-[#0A0A0A]/60">
+                  <p className="mt-1 text-[14px] text-[#0A0A0A]/75">
                     Try another keyword or clear your category filter.
                   </p>
                   <button
@@ -295,11 +296,11 @@ export function ProductSearchModal({
                         <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
                           <div>
                             <div className="flex items-center justify-between gap-2">
-                              <p className="text-[11px] text-[#0A0A0A]/55 truncate">
+                              <p className="text-[12px] text-[#0A0A0A]/70 truncate">
                                 {categoryLabel} · {product.edition}
                               </p>
                               {pricing.hasDiscount && (
-                                <span className="px-1.5 py-0.5 rounded-full bg-[#D1F7C4] text-[#008060] text-[10px] font-bold shrink-0">
+                                <span className="px-1.5 py-0.5 rounded-full bg-[#D1F7C4] text-[#008060] text-[11px] font-bold shrink-0">
                                   {pricing.discountBadgeLabel}
                                 </span>
                               )}
@@ -313,11 +314,11 @@ export function ProductSearchModal({
                                 className="text-[15px] font-semibold text-[#0A0A0A] tabular-nums shrink-0 inline-flex items-baseline gap-1.5"
                               >
                                 {pricing.hasDiscount && (
-                                  <span className="text-[12px] font-normal text-[#0A0A0A]/45 line-through">
-                                    ৳{pricing.originalPrice}
+                                  <span className="text-[12px] font-normal text-[#0A0A0A]/65 line-through">
+                                    {formatTakaPrice(pricing.originalPrice)}
                                   </span>
                                 )}
-                                <span>৳{pricing.finalPrice}</span>
+                                <span>{formatTakaPrice(pricing.finalPrice)}</span>
                               </span>
                             </div>
                           </div>
@@ -409,10 +410,10 @@ export function ProductSearchModal({
 
             {/* Footer Action Strip */}
             <div className="px-5 sm:px-6 py-4 border-t border-black/10 bg-[#F4F6F8]/80 flex flex-wrap items-center justify-between gap-3">
-              <div className="text-[13px] text-[#0A0A0A]/75 tabular-nums">
+              <div className="text-[13.5px] text-[#0A0A0A]/80 tabular-nums">
                 {totals.itemCount === 0
                   ? `${results.length} products available`
-                  : `${totals.itemCount} item${totals.itemCount > 1 ? 's' : ''} in cart · Subtotal ৳${totals.subtotal}`}
+                  : `${totals.itemCount} item${totals.itemCount > 1 ? 's' : ''} in cart · Subtotal ${formatTakaPrice(totals.subtotal)}`}
               </div>
 
               <div className="flex items-center gap-2.5">

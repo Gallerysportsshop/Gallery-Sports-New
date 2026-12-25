@@ -8,6 +8,7 @@ import {
   isRedxExceptionStatus,
   normalizeOrderId,
 } from '../data/customerPortalData';
+import { formatTakaPrice } from '../data/shopData';
 
 interface OrderStatusTrackerCardProps {
   order: CustomerOrderRecord;
@@ -37,22 +38,22 @@ export function OrderStatusTrackerCard({ order }: OrderStatusTrackerCardProps) {
           <h3 className="font-display text-[20px] sm:text-[22px] font-bold tracking-[-0.025em] text-[#0A0A0A]">
             Order Delivery Status
           </h3>
-          <p className="mt-1.5 text-[13px] leading-[1.45] text-[#0A0A0A]/65 max-w-[320px]">
+          <p className="mt-1.5 text-[13.5px] leading-[1.5] text-[#0A0A0A]/75 max-w-[340px]">
             Here you can check the status of your delivery with the estimated delivery time
           </p>
         </div>
 
         <div className="sm:text-right shrink-0">
           <p className="font-display text-[17px] sm:text-[18px] font-bold tracking-[-0.02em] text-[#0A0A0A] tabular-nums">
-            Total: ৳{Number(order.total).toFixed(2)}
+            Total: {formatTakaPrice(Number(order.total))}
           </p>
           <p
             data-testid="tracker-order-id"
-            className="mt-1 text-[13px] font-medium text-[#0A0A0A]/80 tabular-nums"
+            className="mt-1 text-[13px] font-medium text-[#0A0A0A]/85 tabular-nums"
           >
             Order: #{displayOrderId}
           </p>
-          <p className="mt-0.5 text-[12.5px] text-[#0A0A0A]/60 max-w-[240px] sm:ml-auto truncate">
+          <p className="mt-0.5 text-[13px] text-[#0A0A0A]/70 max-w-[260px] sm:ml-auto truncate">
             {productSummary}
           </p>
         </div>
@@ -118,7 +119,7 @@ export function OrderStatusTrackerCard({ order }: OrderStatusTrackerCardProps) {
                   {formatOrderStageLabel(stage)}
                 </span>
 
-                <span className="mt-1 text-[11px] leading-[1.3] text-[#0A0A0A]/55 tabular-nums">
+                <span className="mt-1 text-[12px] leading-[1.35] text-[#0A0A0A]/70 tabular-nums">
                   {dateLabel}
                 </span>
               </li>
@@ -171,7 +172,7 @@ export function OrderStatusTrackerCard({ order }: OrderStatusTrackerCardProps) {
                 >
                   {formatOrderStageLabel(stage)}
                 </p>
-                <p className="mt-0.5 text-[11.5px] text-[#0A0A0A]/55 tabular-nums">
+                <p className="mt-0.5 text-[12px] text-[#0A0A0A]/70 tabular-nums">
                   {dateLabel}
                 </p>
               </div>
@@ -219,7 +220,7 @@ export function OrderStatusTrackerCard({ order }: OrderStatusTrackerCardProps) {
           </div>
 
           {order.pathao.events.length > 0 && (
-            <ul className="pt-1.5 border-t border-black/8 space-y-1 text-[11.5px] text-[#0A0A0A]/70">
+            <ul className="pt-1.5 border-t border-black/8 space-y-1 text-[12px] text-[#0A0A0A]/80">
               {order.pathao.events.slice(0, 4).map((evt, idx) => (
                 <li
                   key={`${evt.status}-${evt.timestamp}-${idx}`}
@@ -229,7 +230,7 @@ export function OrderStatusTrackerCard({ order }: OrderStatusTrackerCardProps) {
                     <strong className="text-[#0A0A0A]">{evt.status}</strong>
                     {evt.note ? ` — ${evt.note}` : ''}
                   </span>
-                  <span className="tabular-nums text-[#0A0A0A]/50">
+                  <span className="tabular-nums text-[#0A0A0A]/70">
                     {new Date(evt.timestamp).toLocaleString('en-US', {
                       month: 'short',
                       day: 'numeric',
@@ -284,7 +285,7 @@ export function OrderStatusTrackerCard({ order }: OrderStatusTrackerCardProps) {
           </div>
 
           {order.redx.events.length > 0 && (
-            <ul className="pt-1.5 border-t border-black/8 space-y-1 text-[11.5px] text-[#0A0A0A]/70">
+            <ul className="pt-1.5 border-t border-black/8 space-y-1 text-[12px] text-[#0A0A0A]/80">
               {order.redx.events.slice(0, 4).map((evt, idx) => (
                 <li
                   key={`${evt.status}-${evt.timestamp}-${idx}`}
@@ -294,7 +295,7 @@ export function OrderStatusTrackerCard({ order }: OrderStatusTrackerCardProps) {
                     <strong className="text-[#0A0A0A]">{evt.status}</strong>
                     {evt.note ? ` — ${evt.note}` : ''}
                   </span>
-                  <span className="tabular-nums text-[#0A0A0A]/50">
+                  <span className="tabular-nums text-[#0A0A0A]/70">
                     {new Date(evt.timestamp).toLocaleString('en-US', {
                       month: 'short',
                       day: 'numeric',

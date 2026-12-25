@@ -17,6 +17,7 @@ import {
   CheckoutFormValues,
   OrderConfirmation,
   ShopProduct,
+  formatTakaPrice,
   resolveCartItemMaxStock,
   validateCheckoutField,
   validateCheckoutForm,
@@ -377,13 +378,13 @@ export function CartDrawer({
                   <div className="w-14 h-14 rounded-full bg-[#FFFE54] text-[#0A0A0A] flex items-center justify-center">
                     <CheckCircle2 className="w-7 h-7" />
                   </div>
-                  <p className="mt-5 text-[12px] font-medium uppercase tracking-[0.06em] text-[#0A0A0A]/55 tabular-nums">
+                  <p className="mt-5 text-[12.5px] font-medium uppercase tracking-[0.06em] text-[#0A0A0A]/70 tabular-nums">
                     Order #{confirmation.orderId} · {confirmation.placedAt}
                   </p>
                   <h3 className="mt-2 text-[28px] font-medium leading-[1.15] tracking-[-0.025em]">
                     Thank you, {confirmation.customerName}.
                   </h3>
-                  <p className="mt-2.5 text-[14px] leading-[1.55] text-[#0A0A0A]/70">
+                  <p className="mt-2.5 text-[14px] leading-[1.55] text-[#0A0A0A]/75">
                     Your order receipt has been prepared for{' '}
                     <span className="font-medium text-[#0A0A0A]">{confirmation.email}</span> and will ship to{' '}
                     <span className="font-medium text-[#0A0A0A]">
@@ -407,31 +408,33 @@ export function CartDrawer({
                           </div>
                           <div className="flex-1 min-w-0">
                             <p className="text-[#0A0A0A] font-medium truncate">{item.name}</p>
-                            <p className="text-[11.5px] text-[#0A0A0A]/60 truncate">
+                            <p className="text-[12px] text-[#0A0A0A]/70 truncate">
                               {item.variant} · Qty: {item.quantity}
                             </p>
                           </div>
                           <span className="font-medium tabular-nums shrink-0">
-                            ৳{item.price * item.quantity}
+                            {formatTakaPrice(item.price * item.quantity)}
                           </span>
                         </div>
                       ))}
                     </div>
                     <div className="pt-2 border-t border-black/10 space-y-1.5 text-[13px] tabular-nums">
-                      <div className="flex items-center justify-between text-[#0A0A0A]/70">
+                      <div className="flex items-center justify-between text-[#0A0A0A]/75">
                         <span>Subtotal</span>
-                        <span>৳{confirmation.subtotal}</span>
+                        <span>{formatTakaPrice(confirmation.subtotal)}</span>
                       </div>
                       {confirmation.couponCode && (confirmation.couponDiscount ?? 0) > 0 && (
                         <div className="flex items-center justify-between text-[#008060] font-medium">
                           <span>Promo Code ({confirmation.couponCode})</span>
-                          <span>-৳{confirmation.couponDiscount}</span>
+                          <span>-{formatTakaPrice(confirmation.couponDiscount ?? 0)}</span>
                         </div>
                       )}
-                      <div className="flex items-center justify-between text-[#0A0A0A]/70">
+                      <div className="flex items-center justify-between text-[#0A0A0A]/75">
                         <span>Delivery ({resolveZoneShippingFee(confirmation.city, effectiveShippingSettings).zoneLabel})</span>
                         <span>
-                          {confirmation.shipping === 0 ? 'FREE (৳0)' : `৳${confirmation.shipping}`}
+                          {confirmation.shipping === 0
+                            ? `FREE (${formatTakaPrice(0)})`
+                            : formatTakaPrice(confirmation.shipping)}
                         </span>
                       </div>
                       <div className="pt-2 border-t border-black/10 flex items-center justify-between text-[15px] font-medium">
@@ -440,7 +443,7 @@ export function CartDrawer({
                             ? 'Grand Total (Cash on Delivery)'
                             : 'Total Paid (Card)'}
                         </span>
-                        <span>৳{confirmation.total}</span>
+                        <span>{formatTakaPrice(confirmation.total)}</span>
                       </div>
                     </div>
                   </div>
@@ -466,7 +469,7 @@ export function CartDrawer({
                   <h3 className="mt-4 text-[20px] font-medium tracking-[-0.02em]">
                     Your bag is empty
                   </h3>
-                  <p className="mt-1.5 text-[14px] text-[#0A0A0A]/60 max-w-[260px]">
+                  <p className="mt-1.5 text-[14px] text-[#0A0A0A]/70 max-w-[260px]">
                     Explore jerseys, court accessories, indoor sets, and outdoor match gear.
                   </p>
                   <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
@@ -500,10 +503,10 @@ export function CartDrawer({
                   >
                     <p className="text-[13px] text-[#0A0A0A]/80 tabular-nums">
                       {!summary.freeShippingEnabled
-                        ? `Standard delivery fee: ৳${summary.shipping}`
+                        ? `Standard delivery fee: ${formatTakaPrice(summary.shipping)}`
                         : summary.isFreeShippingUnlocked
-                        ? 'Free Delivery unlocked (৳0)!'
-                        : `Add ৳${summary.freeShippingRemaining} more to unlock Free Delivery!`}
+                        ? `Free Delivery unlocked (${formatTakaPrice(0)})!`
+                        : `Add ${formatTakaPrice(summary.freeShippingRemaining)} more to unlock Free Delivery!`}
                     </p>
                     {summary.freeShippingEnabled && (
                       <div className="mt-2.5 h-1.5 w-full rounded-full bg-black/10 overflow-hidden">
@@ -549,16 +552,16 @@ export function CartDrawer({
                                     {item.name}
                                   </h4>
                                   {item.discountBadge && (
-                                    <span className="px-2 py-0.5 rounded-full bg-[#D1F7C4] text-[#008060] text-[10.5px] font-semibold">
+                                    <span className="px-2 py-0.5 rounded-full bg-[#D1F7C4] text-[#008060] text-[12px] font-semibold">
                                       {item.discountBadge}
                                     </span>
                                   )}
                                 </div>
-                                <p className="text-[12px] text-[#0A0A0A]/60 mt-0.5">
+                                <p className="text-[12.5px] text-[#0A0A0A]/70 mt-0.5">
                                   Option: {item.variant}
                                 </p>
                                 {item.bundleItems && item.bundleItems.length > 0 && (
-                                  <p className="text-[11px] text-[#0A0A0A]/55 mt-0.5">
+                                  <p className="text-[12px] text-[#0A0A0A]/70 mt-0.5">
                                     Combo includes {item.bundleItems.length} products
                                   </p>
                                 )}
@@ -567,7 +570,7 @@ export function CartDrawer({
                                 type="button"
                                 aria-label={`Remove ${item.name} (${item.variant})`}
                                 onClick={() => onRemoveItem(item.key)}
-                                className="text-[#0A0A0A]/45 hover:text-red-600 p-1 transition-colors cursor-pointer"
+                                className="text-[#0A0A0A]/65 hover:text-red-600 p-1 transition-colors cursor-pointer"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -611,7 +614,7 @@ export function CartDrawer({
                                 {atStockLimit && (
                                   <span
                                     data-testid={`cart-stock-limit-${item.productId}`}
-                                    className="text-[11px] font-medium text-[#0A0A0A]/55 tabular-nums"
+                                    className="text-[12px] font-medium text-[#0A0A0A]/70 tabular-nums"
                                   >
                                     Max {maxStock}
                                   </span>
@@ -620,12 +623,12 @@ export function CartDrawer({
 
                               <div className="text-right tabular-nums">
                                 {item.originalPrice && item.originalPrice > item.price && (
-                                  <span className="mr-1.5 text-[12px] text-[#0A0A0A]/45 line-through">
-                                    ৳{item.originalPrice * item.quantity}
+                                  <span className="mr-1.5 text-[12px] text-[#0A0A0A]/65 line-through">
+                                    {formatTakaPrice(item.originalPrice * item.quantity)}
                                   </span>
                                 )}
                                 <span className="text-[15px] font-medium">
-                                  ৳{item.price * item.quantity}
+                                  {formatTakaPrice(item.price * item.quantity)}
                                 </span>
                               </div>
                             </div>
@@ -669,18 +672,18 @@ export function CartDrawer({
                             <p className="text-[13px] font-medium text-[#0A0A0A] truncate">
                               {item.name}
                             </p>
-                            <p className="text-[11.5px] text-[#0A0A0A]/60 truncate">
+                            <p className="text-[12px] text-[#0A0A0A]/70 truncate">
                               {item.variant} · Qty: {item.quantity}
                             </p>
                           </div>
                           <div className="text-right tabular-nums shrink-0">
                             {item.originalPrice && item.originalPrice > item.price && (
-                              <span className="block text-[11px] text-[#0A0A0A]/45 line-through">
-                                ৳{item.originalPrice * item.quantity}
+                              <span className="block text-[12px] text-[#0A0A0A]/65 line-through">
+                                {formatTakaPrice(item.originalPrice * item.quantity)}
                               </span>
                             )}
                             <span className="text-[13px] font-medium text-[#0A0A0A]">
-                              ৳{item.price * item.quantity}
+                              {formatTakaPrice(item.price * item.quantity)}
                             </span>
                           </div>
                         </div>
@@ -798,17 +801,17 @@ export function CartDrawer({
                         const feeInfo = resolveZoneShippingFee(district, effectiveShippingSettings);
                         return (
                           <option key={district} value={district}>
-                            {district} ({feeInfo.zoneLabel} · ৳{feeInfo.fee})
+                            {district} ({feeInfo.zoneLabel} · {formatTakaPrice(feeInfo.fee)})
                           </option>
                         );
                       })}
                     </select>
-                    <p className="mt-1 text-[11.5px] text-[#0A0A0A]/60 tabular-nums">
+                    <p className="mt-1 text-[12px] text-[#0A0A0A]/70 tabular-nums">
                       {zoneShipping.hasSelectedDistrict
                         ? summary.isFreeShippingUnlocked
-                          ? `${zoneShipping.zoneLabel} zone · Free delivery unlocked (৳0)`
-                          : `${zoneShipping.zoneLabel} delivery charge: ৳${zoneShipping.fee}`
-                        : `Inside Dhaka: ৳${effectiveShippingSettings.insideDhakaRate} · Outside Dhaka: ৳${effectiveShippingSettings.outsideDhakaRate}`}
+                          ? `${zoneShipping.zoneLabel} zone · Free delivery unlocked (${formatTakaPrice(0)})`
+                          : `${zoneShipping.zoneLabel} delivery charge: ${formatTakaPrice(zoneShipping.fee)}`
+                        : `Inside Dhaka: ${formatTakaPrice(effectiveShippingSettings.insideDhakaRate)} · Outside Dhaka: ${formatTakaPrice(effectiveShippingSettings.outsideDhakaRate)}`}
                     </p>
                     {errors.city && (
                       <p className="mt-1 text-[12px] text-red-600">{errors.city}</p>
@@ -920,21 +923,21 @@ export function CartDrawer({
                         data-testid="coupon-applied-msg"
                         className="text-[12px] text-[#008060] font-medium"
                       >
-                        Code &ldquo;{summary.appliedCouponCode}&rdquo; applied (-৳
-                        {summary.couponDiscount})
+                        Code &ldquo;{summary.appliedCouponCode}&rdquo; applied (-
+                        {formatTakaPrice(summary.couponDiscount)})
                       </p>
                     )}
                   </div>
 
                   <div className="space-y-1.5 text-[14px] tabular-nums">
-                    <div className="flex items-center justify-between text-[#0A0A0A]/70">
+                    <div className="flex items-center justify-between text-[#0A0A0A]/75">
                       <span>Subtotal</span>
-                      <span>৳{summary.subtotal}</span>
+                      <span>{formatTakaPrice(summary.subtotal)}</span>
                     </div>
                     {summary.automaticOrBundleSavings > 0 && (
                       <div className="flex items-center justify-between text-[#008060] text-[13px]">
                         <span>Deal &amp; Combo Savings</span>
-                        <span>-৳{summary.automaticOrBundleSavings}</span>
+                        <span>-{formatTakaPrice(summary.automaticOrBundleSavings)}</span>
                       </div>
                     )}
                     {summary.appliedCouponCode && summary.couponDiscount > 0 && (
@@ -943,22 +946,24 @@ export function CartDrawer({
                         className="flex items-center justify-between text-[#008060] font-medium"
                       >
                         <span>Coupon (Code: {summary.appliedCouponCode})</span>
-                        <span>- ৳{summary.couponDiscount}</span>
+                        <span>- {formatTakaPrice(summary.couponDiscount)}</span>
                       </div>
                     )}
-                    <div className="flex items-center justify-between text-[#0A0A0A]/70">
+                    <div className="flex items-center justify-between text-[#0A0A0A]/75">
                       <span>
                         {zoneShipping.hasSelectedDistrict
                           ? `Delivery (${zoneShipping.zoneLabel})`
                           : 'Delivery'}
                       </span>
                       <span data-testid="cart-shipping-value">
-                        {summary.shipping === 0 ? 'FREE (৳0)' : `৳${summary.shipping}`}
+                        {summary.shipping === 0
+                          ? `FREE (${formatTakaPrice(0)})`
+                          : formatTakaPrice(summary.shipping)}
                       </span>
                     </div>
                     <div className="pt-2 border-t border-black/10 flex items-center justify-between text-[16px] font-medium text-[#0A0A0A]">
                       <span>{step === 'checkout' ? 'Grand Total' : 'Total'}</span>
-                      <span data-testid="cart-total-value">৳{summary.total}</span>
+                      <span data-testid="cart-total-value">{formatTakaPrice(summary.total)}</span>
                     </div>
                   </div>
 
@@ -979,7 +984,7 @@ export function CartDrawer({
                       form="shop-checkout-form"
                       className="group w-full h-[52px] pl-5 pr-1.5 rounded-full bg-[#FFFE54] hover:bg-[#FFFE54] text-[#0A0A0A] text-[14px] font-medium flex items-center justify-between transition-colors cursor-pointer"
                     >
-                      <span>Complete Order · ৳{summary.total}</span>
+                      <span>Complete Order · {formatTakaPrice(summary.total)}</span>
                       <span className="w-10 h-10 rounded-full bg-[#0A0A0A] text-white flex items-center justify-center transition-transform duration-200 group-hover:translate-x-0.5">
                         <ArrowRight className="w-4 h-4" />
                       </span>

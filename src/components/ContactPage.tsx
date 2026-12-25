@@ -192,7 +192,7 @@ export function ContactPage({ selectedPlan, onBackHome }: ContactPageProps) {
                   placeholder="Enter your full name"
                   value={values.fullName}
                   onChange={(e) => handleChange('fullName', e.target.value)}
-                  className="w-full h-12 px-4 rounded-xl bg-white text-[14px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/40 border border-black/5 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
+                  className="w-full h-12 px-4 rounded-xl bg-white text-[14px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/60 border border-black/5 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
                 />
                 {errors.fullName && (
                   <p className="mt-1.5 text-[12px] text-red-600">{errors.fullName}</p>
@@ -212,7 +212,7 @@ export function ContactPage({ selectedPlan, onBackHome }: ContactPageProps) {
                   placeholder="Enter your email"
                   value={values.email}
                   onChange={(e) => handleChange('email', e.target.value)}
-                  className="w-full h-12 px-4 rounded-xl bg-white text-[14px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/40 border border-black/5 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
+                  className="w-full h-12 px-4 rounded-xl bg-white text-[14px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/60 border border-black/5 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
                 />
                 {errors.email && (
                   <p className="mt-1.5 text-[12px] text-red-600">{errors.email}</p>
@@ -232,7 +232,7 @@ export function ContactPage({ selectedPlan, onBackHome }: ContactPageProps) {
                   placeholder="Enter your Phone Number"
                   value={values.phone}
                   onChange={(e) => handleChange('phone', e.target.value)}
-                  className="w-full h-12 px-4 rounded-xl bg-white text-[14px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/40 border border-black/5 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
+                  className="w-full h-12 px-4 rounded-xl bg-white text-[14px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/60 border border-black/5 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
                 />
                 {errors.phone && (
                   <p className="mt-1.5 text-[12px] text-red-600">{errors.phone}</p>
@@ -252,7 +252,7 @@ export function ContactPage({ selectedPlan, onBackHome }: ContactPageProps) {
                   placeholder="Type your message here"
                   value={values.message}
                   onChange={(e) => handleChange('message', e.target.value)}
-                  className="w-full p-4 rounded-xl bg-white text-[14px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/40 border border-black/5 focus:outline-none focus:ring-2 focus:ring-[#01233E] resize-none"
+                  className="w-full p-4 rounded-xl bg-white text-[14px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/60 border border-black/5 focus:outline-none focus:ring-2 focus:ring-[#01233E] resize-none"
                 />
                 {errors.message && (
                   <p className="mt-1.5 text-[12px] text-red-600">{errors.message}</p>

@@ -19,6 +19,8 @@ import {
   ShopCategoryId,
   ShopProduct,
   SortOption,
+  buildDynamicPriceFilters,
+  formatTakaPrice,
   isProductInStock,
   queryProducts,
   resolveProductStock,
@@ -51,13 +53,6 @@ interface ShopPageProps {
     initialSelection?: { variant?: string; quantity?: number }
   ) => void;
 }
-
-const PRICE_FILTERS: { id: PriceRangeFilter; label: string }[] = [
-  { id: 'all', label: 'Any price' },
-  { id: 'under-50', label: 'Under ৳50' },
-  { id: '50-100', label: '৳50 – ৳100' },
-  { id: 'over-100', label: 'Over ৳100' },
-];
 
 const SORT_OPTIONS: { id: SortOption; label: string }[] = [
   { id: 'featured', label: 'Featured' },
@@ -243,14 +238,14 @@ function ShopProductCard({
               </button>
               <div className="flex items-baseline gap-1.5 shrink-0">
                 {pricing.hasDiscount && (
-                  <span className="text-[12.5px] text-[#0A0A0A]/45 line-through tabular-nums">
-                    ৳{pricing.originalPrice}
+                  <span className="text-[12.5px] text-[#0A0A0A]/70 line-through tabular-nums">
+                    {formatTakaPrice(pricing.originalPrice)}
                   </span>
                 )}
               </div>
             </div>
-            <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[12.5px]">
-              <p className="text-[#0A0A0A]/55 truncate">
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[13px]">
+              <p className="text-[#0A0A0A]/70 truncate">
                 {categoryLabel} · {product.edition}
               </p>
               <span
@@ -287,8 +282,8 @@ function ShopProductCard({
               }`}
             >
               <span
-                className={`text-[10px] font-semibold uppercase tracking-[0.07em] shrink-0 ${
-                  sizeError ? 'text-red-600' : 'text-[#0A0A0A]/50'
+                className={`text-[11.5px] font-semibold uppercase tracking-[0.06em] shrink-0 ${
+                  sizeError ? 'text-red-600' : 'text-[#0A0A0A]/75'
                 }`}
               >
                 {isSizeDock || needsExplicitSize ? 'Size' : 'Opt'}
@@ -302,7 +297,7 @@ function ShopProductCard({
                     aria-pressed={isActive}
                     data-testid={`card-variant-${product.id}-${variant}`}
                     onClick={() => onSelectVariant(variant)}
-                    className={`min-w-[30px] h-7 px-2 rounded-md text-[11.5px] font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`min-w-[32px] h-7 px-2 rounded-md text-[12px] font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       isActive
                         ? 'border-[#01233E] bg-[#01233E] text-white'
                         : sizeError
@@ -376,12 +371,49 @@ export function ShopPage({
   const [sortBy, setSortBy] = useState<SortOption>('featured');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
-  const [sizeWarningIds, setSizeWarningIds] = useState<Record<string, boolean>>({});
+  const [activeSizeWarningId, setActiveSizeWarningId] = useState<string | null>(null);
   const [quickViewSizeError, setQuickViewSizeError] = useState(false);
+  const sizeWarningTimerRef = useRef<number | null>(null);
   const [hoveredProductId, setHoveredProductId] = useState<string | null>(null);
   const [recentlyAddedId, setRecentlyAddedId] = useState<string | null>(null);
   const [quickViewProduct, setQuickViewProduct] = useState<ShopProduct | null>(null);
   const [quickViewQuantity, setQuickViewQuantity] = useState(1);
+
+  const clearSizeWarning = () => {
+    if (sizeWarningTimerRef.current !== null) {
+      window.clearTimeout(sizeWarningTimerRef.current);
+      sizeWarningTimerRef.current = null;
+    }
+    setActiveSizeWarningId(null);
+    setQuickViewSizeError(false);
+  };
+
+  const showSizeWarning = (productId: string, inQuickView: boolean) => {
+    if (sizeWarningTimerRef.current !== null) {
+      window.clearTimeout(sizeWarningTimerRef.current);
+    }
+    setActiveSizeWarningId(inQuickView ? null : productId);
+    setQuickViewSizeError(inQuickView);
+    sizeWarningTimerRef.current = window.setTimeout(() => {
+      sizeWarningTimerRef.current = null;
+      setActiveSizeWarningId(null);
+      setQuickViewSizeError(false);
+    }, 4000);
+  };
+
+  const closeQuickView = () => {
+    setQuickViewProduct(null);
+    clearSizeWarning();
+  };
+
+  useEffect(() => {
+    return () => {
+      if (sizeWarningTimerRef.current !== null) {
+        window.clearTimeout(sizeWarningTimerRef.current);
+        sizeWarningTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const prefersReducedMotion = Boolean(useReducedMotion());
   const { triggerTransition } = usePageTransition();
@@ -389,6 +421,7 @@ export function ShopPage({
 
   const handleCategoryTabClick = (nextCategory: ShopCategoryId | 'all') => {
     if (nextCategory === activeCategory) return;
+    clearSizeWarning();
     triggerTransition(() => {
       setActiveCategory(nextCategory);
       scrollTo(0, { immediate: true });
@@ -406,19 +439,25 @@ export function ShopPage({
     if (!initialProductId) return;
     const match = shopProducts.find((p) => p.id === initialProductId);
     if (match) {
+      clearSizeWarning();
       setQuickViewProduct(match);
       setQuickViewQuantity(1);
-      setQuickViewSizeError(false);
     }
     onClearInitialProduct?.();
   }, [initialProductId, shopProducts, onClearInitialProduct]);
 
+  const dynamicPriceFilters = buildDynamicPriceFilters(shopProducts);
+  const activePriceFilter =
+    dynamicPriceFilters.find((pf) => pf.id === priceRange) ?? dynamicPriceFilters[0];
+
   const visibleProducts = queryProducts(shopProducts, {
     category: activeCategory,
-    priceRange,
+    priceRange: activePriceFilter,
     sortBy,
     query: searchQuery,
   });
+
+  const isGlobalPriceSorted = sortBy === 'price-asc' || sortBy === 'price-desc';
 
   const getActiveVariant = (product: ShopProduct) => {
     const picked = selectedVariants[product.id];
@@ -433,9 +472,8 @@ export function ShopPage({
 
   const handleSelectVariant = (productId: string, variant: string) => {
     setSelectedVariants((prev) => ({ ...prev, [productId]: variant }));
-    setSizeWarningIds((prev) => (prev[productId] ? { ...prev, [productId]: false } : prev));
-    if (quickViewProduct?.id === productId) {
-      setQuickViewSizeError(false);
+    if (activeSizeWarningId === productId || (quickViewProduct?.id === productId && quickViewSizeError)) {
+      clearSizeWarning();
     }
   };
 
@@ -443,12 +481,10 @@ export function ShopPage({
     if (!isProductInStock(product)) return false;
     const variant = explicitVariant ?? getActiveVariant(product);
     if (requiresExplicitSizeSelection(product) && !variant) {
-      setSizeWarningIds((prev) => ({ ...prev, [product.id]: true }));
-      if (quickViewProduct?.id === product.id) {
-        setQuickViewSizeError(true);
-      }
+      showSizeWarning(product.id, quickViewProduct?.id === product.id);
       return false;
     }
+    clearSizeWarning();
     const pricing = resolveEffectiveProductPricing(product, variant, content.promotions);
     onAddToCart(
       product,
@@ -470,6 +506,7 @@ export function ShopPage({
   };
 
   const resetFilters = () => {
+    clearSizeWarning();
     setActiveCategory('all');
     setPriceRange('all');
     setSortBy('featured');
@@ -479,7 +516,7 @@ export function ShopPage({
   useEffect(() => {
     if (!quickViewProduct) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setQuickViewProduct(null);
+      if (e.key === 'Escape') closeQuickView();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -534,7 +571,7 @@ export function ShopPage({
           {/* Row 1: Collection Tabs & Search */}
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
             <div>
-              <span className="block text-[11px] font-medium uppercase tracking-[0.09em] text-[#0A0A0A]/50 mb-2.5">
+              <span className="block text-[12px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A]/75 mb-2.5">
                 Collection
               </span>
               <div
@@ -550,7 +587,7 @@ export function ShopPage({
                   className={`h-9 px-4 rounded-full text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     activeCategory === 'all'
                       ? 'bg-[#FFFE54] text-[#0A0A0A] border border-transparent'
-                      : 'bg-white text-[#0A0A0A]/80 border border-black/15 hover:border-black/40'
+                      : 'bg-white text-[#0A0A0A]/85 border border-black/20 hover:border-black/45'
                   }`}
                 >
                   All
@@ -567,7 +604,7 @@ export function ShopPage({
                       className={`h-9 px-4 rounded-full text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         isSelected
                           ? 'bg-[#FFFE54] text-[#0A0A0A] border border-transparent'
-                          : 'bg-white text-[#0A0A0A]/80 border border-black/15 hover:border-black/40'
+                          : 'bg-white text-[#0A0A0A]/85 border border-black/20 hover:border-black/45'
                       }`}
                     >
                       {cat.label}
@@ -580,44 +617,45 @@ export function ShopPage({
             <div className="w-full lg:w-[270px]">
               <label
                 htmlFor="shop-search-input"
-                className="block text-[11px] font-medium uppercase tracking-[0.09em] text-[#0A0A0A]/50 mb-2.5"
+                className="block text-[12px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A]/75 mb-2.5"
               >
                 Search
               </label>
               <div className="relative">
-                <Search className="w-4 h-4 text-[#0A0A0A]/45 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-4 h-4 text-[#0A0A0A]/65 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   id="shop-search-input"
                   type="search"
                   aria-label="Search sports products"
-                  placeholder="Jerseys, rackets, gear..."
+                  placeholder="Jersey, jarsi, জার্সি, racket..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full h-9 pl-9 pr-4 rounded-full bg-[#F8F8F6] text-[13px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/45 border border-black/12 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
+                  className="w-full h-9 pl-9 pr-4 rounded-full bg-[#F8F8F6] text-[13.5px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/60 border border-black/15 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
                 />
               </div>
             </div>
           </div>
 
-          {/* Row 2: Price Brackets & Sort Selector */}
+          {/* Row 2: Dynamic Price Brackets & Sort Selector */}
           <div className="pt-4 border-t border-black/6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
-              <span className="block text-[11px] font-medium uppercase tracking-[0.09em] text-[#0A0A0A]/50 mb-2.5">
+              <span className="block text-[12px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A]/75 mb-2.5">
                 Price
               </span>
               <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Price filter">
-                {PRICE_FILTERS.map((pf) => {
-                  const isActive = priceRange === pf.id;
+                {dynamicPriceFilters.map((pf) => {
+                  const isActive = activePriceFilter.id === pf.id;
                   return (
                     <button
                       key={pf.id}
                       type="button"
+                      data-testid={`price-filter-${pf.id}`}
                       aria-pressed={isActive}
                       onClick={() => setPriceRange(pf.id)}
                       className={`h-9 px-4 rounded-full text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         isActive
                           ? 'bg-[#FFFE54] text-[#0A0A0A] border border-transparent'
-                          : 'bg-white text-[#0A0A0A]/80 border border-black/15 hover:border-black/40'
+                          : 'bg-white text-[#0A0A0A]/85 border border-black/20 hover:border-black/45'
                       }`}
                     >
                       {pf.label}
@@ -630,7 +668,7 @@ export function ShopPage({
             <div className="sm:min-w-[200px]">
               <label
                 htmlFor="shop-sort-select"
-                className="block text-[11px] font-medium uppercase tracking-[0.09em] text-[#0A0A0A]/50 mb-2.5"
+                className="block text-[12px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A]/75 mb-2.5"
               >
                 Sort
               </label>
@@ -639,7 +677,7 @@ export function ShopPage({
                   id="shop-sort-select"
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as SortOption)}
-                  className="w-full h-9 pl-4 pr-9 rounded-full bg-white text-[13px] font-medium text-[#0A0A0A] border border-black/15 hover:border-black/40 appearance-none focus:outline-none focus:ring-2 focus:ring-[#01233E] cursor-pointer"
+                  className="w-full h-9 pl-4 pr-9 rounded-full bg-white text-[13px] font-medium text-[#0A0A0A] border border-black/20 hover:border-black/45 appearance-none focus:outline-none focus:ring-2 focus:ring-[#01233E] cursor-pointer"
                 >
                   {SORT_OPTIONS.map((opt) => (
                     <option key={opt.id} value={opt.id}>
@@ -647,7 +685,7 @@ export function ShopPage({
                     </option>
                   ))}
                 </select>
-                <ChevronDown className="w-4 h-4 text-[#0A0A0A]/60 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
+                <ChevronDown className="w-4 h-4 text-[#0A0A0A]/75 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
               </div>
             </div>
           </div>
@@ -685,45 +723,41 @@ export function ShopPage({
                 }
                 className="space-y-14 md:space-y-18"
               >
-                {categoriesToDisplay.map((category, catIndex) => {
-                  const items = visibleProducts.filter((p) => p.category === category.id);
-                  if (items.length === 0) return null;
-
-                  return (
-                    <section
-                      key={category.id}
-                      aria-labelledby={`cat-heading-${category.id}`}
-                      data-testid={`shop-section-${category.id}`}
-                    >
-                      {/* Clean Separated Category Header */}
-                      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-black/10">
-                        <div className="flex items-baseline gap-3">
-                          <span className="text-[12px] font-medium uppercase tracking-[0.08em] text-[#0A0A0A]/45 tabular-nums">
-                            {category.number}
-                          </span>
-                          <h2
-                            id={`cat-heading-${category.id}`}
-                            className="text-[26px] sm:text-[32px] font-medium leading-[1.1] tracking-[-0.025em] text-[#0A0A0A]"
-                          >
-                            {category.label}
-                          </h2>
-                        </div>
-                        <p className="text-[13px] sm:text-[14px] text-[#0A0A0A]/55 max-w-[420px]">
-                          {category.description}
-                        </p>
+                {isGlobalPriceSorted ? (
+                  <section
+                    aria-label="Sorted products"
+                    data-testid="shop-sorted-grid"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-black/10">
+                      <div className="flex items-baseline gap-3">
+                        <h2 className="text-[26px] sm:text-[32px] font-medium leading-[1.1] tracking-[-0.025em] text-[#0A0A0A]">
+                          {activeCategory === 'all'
+                            ? 'All Products'
+                            : shopCategories.find((c) => c.id === activeCategory)?.label ?? 'Products'}
+                        </h2>
+                        <span className="text-[13px] font-medium text-[#0A0A0A]/70 tabular-nums">
+                          {visibleProducts.length} item{visibleProducts.length === 1 ? '' : 's'}
+                        </span>
                       </div>
+                      <p className="text-[14px] text-[#0A0A0A]/75">
+                        Sorted by price: {sortBy === 'price-asc' ? 'low to high' : 'high to low'}
+                      </p>
+                    </div>
 
-                      {/* 3-Column Portrait Showcase Grid */}
-                      <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-7 gap-y-10">
-                        {items.map((product, index) => (
+                    <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-7 gap-y-10">
+                      {visibleProducts.map((product, index) => {
+                        const categoryLabel =
+                          shopCategories.find((c) => c.id === product.category)?.label ??
+                          product.category;
+                        return (
                           <ShopProductCard
                             key={product.id}
                             product={product}
-                            categoryLabel={category.label}
+                            categoryLabel={categoryLabel}
                             cardIndex={index}
-                            isTopPriorityRow={catIndex === 0 && index < 3}
+                            isTopPriorityRow={index < 3}
                             activeVariant={getActiveVariant(product)}
-                            sizeError={Boolean(sizeWarningIds[product.id])}
+                            sizeError={activeSizeWarningId === product.id}
                             isHovered={hoveredProductId === product.id}
                             isJustAdded={recentlyAddedId === product.id}
                             smoothVelocity={smoothVelocity}
@@ -732,10 +766,16 @@ export function ShopPage({
                             onHoverChange={(hovered) => {
                               if (hovered) {
                                 setHoveredProductId(product.id);
+                                if (activeSizeWarningId && activeSizeWarningId !== product.id) {
+                                  clearSizeWarning();
+                                }
                               } else {
                                 setHoveredProductId((curr) =>
                                   curr === product.id ? null : curr
                                 );
+                                if (activeSizeWarningId === product.id) {
+                                  clearSizeWarning();
+                                }
                               }
                             }}
                             onSelectVariant={(variant) =>
@@ -745,16 +785,93 @@ export function ShopPage({
                               handleQuickAdd(product, 1, variant)
                             }
                             onOpenQuickView={() => {
+                              clearSizeWarning();
                               setQuickViewQuantity(1);
-                              setQuickViewSizeError(false);
                               setQuickViewProduct(product);
                             }}
                           />
-                        ))}
-                      </div>
-                    </section>
-                  );
-                })}
+                        );
+                      })}
+                    </div>
+                  </section>
+                ) : (
+                  categoriesToDisplay.map((category, catIndex) => {
+                    const items = visibleProducts.filter((p) => p.category === category.id);
+                    if (items.length === 0) return null;
+
+                    return (
+                      <section
+                        key={category.id}
+                        aria-labelledby={`cat-heading-${category.id}`}
+                        data-testid={`shop-section-${category.id}`}
+                      >
+                        {/* Clean Separated Category Header */}
+                        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-black/10">
+                          <div className="flex items-baseline gap-3">
+                            <span className="text-[13px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A]/70 tabular-nums">
+                              {category.number}
+                            </span>
+                            <h2
+                              id={`cat-heading-${category.id}`}
+                              className="text-[26px] sm:text-[32px] font-medium leading-[1.1] tracking-[-0.025em] text-[#0A0A0A]"
+                            >
+                              {category.label}
+                            </h2>
+                          </div>
+                          <p className="text-[14px] text-[#0A0A0A]/75 max-w-[420px]">
+                            {category.description}
+                          </p>
+                        </div>
+
+                        {/* 3-Column Portrait Showcase Grid */}
+                        <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-7 gap-y-10">
+                          {items.map((product, index) => (
+                            <ShopProductCard
+                              key={product.id}
+                              product={product}
+                              categoryLabel={category.label}
+                              cardIndex={index}
+                              isTopPriorityRow={catIndex === 0 && index < 3}
+                              activeVariant={getActiveVariant(product)}
+                              sizeError={activeSizeWarningId === product.id}
+                              isHovered={hoveredProductId === product.id}
+                              isJustAdded={recentlyAddedId === product.id}
+                              smoothVelocity={smoothVelocity}
+                              reducedMotion={prefersReducedMotion}
+                              promotions={content.promotions}
+                              onHoverChange={(hovered) => {
+                                if (hovered) {
+                                  setHoveredProductId(product.id);
+                                  if (activeSizeWarningId && activeSizeWarningId !== product.id) {
+                                    clearSizeWarning();
+                                  }
+                                } else {
+                                  setHoveredProductId((curr) =>
+                                    curr === product.id ? null : curr
+                                  );
+                                  if (activeSizeWarningId === product.id) {
+                                    clearSizeWarning();
+                                  }
+                                }
+                              }}
+                              onSelectVariant={(variant) =>
+                                handleSelectVariant(product.id, variant)
+                              }
+                              onQuickAdd={(variant) =>
+                                handleQuickAdd(product, 1, variant)
+                              }
+                              onOpenQuickView={() => {
+                                clearSizeWarning();
+                                setQuickViewQuantity(1);
+                                setQuickViewProduct(product);
+                              }}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    );
+                  })
+                )}
               </motion.div>
             </AnimatePresence>
           )}
@@ -831,7 +948,7 @@ export function ShopPage({
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
-                    onClick={() => setQuickViewProduct(null)}
+                    onClick={closeQuickView}
                     className="fixed inset-0 bg-black/50 backdrop-blur-xs"
                   />
 
@@ -845,7 +962,7 @@ export function ShopPage({
                     <button
                       type="button"
                       aria-label="Close product details"
-                      onClick={() => setQuickViewProduct(null)}
+                      onClick={closeQuickView}
                       className="absolute top-3.5 right-3.5 z-20 w-9 h-9 rounded-full bg-white/95 hover:bg-[#FFFE54] text-[#0A0A0A] flex items-center justify-center shadow-sm border border-black/8 transition-colors cursor-pointer"
                     >
                       <X className="w-4 h-4" />
@@ -878,7 +995,7 @@ export function ShopPage({
 
                 <div className="md:col-span-6 p-6 sm:p-8 flex flex-col justify-between gap-6">
                   <div>
-                    <p className="text-[12px] text-[#0A0A0A]/55">
+                    <p className="text-[13px] text-[#0A0A0A]/75">
                       {shopCategories.find((c) => c.id === activeProduct.category)?.label} ·{' '}
                       {activeProduct.edition}
                     </p>
@@ -890,20 +1007,20 @@ export function ShopPage({
                         data-testid="quick-view-price"
                         className="inline-flex items-center px-3 py-1 rounded-lg bg-[#FFFE54] text-[18px] font-semibold tabular-nums"
                       >
-                        ৳{activeQuickPrice}
+                        {formatTakaPrice(activeQuickPrice)}
                       </p>
                       {quickPricing.hasDiscount && (
                         <>
-                          <span className="text-[14px] text-[#0A0A0A]/45 line-through tabular-nums">
-                            ৳{quickPricing.originalPrice}
+                          <span className="text-[14px] text-[#0A0A0A]/70 line-through tabular-nums">
+                            {formatTakaPrice(quickPricing.originalPrice)}
                           </span>
-                          <span className="px-2.5 py-0.5 rounded-full bg-[#D1F7C4] text-[#008060] text-[11.5px] font-bold">
+                          <span className="px-2.5 py-0.5 rounded-full bg-[#D1F7C4] text-[#008060] text-[12px] font-bold">
                             {quickPricing.discountBadgeLabel}
                           </span>
                         </>
                       )}
                     </div>
-                    <p className="mt-3 text-[14px] leading-[1.55] text-[#0A0A0A]/70">
+                    <p className="mt-3 text-[14.5px] leading-[1.6] text-[#0A0A0A]/80">
                       {activeProduct.description}
                     </p>
 
@@ -1016,8 +1133,7 @@ export function ShopPage({
                             variant: activeQuickVariant,
                             quantity: effectiveQty,
                           };
-                          setQuickViewProduct(null);
-                          setQuickViewSizeError(false);
+                          closeQuickView();
                           onOpenProductPage(target, selection);
                         }}
                         className="mt-3 text-[13px] font-medium text-[#01233E] hover:underline cursor-pointer"
@@ -1066,8 +1182,7 @@ export function ShopPage({
                         if (!inStock) return;
                         const added = handleQuickAdd(activeProduct, effectiveQty, activeQuickVariant);
                         if (!added) return;
-                        setQuickViewProduct(null);
-                        setQuickViewSizeError(false);
+                        closeQuickView();
                         onOpenCart();
                       }}
                       className={`flex-1 h-12 px-5 rounded-full text-[14px] font-medium transition-colors tabular-nums ${
@@ -1077,7 +1192,7 @@ export function ShopPage({
                       }`}
                     >
                       {inStock
-                        ? `Add to Bag · ৳${activeQuickPrice * effectiveQty}`
+                        ? `Add to Bag · ${formatTakaPrice(activeQuickPrice * effectiveQty)}`
                         : 'Stock Out'}
                     </button>
                   </div>
@@ -1098,7 +1213,7 @@ export function ShopPage({
                       }
                       onAddBundleToCart={(payload) => {
                         onAddBundleToCart(payload);
-                        setQuickViewProduct(null);
+                        closeQuickView();
                       }}
                       onOpenCart={onOpenCart}
                     />
