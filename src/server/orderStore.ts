@@ -280,7 +280,7 @@ export function sanitizeNewOrderPayload(raw: unknown): CustomerOrderRecord | nul
   const phone = typeof payload.phone === 'string' ? payload.phone.trim().slice(0, 40) : '';
   const address = typeof payload.address === 'string' ? payload.address.trim().slice(0, 240) : '';
   const city = typeof payload.city === 'string' ? payload.city.trim().slice(0, 80) : '';
-  const paymentMethod = payload.paymentMethod === 'cod' ? 'cod' : 'card';
+  const paymentMethod = payload.paymentMethod === 'card' ? 'card' : 'cod';
   const placedAt =
     typeof payload.placedAt === 'string' && payload.placedAt.trim()
       ? payload.placedAt.trim().slice(0, 40)

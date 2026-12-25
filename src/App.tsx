@@ -56,6 +56,7 @@ import {
   addCartItem,
   isProductInStock,
   removeCartItem,
+  resolveCartItemMaxStock,
   updateCartQuantity,
 } from './data/shopData';
 
@@ -342,7 +343,13 @@ function AppShell() {
   };
 
   const handleUpdateQuantity = (cartKey: string, delta: number) => {
-    setCart((prev) => updateCartQuantity(prev, cartKey, delta));
+    setCart((prev) => {
+      const target = prev.find((item) => item.key === cartKey);
+      const maxStock = target
+        ? resolveCartItemMaxStock(target, content.shopPage.products)
+        : null;
+      return updateCartQuantity(prev, cartKey, delta, maxStock);
+    });
   };
 
   const handleRemoveItem = (cartKey: string) => {
@@ -703,6 +710,8 @@ function AppShell() {
       <CartDrawer
         isOpen={cartOpen}
         items={cart}
+        products={content.shopPage.products}
+        shippingSettings={content.shopPage.shippingSettings}
         initialContact={customerProfile ?? undefined}
         promotions={content.promotions}
         existingOrders={orders}

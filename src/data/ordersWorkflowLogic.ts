@@ -158,6 +158,138 @@ export const DEFAULT_SHIPPING_SETTINGS: ShippingLabelSettings = {
   labelFormat: '4x6',
 };
 
+export const BANGLADESH_DISTRICTS: readonly string[] = [
+  'Dhaka',
+  'Bagerhat',
+  'Bandarban',
+  'Barguna',
+  'Barishal',
+  'Bhola',
+  'Bogura',
+  'Brahmanbaria',
+  'Chandpur',
+  'Chapai Nawabganj',
+  'Chattogram',
+  'Chuadanga',
+  'Cox\'s Bazar',
+  'Cumilla',
+  'Dinajpur',
+  'Faridpur',
+  'Feni',
+  'Gaibandha',
+  'Gazipur',
+  'Gopalganj',
+  'Habiganj',
+  'Jamalpur',
+  'Jashore',
+  'Jhalokathi',
+  'Jhenaidah',
+  'Joypurhat',
+  'Khagrachhari',
+  'Khulna',
+  'Kishoreganj',
+  'Kurigram',
+  'Kushtia',
+  'Lakshmipur',
+  'Lalmonirhat',
+  'Madaripur',
+  'Magura',
+  'Manikganj',
+  'Meherpur',
+  'Moulvibazar',
+  'Munshiganj',
+  'Mymensingh',
+  'Naogaon',
+  'Narail',
+  'Narayanganj',
+  'Narsingdi',
+  'Natore',
+  'Netrokona',
+  'Nilphamari',
+  'Noakhali',
+  'Pabna',
+  'Panchagarh',
+  'Patuakhali',
+  'Pirojpur',
+  'Rajbari',
+  'Rajshahi',
+  'Rangamati',
+  'Rangpur',
+  'Satkhira',
+  'Shariatpur',
+  'Sherpur',
+  'Sirajganj',
+  'Sunamganj',
+  'Sylhet',
+  'Tangail',
+  'Thakurgaon',
+] as const;
+
+const DISTRICT_ALIASES: Record<string, string> = {
+  dhaka: 'Dhaka',
+  'dhaka city': 'Dhaka',
+  'dhaka metro': 'Dhaka',
+  'inside dhaka': 'Dhaka',
+  chittagong: 'Chattogram',
+  comilla: 'Cumilla',
+  jessore: 'Jashore',
+  barisal: 'Barishal',
+  bogra: 'Bogura',
+  coxsbazar: 'Cox\'s Bazar',
+  'cox bazar': 'Cox\'s Bazar',
+};
+
+export function normalizeDistrictName(raw?: string): string {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  if (DISTRICT_ALIASES[lower]) return DISTRICT_ALIASES[lower];
+  const exact = BANGLADESH_DISTRICTS.find((d) => d.toLowerCase() === lower);
+  return exact ?? trimmed;
+}
+
+export function isInsideDhakaDistrict(city?: string): boolean {
+  const lower = (city ?? '').trim().toLowerCase();
+  if (!lower) return true;
+  if (lower.includes('outside dhaka')) return false;
+  return lower.includes('dhaka');
+}
+
+export function resolveZoneShippingFee(
+  city?: string,
+  settings?: Pick<ShippingLabelSettings, 'insideDhakaRate' | 'outsideDhakaRate'>
+): {
+  isInsideDhaka: boolean;
+  hasSelectedDistrict: boolean;
+  zoneLabel: 'Inside Dhaka' | 'Outside Dhaka';
+  fee: number;
+} {
+  const insideRate = Math.max(
+    0,
+    Math.round(
+      typeof settings?.insideDhakaRate === 'number' && Number.isFinite(settings.insideDhakaRate)
+        ? settings.insideDhakaRate
+        : DEFAULT_SHIPPING_SETTINGS.insideDhakaRate
+    )
+  );
+  const outsideRate = Math.max(
+    0,
+    Math.round(
+      typeof settings?.outsideDhakaRate === 'number' && Number.isFinite(settings.outsideDhakaRate)
+        ? settings.outsideDhakaRate
+        : DEFAULT_SHIPPING_SETTINGS.outsideDhakaRate
+    )
+  );
+  const hasSelectedDistrict = Boolean((city ?? '').trim());
+  const isInsideDhaka = isInsideDhakaDistrict(city);
+  return {
+    isInsideDhaka,
+    hasSelectedDistrict,
+    zoneLabel: isInsideDhaka ? 'Inside Dhaka' : 'Outside Dhaka',
+    fee: isInsideDhaka ? insideRate : outsideRate,
+  };
+}
+
 export const DEFAULT_DRAFT_ORDERS: DraftOrderRecord[] = [];
 
 export function resolveOrderChannel(order: CustomerOrderRecord): OrderChannel {

@@ -651,6 +651,7 @@ export function resolveCartSummaryWithPromotions(params: {
   appliedCouponCode?: string;
   customerEmail?: string;
   customerPhone?: string;
+  shippingFeeOverride?: number;
   existingOrders?: readonly CustomerOrderRecord[];
   serverUsageOverride?: { totalUsed: number; customerUsed: number } | null;
   nowMs?: number;
@@ -708,10 +709,18 @@ export function resolveCartSummaryWithPromotions(params: {
   const shipRule = params.promotions?.freeShippingRule ?? DEFAULT_FREE_SHIPPING_RULE;
   const freeShippingEnabled = Boolean(shipRule.enabled);
   const freeShippingThreshold = Math.max(0, Math.round(shipRule.thresholdAmount));
-  const baseShippingFee = Math.max(
-    0,
-    Math.round(shipRule.standardShippingFee ?? DEFAULT_FREE_SHIPPING_RULE.standardShippingFee ?? 80)
-  );
+  const hasExplicitZoneFee =
+    typeof params.shippingFeeOverride === 'number' &&
+    Number.isFinite(params.shippingFeeOverride) &&
+    params.shippingFeeOverride >= 0;
+  const baseShippingFee = hasExplicitZoneFee
+    ? Math.round(params.shippingFeeOverride!)
+    : Math.max(
+        0,
+        Math.round(
+          shipRule.standardShippingFee ?? DEFAULT_FREE_SHIPPING_RULE.standardShippingFee ?? 80
+        )
+      );
 
   let shipping = 0;
   let isFreeShippingUnlocked = false;

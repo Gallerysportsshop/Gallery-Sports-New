@@ -593,6 +593,29 @@ export function makeCartKey(productId: string, variant: string): string {
   return `${productId}__${variant}`;
 }
 
+export function resolveCartItemMaxStock(
+  item: Pick<CartItem, 'productId' | 'bundleItems'>,
+  products: readonly ShopProduct[]
+): number | null {
+  if (item.bundleItems && item.bundleItems.length > 0) {
+    let minBundles: number | null = null;
+    for (const comp of item.bundleItems) {
+      const matched = products.find((p) => p.id === comp.productId);
+      if (!matched) continue;
+      const compStock = resolveProductStock(matched);
+      if (compStock === null) continue;
+      const requiredPerBundle = Math.max(1, Math.floor(comp.quantity || 1));
+      const possible = Math.floor(compStock / requiredPerBundle);
+      minBundles = minBundles === null ? possible : Math.min(minBundles, possible);
+    }
+    return minBundles;
+  }
+
+  const matched = products.find((p) => p.id === item.productId);
+  if (!matched) return null;
+  return resolveProductStock(matched);
+}
+
 export function addCartItem(
   cart: CartItem[],
   product: ShopProduct,
@@ -604,6 +627,9 @@ export function addCartItem(
     discountBadge?: string;
   }
 ): CartItem[] {
+  const maxStock = resolveProductStock(product);
+  if (maxStock === 0) return cart;
+
   const qtyToAdd = Math.max(1, Math.floor(quantity));
   const resolvedPrice =
     pricingOverride && typeof pricingOverride.price === 'number' && Number.isFinite(pricingOverride.price)
@@ -621,6 +647,8 @@ export function addCartItem(
   const key = makeCartKey(product.id, variant);
   const existing = cart.find((item) => item.key === key);
   if (existing) {
+    const nextQty =
+      maxStock !== null ? Math.min(maxStock, existing.quantity + qtyToAdd) : existing.quantity + qtyToAdd;
     return cart.map((item) =>
       item.key === key
         ? {
@@ -628,11 +656,12 @@ export function addCartItem(
             price: resolvedPrice,
             ...(originalPrice ? { originalPrice } : { originalPrice: undefined }),
             ...(discountBadge ? { discountBadge } : { discountBadge: undefined }),
-            quantity: item.quantity + qtyToAdd,
+            quantity: nextQty,
           }
         : item
     );
   }
+  const initialQty = maxStock !== null ? Math.min(maxStock, qtyToAdd) : qtyToAdd;
   return [
     ...cart,
     {
@@ -645,7 +674,7 @@ export function addCartItem(
       ...(originalPrice ? { originalPrice } : {}),
       ...(discountBadge ? { discountBadge } : {}),
       image: product.image,
-      quantity: qtyToAdd,
+      quantity: initialQty,
     },
   ];
 }
@@ -710,12 +739,21 @@ export function addBundleCartItem(
 export function updateCartQuantity(
   cart: CartItem[],
   cartKey: string,
-  delta: number
+  delta: number,
+  maxStock?: number | null
 ): CartItem[] {
+  const stockCap =
+    typeof maxStock === 'number' && Number.isFinite(maxStock)
+      ? Math.max(0, Math.floor(maxStock))
+      : null;
   return cart
-    .map((item) =>
-      item.key === cartKey ? { ...item, quantity: item.quantity + delta } : item
-    )
+    .map((item) => {
+      if (item.key !== cartKey) return item;
+      const nextQty = item.quantity + delta;
+      const cappedQty =
+        delta > 0 && stockCap !== null ? Math.min(stockCap, nextQty) : nextQty;
+      return { ...item, quantity: cappedQty };
+    })
     .filter((item) => item.quantity > 0);
 }
 
@@ -746,33 +784,71 @@ export function calculateCartTotals(cart: CartItem[]): {
   };
 }
 
+export function isValidCheckoutEmail(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  return /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(trimmed);
+}
+
+export function isValidBangladeshMobile(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  // Reject letters, '+', or unexpected punctuation; allow only digits with optional spaces/hyphens
+  if (!/^[\d\s-]+$/.test(trimmed)) return false;
+  const digits = trimmed.replace(/[\s-]+/g, '');
+  return /^01\d{9}$/.test(digits);
+}
+
+export function validateCheckoutField(
+  field: keyof CheckoutFormValues,
+  value: string
+): string | undefined {
+  switch (field) {
+    case 'fullName':
+      return !value.trim() || value.trim().length < 2
+        ? 'Please enter your full name.'
+        : undefined;
+    case 'email':
+      return !isValidCheckoutEmail(value)
+        ? 'Please enter a valid email address (e.g. you@example.com).'
+        : undefined;
+    case 'phone':
+      return !isValidBangladeshMobile(value)
+        ? 'Enter a valid 11-digit Bangladesh mobile number starting with 01 (e.g. 01711223344).'
+        : undefined;
+    case 'address':
+      return !value.trim() || value.trim().length < 5
+        ? 'Please enter your street delivery address.'
+        : undefined;
+    case 'city':
+      return !value.trim() || value.trim().length < 2
+        ? 'Please select your delivery district.'
+        : undefined;
+    default:
+      return undefined;
+  }
+}
+
 export function validateCheckoutForm(values: CheckoutFormValues): {
   isValid: boolean;
   errors: CheckoutFormErrors;
 } {
   const errors: CheckoutFormErrors = {};
 
-  if (!values.fullName.trim() || values.fullName.trim().length < 2) {
-    errors.fullName = 'Please enter your full name.';
-  }
+  const fullNameErr = validateCheckoutField('fullName', values.fullName);
+  if (fullNameErr) errors.fullName = fullNameErr;
 
-  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!values.email.trim() || !emailPattern.test(values.email.trim())) {
-    errors.email = 'Please enter a valid email address.';
-  }
+  const emailErr = validateCheckoutField('email', values.email);
+  if (emailErr) errors.email = emailErr;
 
-  const digitsOnly = values.phone.replace(/[^0-9]/g, '');
-  if (!values.phone.trim() || digitsOnly.length < 7) {
-    errors.phone = 'Please enter a valid phone number.';
-  }
+  const phoneErr = validateCheckoutField('phone', values.phone);
+  if (phoneErr) errors.phone = phoneErr;
 
-  if (!values.address.trim() || values.address.trim().length < 5) {
-    errors.address = 'Please enter your street delivery address.';
-  }
+  const addressErr = validateCheckoutField('address', values.address);
+  if (addressErr) errors.address = addressErr;
 
-  if (!values.city.trim() || values.city.trim().length < 2) {
-    errors.city = 'Please enter your city.';
-  }
+  const cityErr = validateCheckoutField('city', values.city);
+  if (cityErr) errors.city = cityErr;
 
   return {
     isValid: Object.keys(errors).length === 0,

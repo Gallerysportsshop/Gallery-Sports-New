@@ -16,9 +16,19 @@ import {
   CheckoutFormErrors,
   CheckoutFormValues,
   OrderConfirmation,
+  ShopProduct,
+  resolveCartItemMaxStock,
+  validateCheckoutField,
   validateCheckoutForm,
 } from '../data/shopData';
 import type { CustomerOrderRecord } from '../data/orderStatusCore';
+import {
+  BANGLADESH_DISTRICTS,
+  DEFAULT_SHIPPING_SETTINGS,
+  type ShippingLabelSettings,
+  normalizeDistrictName,
+  resolveZoneShippingFee,
+} from '../data/ordersWorkflowLogic';
 import {
   type PromotionsConfig,
   normalizeCouponCode,
@@ -29,6 +39,8 @@ import {
 interface CartDrawerProps {
   isOpen: boolean;
   items: CartItem[];
+  products?: readonly ShopProduct[];
+  shippingSettings?: ShippingLabelSettings;
   initialContact?: Partial<CheckoutFormValues>;
   promotions?: PromotionsConfig;
   existingOrders?: readonly CustomerOrderRecord[];
@@ -47,6 +59,8 @@ type DrawerStep = 'cart' | 'checkout' | 'confirmed';
 export function CartDrawer({
   isOpen,
   items,
+  products,
+  shippingSettings,
   initialContact,
   promotions,
   existingOrders = [],
@@ -66,10 +80,11 @@ export function CartDrawer({
     email: initialContact?.email ?? '',
     phone: initialContact?.phone ?? '',
     address: initialContact?.address ?? '',
-    city: initialContact?.city ?? '',
-    paymentMethod: 'card',
+    city: normalizeDistrictName(initialContact?.city ?? ''),
+    paymentMethod: 'cod',
   });
   const [errors, setErrors] = useState<CheckoutFormErrors>({});
+  const [stockError, setStockError] = useState<string | null>(null);
   const [couponInput, setCouponInput] = useState('');
   const [appliedCouponCode, setAppliedCouponCode] = useState('');
   const [couponServerUsage, setCouponServerUsage] = useState<{
@@ -79,12 +94,20 @@ export function CartDrawer({
   const [couponStatusError, setCouponStatusError] = useState<string | null>(null);
   const [isCheckingCoupon, setIsCheckingCoupon] = useState(false);
 
+  const effectiveShippingSettings = shippingSettings ?? DEFAULT_SHIPPING_SETTINGS;
+  const zoneShipping = resolveZoneShippingFee(formValues.city, effectiveShippingSettings);
+  const districtOptions =
+    formValues.city && !BANGLADESH_DISTRICTS.includes(formValues.city)
+      ? [formValues.city, ...BANGLADESH_DISTRICTS]
+      : BANGLADESH_DISTRICTS;
+
   const summary = resolveCartSummaryWithPromotions({
     items,
     promotions,
     appliedCouponCode: appliedCouponCode || undefined,
     customerEmail: formValues.email,
     customerPhone: formValues.phone,
+    shippingFeeOverride: zoneShipping.fee,
     existingOrders,
     serverUsageOverride: couponServerUsage,
   });
@@ -97,7 +120,7 @@ export function CartDrawer({
       email: prev.email || initialContact.email || '',
       phone: prev.phone || initialContact.phone || '',
       address: prev.address || initialContact.address || '',
-      city: prev.city || initialContact.city || '',
+      city: prev.city || normalizeDistrictName(initialContact.city ?? ''),
     }));
   }, [isOpen, initialContact]);
 
@@ -218,9 +241,18 @@ export function CartDrawer({
 
   const handleFieldChange = (field: keyof CheckoutFormValues, value: string) => {
     setFormValues((prev) => ({ ...prev, [field]: value }));
-    if (errors[field as keyof CheckoutFormErrors]) {
-      setErrors((prev) => ({ ...prev, [field]: undefined }));
-    }
+    setErrors((prev) => {
+      if (!prev[field as keyof CheckoutFormErrors]) return prev;
+      return {
+        ...prev,
+        [field]: validateCheckoutField(field, value),
+      };
+    });
+  };
+
+  const handleFieldBlur = (field: keyof CheckoutFormValues) => {
+    const fieldError = validateCheckoutField(field, formValues[field]);
+    setErrors((prev) => ({ ...prev, [field]: fieldError }));
   };
 
   const handlePlaceOrder = (e: React.FormEvent) => {
@@ -230,6 +262,21 @@ export function CartDrawer({
       setErrors(validation.errors);
       return;
     }
+
+    if (products && products.length > 0) {
+      const overStockItem = items.find((item) => {
+        const maxStock = resolveCartItemMaxStock(item, products);
+        return maxStock !== null && item.quantity > maxStock;
+      });
+      if (overStockItem) {
+        const maxStock = resolveCartItemMaxStock(overStockItem, products) ?? 0;
+        setStockError(
+          `${overStockItem.name} only has ${maxStock} unit${maxStock === 1 ? '' : 's'} left in stock. Please reduce the quantity in your bag.`
+        );
+        return;
+      }
+    }
+    setStockError(null);
 
     if (appliedCouponCode && summary.couponError) {
       setCouponStatusError(summary.couponError);
@@ -347,31 +394,54 @@ export function CartDrawer({
 
                   <div className="mt-6 rounded-2xl bg-[#F4F6F8] p-5 space-y-3">
                     <p className="text-[13px] font-medium text-[#0A0A0A]">Order Summary</p>
-                    {confirmation.items.map((item) => (
-                      <div key={item.key} className="flex items-center justify-between text-[13px] gap-4">
-                        <span className="text-[#0A0A0A]/80 truncate">
-                          {item.quantity}x {item.name} ({item.variant})
-                        </span>
-                        <span className="font-medium tabular-nums shrink-0">
-                          ৳{item.price * item.quantity}
-                        </span>
-                      </div>
-                    ))}
-                    {confirmation.couponCode && (confirmation.couponDiscount ?? 0) > 0 && (
-                      <div className="flex items-center justify-between text-[13px] text-[#008060] font-medium tabular-nums">
-                        <span>Promo Code ({confirmation.couponCode})</span>
-                        <span>-৳{confirmation.couponDiscount}</span>
-                      </div>
-                    )}
-                    <div className="flex items-center justify-between text-[13px] text-[#0A0A0A]/70 tabular-nums">
-                      <span>Delivery</span>
-                      <span>
-                        {confirmation.shipping === 0 ? 'FREE (৳0)' : `৳${confirmation.shipping}`}
-                      </span>
+                    <div className="space-y-2.5">
+                      {confirmation.items.map((item) => (
+                        <div key={item.key} className="flex items-center gap-3 text-[13px]">
+                          <div className="w-11 h-11 rounded-lg bg-white overflow-hidden shrink-0 border border-black/5">
+                            <img
+                              src={item.image}
+                              alt={item.name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-[#0A0A0A] font-medium truncate">{item.name}</p>
+                            <p className="text-[11.5px] text-[#0A0A0A]/60 truncate">
+                              {item.variant} · Qty: {item.quantity}
+                            </p>
+                          </div>
+                          <span className="font-medium tabular-nums shrink-0">
+                            ৳{item.price * item.quantity}
+                          </span>
+                        </div>
+                      ))}
                     </div>
-                    <div className="pt-3 border-t border-black/10 flex items-center justify-between text-[15px] font-medium tabular-nums">
-                      <span>Total Paid ({confirmation.paymentMethod === 'cod' ? 'Cash on Delivery' : 'Card'})</span>
-                      <span>৳{confirmation.total}</span>
+                    <div className="pt-2 border-t border-black/10 space-y-1.5 text-[13px] tabular-nums">
+                      <div className="flex items-center justify-between text-[#0A0A0A]/70">
+                        <span>Subtotal</span>
+                        <span>৳{confirmation.subtotal}</span>
+                      </div>
+                      {confirmation.couponCode && (confirmation.couponDiscount ?? 0) > 0 && (
+                        <div className="flex items-center justify-between text-[#008060] font-medium">
+                          <span>Promo Code ({confirmation.couponCode})</span>
+                          <span>-৳{confirmation.couponDiscount}</span>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between text-[#0A0A0A]/70">
+                        <span>Delivery ({resolveZoneShippingFee(confirmation.city, effectiveShippingSettings).zoneLabel})</span>
+                        <span>
+                          {confirmation.shipping === 0 ? 'FREE (৳0)' : `৳${confirmation.shipping}`}
+                        </span>
+                      </div>
+                      <div className="pt-2 border-t border-black/10 flex items-center justify-between text-[15px] font-medium">
+                        <span>
+                          {confirmation.paymentMethod === 'cod'
+                            ? 'Grand Total (Cash on Delivery)'
+                            : 'Total Paid (Card)'}
+                        </span>
+                        <span>৳{confirmation.total}</span>
+                      </div>
                     </div>
                   </div>
 
@@ -457,90 +527,176 @@ export function CartDrawer({
 
                   {/* Line Items */}
                   <div className="divide-y divide-black/10">
-                    {items.map((item) => (
-                      <div key={item.key} className="py-4 flex gap-4">
-                        <div className="w-20 h-20 rounded-xl bg-[#F4F6F8] overflow-hidden shrink-0">
-                          <img
-                            src={item.image}
-                            alt={item.name}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                          />
-                        </div>
+                    {items.map((item) => {
+                      const maxStock = products ? resolveCartItemMaxStock(item, products) : null;
+                      const atStockLimit = maxStock !== null && item.quantity >= maxStock;
+                      return (
+                        <div key={item.key} className="py-4 flex gap-4">
+                          <div className="w-20 h-20 rounded-xl bg-[#F4F6F8] overflow-hidden shrink-0">
+                            <img
+                              src={item.image}
+                              alt={item.name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
 
-                        <div className="flex-1 min-w-0 flex flex-col justify-between">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <h4 className="text-[15px] font-medium tracking-[-0.01em] truncate">
-                                  {item.name}
-                                </h4>
-                                {item.discountBadge && (
-                                  <span className="px-2 py-0.5 rounded-full bg-[#D1F7C4] text-[#008060] text-[10.5px] font-semibold">
-                                    {item.discountBadge}
+                          <div className="flex-1 min-w-0 flex flex-col justify-between">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <h4 className="text-[15px] font-medium tracking-[-0.01em] truncate">
+                                    {item.name}
+                                  </h4>
+                                  {item.discountBadge && (
+                                    <span className="px-2 py-0.5 rounded-full bg-[#D1F7C4] text-[#008060] text-[10.5px] font-semibold">
+                                      {item.discountBadge}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[12px] text-[#0A0A0A]/60 mt-0.5">
+                                  Option: {item.variant}
+                                </p>
+                                {item.bundleItems && item.bundleItems.length > 0 && (
+                                  <p className="text-[11px] text-[#0A0A0A]/55 mt-0.5">
+                                    Combo includes {item.bundleItems.length} products
+                                  </p>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                aria-label={`Remove ${item.name} (${item.variant})`}
+                                onClick={() => onRemoveItem(item.key)}
+                                className="text-[#0A0A0A]/45 hover:text-red-600 p-1 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+
+                            <div className="mt-3 flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <div className="inline-flex items-center rounded-full border border-black/15 bg-white">
+                                  <button
+                                    type="button"
+                                    aria-label={`Decrease quantity of ${item.name}`}
+                                    onClick={() => {
+                                      setStockError(null);
+                                      onUpdateQuantity(item.key, -1);
+                                    }}
+                                    className="w-7 h-7 flex items-center justify-center text-[#0A0A0A] hover:bg-black/5 rounded-l-full cursor-pointer"
+                                  >
+                                    <Minus className="w-3 h-3" />
+                                  </button>
+                                  <span className="px-2.5 text-[13px] font-medium tabular-nums">
+                                    {item.quantity}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    aria-label={`Increase quantity of ${item.name}`}
+                                    disabled={atStockLimit}
+                                    title={
+                                      atStockLimit
+                                        ? `Maximum available stock (${maxStock}) reached`
+                                        : undefined
+                                    }
+                                    onClick={() => {
+                                      if (atStockLimit) return;
+                                      onUpdateQuantity(item.key, 1);
+                                    }}
+                                    className="w-7 h-7 flex items-center justify-center text-[#0A0A0A] hover:bg-black/5 rounded-r-full cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+                                  >
+                                    <Plus className="w-3 h-3" />
+                                  </button>
+                                </div>
+                                {atStockLimit && (
+                                  <span
+                                    data-testid={`cart-stock-limit-${item.productId}`}
+                                    className="text-[11px] font-medium text-[#0A0A0A]/55 tabular-nums"
+                                  >
+                                    Max {maxStock}
                                   </span>
                                 )}
                               </div>
-                              <p className="text-[12px] text-[#0A0A0A]/60 mt-0.5">
-                                Option: {item.variant}
-                              </p>
-                              {item.bundleItems && item.bundleItems.length > 0 && (
-                                <p className="text-[11px] text-[#0A0A0A]/55 mt-0.5">
-                                  Combo includes {item.bundleItems.length} products
-                                </p>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              aria-label={`Remove ${item.name} (${item.variant})`}
-                              onClick={() => onRemoveItem(item.key)}
-                              className="text-[#0A0A0A]/45 hover:text-red-600 p-1 transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
 
-                          <div className="mt-3 flex items-center justify-between">
-                            <div className="inline-flex items-center rounded-full border border-black/15 bg-white">
-                              <button
-                                type="button"
-                                aria-label={`Decrease quantity of ${item.name}`}
-                                onClick={() => onUpdateQuantity(item.key, -1)}
-                                className="w-7 h-7 flex items-center justify-center text-[#0A0A0A] hover:bg-black/5 rounded-l-full cursor-pointer"
-                              >
-                                <Minus className="w-3 h-3" />
-                              </button>
-                              <span className="px-2.5 text-[13px] font-medium tabular-nums">
-                                {item.quantity}
-                              </span>
-                              <button
-                                type="button"
-                                aria-label={`Increase quantity of ${item.name}`}
-                                onClick={() => onUpdateQuantity(item.key, 1)}
-                                className="w-7 h-7 flex items-center justify-center text-[#0A0A0A] hover:bg-black/5 rounded-r-full cursor-pointer"
-                              >
-                                <Plus className="w-3 h-3" />
-                              </button>
-                            </div>
-
-                            <div className="text-right tabular-nums">
-                              {item.originalPrice && item.originalPrice > item.price && (
-                                <span className="mr-1.5 text-[12px] text-[#0A0A0A]/45 line-through">
-                                  ৳{item.originalPrice * item.quantity}
+                              <div className="text-right tabular-nums">
+                                {item.originalPrice && item.originalPrice > item.price && (
+                                  <span className="mr-1.5 text-[12px] text-[#0A0A0A]/45 line-through">
+                                    ৳{item.originalPrice * item.quantity}
+                                  </span>
+                                )}
+                                <span className="text-[15px] font-medium">
+                                  ৳{item.price * item.quantity}
                                 </span>
-                              )}
-                              <span className="text-[15px] font-medium">
-                                ৳{item.price * item.quantity}
-                              </span>
+                              </div>
                             </div>
                           </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               ) : (
                 <form id="shop-checkout-form" onSubmit={handlePlaceOrder} noValidate className="space-y-4">
+                  {/* Itemised Order Summary */}
+                  <div
+                    data-testid="checkout-order-summary"
+                    className="rounded-2xl bg-[#F4F6F8] p-4 space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className="text-[13px] font-medium text-[#0A0A0A]">
+                        Order Summary ({summary.itemCount} {summary.itemCount === 1 ? 'item' : 'items'})
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setStep('cart')}
+                        className="text-[12px] font-medium text-[#01233E] hover:underline cursor-pointer"
+                      >
+                        Edit bag
+                      </button>
+                    </div>
+                    <div className="divide-y divide-black/10">
+                      {items.map((item) => (
+                        <div key={item.key} className="py-2.5 first:pt-0 last:pb-0 flex items-center gap-3">
+                          <div className="w-12 h-12 rounded-xl bg-white overflow-hidden shrink-0 border border-black/5">
+                            <img
+                              src={item.image}
+                              alt={item.name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-[13px] font-medium text-[#0A0A0A] truncate">
+                              {item.name}
+                            </p>
+                            <p className="text-[11.5px] text-[#0A0A0A]/60 truncate">
+                              {item.variant} · Qty: {item.quantity}
+                            </p>
+                          </div>
+                          <div className="text-right tabular-nums shrink-0">
+                            {item.originalPrice && item.originalPrice > item.price && (
+                              <span className="block text-[11px] text-[#0A0A0A]/45 line-through">
+                                ৳{item.originalPrice * item.quantity}
+                              </span>
+                            )}
+                            <span className="text-[13px] font-medium text-[#0A0A0A]">
+                              ৳{item.price * item.quantity}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {stockError && (
+                    <p
+                      data-testid="checkout-stock-error"
+                      className="text-[12px] text-red-600 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5"
+                    >
+                      {stockError}
+                    </p>
+                  )}
+
                   <div>
                     <label htmlFor="checkout-name" className="block text-[13px] font-medium mb-1.5">
                       Full Name
@@ -551,6 +707,8 @@ export function CartDrawer({
                       placeholder="Enter your full name"
                       value={formValues.fullName}
                       onChange={(e) => handleFieldChange('fullName', e.target.value)}
+                      onBlur={() => handleFieldBlur('fullName')}
+                      aria-invalid={Boolean(errors.fullName)}
                       className="w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border border-black/5 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
                     />
                     {errors.fullName && (
@@ -569,10 +727,14 @@ export function CartDrawer({
                         placeholder="you@example.com"
                         value={formValues.email}
                         onChange={(e) => handleFieldChange('email', e.target.value)}
+                        onBlur={() => handleFieldBlur('email')}
+                        aria-invalid={Boolean(errors.email)}
                         className="w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border border-black/5 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
                       />
                       {errors.email && (
-                        <p className="mt-1 text-[12px] text-red-600">{errors.email}</p>
+                        <p data-testid="checkout-email-error" className="mt-1 text-[12px] text-red-600">
+                          {errors.email}
+                        </p>
                       )}
                     </div>
 
@@ -583,13 +745,18 @@ export function CartDrawer({
                       <input
                         id="checkout-phone"
                         type="tel"
-                        placeholder="+880 1711 000000"
+                        inputMode="numeric"
+                        placeholder="01711223344"
                         value={formValues.phone}
                         onChange={(e) => handleFieldChange('phone', e.target.value)}
+                        onBlur={() => handleFieldBlur('phone')}
+                        aria-invalid={Boolean(errors.phone)}
                         className="w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border border-black/5 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
                       />
                       {errors.phone && (
-                        <p className="mt-1 text-[12px] text-red-600">{errors.phone}</p>
+                        <p data-testid="checkout-phone-error" className="mt-1 text-[12px] text-red-600">
+                          {errors.phone}
+                        </p>
                       )}
                     </div>
                   </div>
@@ -604,6 +771,8 @@ export function CartDrawer({
                       placeholder="Street, apartment or club locker"
                       value={formValues.address}
                       onChange={(e) => handleFieldChange('address', e.target.value)}
+                      onBlur={() => handleFieldBlur('address')}
+                      aria-invalid={Boolean(errors.address)}
                       className="w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border border-black/5 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
                     />
                     {errors.address && (
@@ -613,16 +782,34 @@ export function CartDrawer({
 
                   <div>
                     <label htmlFor="checkout-city" className="block text-[13px] font-medium mb-1.5">
-                      City
+                      District
                     </label>
-                    <input
+                    <select
                       id="checkout-city"
-                      type="text"
-                      placeholder="Enter your city"
+                      data-testid="checkout-district-select"
                       value={formValues.city}
                       onChange={(e) => handleFieldChange('city', e.target.value)}
+                      onBlur={() => handleFieldBlur('city')}
+                      aria-invalid={Boolean(errors.city)}
                       className="w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border border-black/5 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
-                    />
+                    >
+                      <option value="">Select your district</option>
+                      {districtOptions.map((district) => {
+                        const feeInfo = resolveZoneShippingFee(district, effectiveShippingSettings);
+                        return (
+                          <option key={district} value={district}>
+                            {district} ({feeInfo.zoneLabel} · ৳{feeInfo.fee})
+                          </option>
+                        );
+                      })}
+                    </select>
+                    <p className="mt-1 text-[11.5px] text-[#0A0A0A]/60 tabular-nums">
+                      {zoneShipping.hasSelectedDistrict
+                        ? summary.isFreeShippingUnlocked
+                          ? `${zoneShipping.zoneLabel} zone · Free delivery unlocked (৳0)`
+                          : `${zoneShipping.zoneLabel} delivery charge: ৳${zoneShipping.fee}`
+                        : `Inside Dhaka: ৳${effectiveShippingSettings.insideDhakaRate} · Outside Dhaka: ৳${effectiveShippingSettings.outsideDhakaRate}`}
+                    </p>
                     {errors.city && (
                       <p className="mt-1 text-[12px] text-red-600">{errors.city}</p>
                     )}
@@ -633,17 +820,8 @@ export function CartDrawer({
                     <div className="grid grid-cols-2 gap-2.5">
                       <button
                         type="button"
-                        onClick={() => handleFieldChange('paymentMethod', 'card')}
-                        className={`h-11 rounded-xl text-[13px] font-medium border transition-colors cursor-pointer ${
-                          formValues.paymentMethod === 'card'
-                            ? 'bg-[#01233E] text-white border-[#01233E]'
-                            : 'bg-[#F4F6F8] text-[#0A0A0A] border-black/10 hover:bg-black/5'
-                        }`}
-                      >
-                        Online Card
-                      </button>
-                      <button
-                        type="button"
+                        data-testid="payment-method-cod"
+                        aria-pressed={formValues.paymentMethod === 'cod'}
                         onClick={() => handleFieldChange('paymentMethod', 'cod')}
                         className={`h-11 rounded-xl text-[13px] font-medium border transition-colors cursor-pointer ${
                           formValues.paymentMethod === 'cod'
@@ -652,6 +830,19 @@ export function CartDrawer({
                         }`}
                       >
                         Cash on Delivery
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="payment-method-card"
+                        aria-pressed={formValues.paymentMethod === 'card'}
+                        onClick={() => handleFieldChange('paymentMethod', 'card')}
+                        className={`h-11 rounded-xl text-[13px] font-medium border transition-colors cursor-pointer ${
+                          formValues.paymentMethod === 'card'
+                            ? 'bg-[#01233E] text-white border-[#01233E]'
+                            : 'bg-[#F4F6F8] text-[#0A0A0A] border-black/10 hover:bg-black/5'
+                        }`}
+                      >
+                        Online Card
                       </button>
                     </div>
                   </div>
@@ -756,13 +947,17 @@ export function CartDrawer({
                       </div>
                     )}
                     <div className="flex items-center justify-between text-[#0A0A0A]/70">
-                      <span>Delivery</span>
+                      <span>
+                        {zoneShipping.hasSelectedDistrict
+                          ? `Delivery (${zoneShipping.zoneLabel})`
+                          : 'Delivery'}
+                      </span>
                       <span data-testid="cart-shipping-value">
                         {summary.shipping === 0 ? 'FREE (৳0)' : `৳${summary.shipping}`}
                       </span>
                     </div>
                     <div className="pt-2 border-t border-black/10 flex items-center justify-between text-[16px] font-medium text-[#0A0A0A]">
-                      <span>Total</span>
+                      <span>{step === 'checkout' ? 'Grand Total' : 'Total'}</span>
                       <span data-testid="cart-total-value">৳{summary.total}</span>
                     </div>
                   </div>

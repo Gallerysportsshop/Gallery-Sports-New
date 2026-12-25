@@ -15,13 +15,21 @@ import {
   filterProducts,
   getFeaturedProducts,
   isProductInStock,
+  isValidBangladeshMobile,
+  isValidCheckoutEmail,
   queryProducts,
   removeCartItem,
+  resolveCartItemMaxStock,
   resolveProductPrice,
   resolveProductStock,
   updateCartQuantity,
+  validateCheckoutField,
   validateCheckoutForm,
 } from './shopData';
+import {
+  BANGLADESH_DISTRICTS,
+  resolveZoneShippingFee,
+} from './ordersWorkflowLogic';
 import {
   LEADERSHIP_TEAM,
   getCarouselProgressRatio,
@@ -246,10 +254,10 @@ test('checkout validation enforces required shipping contact fields', () => {
   const ok = validateCheckoutForm({
     fullName: 'Maya Bennett',
     email: 'maya@padelon.club',
-    phone: '+880 1711 223344',
+    phone: '01711223344',
     address: '24 Banani Road 11',
     city: 'Dhaka',
-    paymentMethod: 'card',
+    paymentMethod: 'cod',
   });
   assert.equal(ok.isValid, true);
   assert.deepEqual(ok.errors, {});
@@ -4729,6 +4737,90 @@ test('Mixed-media Hero slides normalize image and video slides with poster and o
   assert.equal(roundTripped[1].src, 'https://cdn.example.com/match-highlight.mp4');
   assert.equal(roundTripped[1].poster, 'https://cdn.example.com/video-poster.jpg');
   assert.equal(roundTripped[1].headline, 'Watch Our Matchday Film');
+});
+
+test('Checkout fixes: strict BD phone/email validation, stock caps, zone delivery charges, and COD default', () => {
+  // 1. Strict Bangladesh 11-digit mobile starting with 01 & valid email
+  assert.equal(isValidBangladeshMobile('01'), false);
+  assert.equal(isValidBangladeshMobile('0171122334'), false);
+  assert.equal(isValidBangladeshMobile('017112233445'), false);
+  assert.equal(isValidBangladeshMobile('02711223344'), false);
+  assert.equal(isValidBangladeshMobile('+8801711223344'), false);
+  assert.equal(isValidBangladeshMobile('0171122334a'), false);
+  assert.equal(isValidBangladeshMobile('01711223344'), true);
+  assert.equal(isValidBangladeshMobile('01812-345678'), true);
+
+  assert.equal(isValidCheckoutEmail('a'), false);
+  assert.equal(isValidCheckoutEmail('a@'), false);
+  assert.equal(isValidCheckoutEmail('a@b'), false);
+  assert.equal(isValidCheckoutEmail('a@b.c'), false);
+  assert.equal(isValidCheckoutEmail('player@gallerysports.bd'), true);
+
+  assert.ok(validateCheckoutField('phone', '01'));
+  assert.equal(validateCheckoutField('phone', '01711223344'), undefined);
+  assert.ok(validateCheckoutField('email', 'a'));
+  assert.equal(validateCheckoutField('email', 'player@gallerysports.bd'), undefined);
+
+  // 2. Cart stock limit caps addCartItem and updateCartQuantity at available stock
+  const limitedProduct = {
+    ...SHOP_PRODUCTS[0],
+    id: 'test-limited-stock',
+    price: 500,
+    stock: 10,
+  };
+  let cart = addCartItem([], limitedProduct, 'M', 7);
+  assert.equal(cart[0].quantity, 7);
+  cart = addCartItem(cart, limitedProduct, 'M', 6);
+  assert.equal(cart[0].quantity, 10);
+  const maxStock = resolveCartItemMaxStock(cart[0], [limitedProduct]);
+  assert.equal(maxStock, 10);
+  cart = updateCartQuantity(cart, cart[0].key, 1, maxStock);
+  assert.equal(cart[0].quantity, 10);
+  cart = updateCartQuantity(cart, cart[0].key, -1, maxStock);
+  assert.equal(cart[0].quantity, 9);
+
+  // Out-of-stock product cannot be added
+  const oosProduct = { ...limitedProduct, id: 'test-oos', stock: 0 };
+  assert.equal(addCartItem([], oosProduct, 'M', 1).length, 0);
+
+  // 3. Delivery charge changes by district (Inside Dhaka vs Outside Dhaka)
+  assert.equal(BANGLADESH_DISTRICTS.length, 64);
+  const dhakaZone = resolveZoneShippingFee('Dhaka', DEFAULT_SHIPPING_SETTINGS);
+  const chattogramZone = resolveZoneShippingFee('Chattogram', DEFAULT_SHIPPING_SETTINGS);
+  assert.equal(dhakaZone.zoneLabel, 'Inside Dhaka');
+  assert.equal(dhakaZone.fee, 80);
+  assert.equal(chattogramZone.zoneLabel, 'Outside Dhaka');
+  assert.equal(chattogramZone.fee, 150);
+
+  const dhakaSummary = resolveCartSummaryWithPromotions({
+    items: [{ price: 500, quantity: 1 }],
+    shippingFeeOverride: dhakaZone.fee,
+  });
+  const chattogramSummary = resolveCartSummaryWithPromotions({
+    items: [{ price: 500, quantity: 1 }],
+    shippingFeeOverride: chattogramZone.fee,
+  });
+  assert.equal(dhakaSummary.shipping, 80);
+  assert.equal(dhakaSummary.total, 580);
+  assert.equal(chattogramSummary.shipping, 150);
+  assert.equal(chattogramSummary.total, 650);
+
+  // 4. Server sanitize defaults missing paymentMethod to COD
+  const store = createOrderStore({ initialOrders: [] });
+  const created = store.createOrder({
+    orderId: 'GS-9991',
+    customerName: 'Rafiq Islam',
+    email: 'rafiq@example.com',
+    phone: '01711223344',
+    address: 'House 12, Agrabad',
+    city: 'Chattogram',
+    items: [{ productId: limitedProduct.id, name: limitedProduct.name, variant: 'M', price: 500, quantity: 1 }],
+    subtotal: 500,
+    shipping: 150,
+    total: 650,
+  });
+  assert.ok(created);
+  assert.equal(created.paymentMethod, 'cod');
 });
 
 
