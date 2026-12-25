@@ -114,10 +114,13 @@ import {
   isGoogleOAuthConfigured,
 } from '../server/googleOAuth';
 import {
+  APPAREL_SIZE_CHART,
+  BOTTOMS_SIZE_CHART,
   addProductReviewRecord,
   buildProductPath,
   computeReviewSummary,
   parseProductIdFromPath,
+  requiresExplicitSizeSelection,
   shouldShowApparelSizeGuide,
   validateProductReviewInput,
 } from './productReviewsLogic';
@@ -4821,6 +4824,55 @@ test('Checkout fixes: strict BD phone/email validation, stock caps, zone deliver
   });
   assert.ok(created);
   assert.equal(created.paymentMethod, 'cod');
+});
+
+test('Shop UX fixes: explicit clothing size selection, size guide L/XL/XXL only, and Outdoor Games category split', () => {
+  // 1. Clothing products with L/XL/XXL require explicit size selection
+  const speedoShirt = DEFAULT_SITE_CONTENT.shopPage.products.find(
+    (p) => p.id === 'custom-product-1796923212530'
+  );
+  assert.ok(speedoShirt);
+  assert.equal(requiresExplicitSizeSelection(speedoShirt), true);
+
+  // Single-variant accessories & non-apparel board sizes do not force apparel size selection
+  const tennisBall = DEFAULT_SITE_CONTENT.shopPage.products.find(
+    (p) => p.id === 'custom-product-1796665007215'
+  );
+  assert.ok(tennisBall);
+  assert.equal(requiresExplicitSizeSelection(tennisBall), false);
+  assert.equal(
+    requiresExplicitSizeSelection({
+      name: 'UB Folding Magnetic Chess Board',
+      category: 'outdoor',
+      variants: ['Small', 'Medium', 'Large'],
+    }),
+    false
+  );
+
+  // 2. Size guides exclude unsold S and M rows and keep L, XL, XXL
+  assert.deepEqual(
+    APPAREL_SIZE_CHART.map((row) => row.size),
+    ['L', 'XL', 'XXL']
+  );
+  assert.deepEqual(
+    BOTTOMS_SIZE_CHART.map((row) => row.size),
+    ['L', 'XL', 'XXL']
+  );
+
+  // 3. Indoor Games has no mention of football or tennis balls; Dunlop tennis ball is in Outdoor Games
+  const indoorGames = DEFAULT_SITE_CONTENT.shopPage.categories.find(
+    (c) => c.label === 'Indoor Games'
+  );
+  assert.ok(indoorGames);
+  assert.equal(/football/i.test(indoorGames.description), false);
+  assert.equal(/tennis\s+ball/i.test(indoorGames.description), false);
+
+  const outdoorGames = DEFAULT_SITE_CONTENT.shopPage.categories.find(
+    (c) => c.id === 'outdoor-games'
+  );
+  assert.ok(outdoorGames);
+  assert.equal(outdoorGames.label, 'Outdoor Games');
+  assert.equal(tennisBall.category, 'outdoor-games');
 });
 
 

@@ -24,6 +24,7 @@ import {
   resolveProductStock,
 } from '../data/shopData';
 import { resolveEffectiveProductPricing } from '../data/promotionsLogic';
+import { requiresExplicitSizeSelection } from '../data/productReviewsLogic';
 import {
   HangingPriceTag,
   type HangingPriceTagHandle,
@@ -45,7 +46,10 @@ interface ShopPageProps {
   ) => void;
   onAddBundleToCart?: (payload: AddBundlePayload) => void;
   onOpenCart: () => void;
-  onOpenProductPage?: (product: ShopProduct) => void;
+  onOpenProductPage?: (
+    product: ShopProduct,
+    initialSelection?: { variant?: string; quantity?: number }
+  ) => void;
 }
 
 const PRICE_FILTERS: { id: PriceRangeFilter; label: string }[] = [
@@ -69,6 +73,7 @@ interface ShopProductCardProps {
   cardIndex: number;
   isTopPriorityRow: boolean;
   activeVariant: string;
+  sizeError: boolean;
   isHovered: boolean;
   isJustAdded: boolean;
   smoothVelocity: MotionValue<number>;
@@ -86,6 +91,7 @@ function ShopProductCard({
   cardIndex,
   isTopPriorityRow,
   activeVariant,
+  sizeError,
   isHovered,
   isJustAdded,
   smoothVelocity,
@@ -101,9 +107,15 @@ function ShopProductCard({
   const inView = useInView(cardRef, { once: true, amount: 0.06 });
   const isCardVisible = isTopPriorityRow || inView;
   const isSizeDock = product.variants.every((v) => v.length <= 3);
-  const pricing = resolveEffectiveProductPricing(product, activeVariant, promotions);
+  const needsExplicitSize = requiresExplicitSizeSelection(product);
+  const pricing = resolveEffectiveProductPricing(
+    product,
+    activeVariant || product.variants[0],
+    promotions
+  );
   const displayPrice = pricing.finalPrice;
   const inStock = isProductInStock(product);
+  const stockCount = resolveProductStock(product);
   const isContainFit = product.imageFit === 'contain';
 
   const handleCardMouseEnter = (e: React.MouseEvent<HTMLElement>) => {
@@ -216,15 +228,70 @@ function ShopProductCard({
                 'radial-gradient(circle at 50% 42%, rgba(255, 254, 84, 0.34) 0%, rgba(255, 254, 84, 0.08) 52%, transparent 76%)',
             }}
           />
+        </div>
 
-          {/* Bottom Dark Translucent Floating Variant & Quick-Add Dock */}
+        {/* Always-Visible Card Footer Below Photo (Works on Desktop & Touch Without Hover) */}
+        <div className="mt-3.5 flex flex-col gap-2">
+          <div>
+            <div className="flex items-baseline justify-between gap-2">
+              <button
+                type="button"
+                onClick={onOpenQuickView}
+                className="text-left text-[17px] sm:text-[18px] font-medium leading-[1.25] tracking-[-0.02em] text-[#0A0A0A] group-hover:text-[#01233E] transition-colors cursor-pointer"
+              >
+                {product.name}
+              </button>
+              <div className="flex items-baseline gap-1.5 shrink-0">
+                {pricing.hasDiscount && (
+                  <span className="text-[12.5px] text-[#0A0A0A]/45 line-through tabular-nums">
+                    ৳{pricing.originalPrice}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[12.5px]">
+              <p className="text-[#0A0A0A]/55 truncate">
+                {categoryLabel} · {product.edition}
+              </p>
+              <span
+                data-testid={`card-stock-${product.id}`}
+                className={`inline-flex items-center gap-1.5 font-medium whitespace-nowrap shrink-0 ${
+                  inStock ? 'text-emerald-700' : 'text-red-600'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    inStock ? 'bg-emerald-500' : 'bg-red-500'
+                  }`}
+                />
+                {inStock
+                  ? typeof stockCount === 'number'
+                    ? `In stock (${stockCount})`
+                    : 'In stock'
+                  : 'Stock out'}
+              </span>
+            </div>
+          </div>
+
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="absolute bottom-3 left-3 right-3 z-20 rounded-xl bg-[#161614]/94 md:group-hover:backdrop-blur-md text-white px-2.5 py-2 border border-white/10 shadow-xl flex items-center justify-between gap-2 opacity-100 translate-y-0 md:opacity-0 md:translate-y-2.5 md:group-hover:opacity-100 md:group-hover:translate-y-0 md:focus-within:opacity-100 md:focus-within:translate-y-0 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
+            data-testid={`card-actions-${product.id}`}
+            className="flex flex-wrap items-center justify-between gap-2 pt-0.5"
           >
-            <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto no-scrollbar">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-white/55 px-1 shrink-0">
-                {isSizeDock ? 'SIZE' : 'OPT'}
+            <div
+              data-testid={`card-variants-${product.id}`}
+              className={`flex flex-wrap items-center gap-1.5 rounded-lg transition-all ${
+                sizeError
+                  ? 'ring-2 ring-red-500 bg-red-50/90 px-1.5 py-1'
+                  : ''
+              }`}
+            >
+              <span
+                className={`text-[10px] font-semibold uppercase tracking-[0.07em] shrink-0 ${
+                  sizeError ? 'text-red-600' : 'text-[#0A0A0A]/50'
+                }`}
+              >
+                {isSizeDock || needsExplicitSize ? 'Size' : 'Opt'}
               </span>
               {product.variants.map((variant) => {
                 const isActive = activeVariant === variant;
@@ -232,14 +299,15 @@ function ShopProductCard({
                   <button
                     key={variant}
                     type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelectVariant(variant);
-                    }}
-                    className={`px-2 py-1 rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    aria-pressed={isActive}
+                    data-testid={`card-variant-${product.id}-${variant}`}
+                    onClick={() => onSelectVariant(variant)}
+                    className={`min-w-[30px] h-7 px-2 rounded-md text-[11.5px] font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       isActive
-                        ? 'border-[#FFFE54] bg-[#FFFE54]/18 text-[#FFFE54]'
-                        : 'border-white/18 text-white/80 hover:border-white/50 hover:text-white'
+                        ? 'border-[#01233E] bg-[#01233E] text-white'
+                        : sizeError
+                        ? 'border-red-400 bg-white text-[#0A0A0A] hover:border-[#01233E]'
+                        : 'border-black/15 bg-white text-[#0A0A0A]/85 hover:border-[#01233E]'
                     }`}
                   >
                     {variant}
@@ -252,16 +320,15 @@ function ShopProductCard({
               type="button"
               data-testid={`quick-add-${product.id}`}
               disabled={!inStock}
-              onClick={(e) => {
-                e.stopPropagation();
+              onClick={() => {
                 if (!inStock) return;
                 onQuickAdd(activeVariant);
               }}
-              className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1 ${
+              className={`h-8 px-3.5 rounded-lg text-[12px] font-semibold transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1 ml-auto ${
                 !inStock
-                  ? 'bg-red-500/90 text-white cursor-not-allowed opacity-90'
+                  ? 'bg-[#E5E7EB] text-[#6B7280] cursor-not-allowed'
                   : isJustAdded
-                  ? 'bg-white text-[#0A0A0A] cursor-pointer'
+                  ? 'bg-[#01233E] text-white cursor-pointer'
                   : 'bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A] cursor-pointer'
               }`}
             >
@@ -269,7 +336,7 @@ function ShopProductCard({
                 <span>Stock Out</span>
               ) : isJustAdded ? (
                 <>
-                  <Check className="w-3 h-3" />
+                  <Check className="w-3.5 h-3.5" />
                   <span>Added</span>
                 </>
               ) : (
@@ -277,27 +344,16 @@ function ShopProductCard({
               )}
             </button>
           </div>
-        </div>
 
-        {/* Minimal Editorial Card Footer Below Photo */}
-        <div className="mt-3.5">
-          <div className="flex items-baseline justify-between gap-2">
-            <button
-              type="button"
-              onClick={onOpenQuickView}
-              className="text-left text-[17px] sm:text-[18px] font-medium leading-[1.25] tracking-[-0.02em] text-[#0A0A0A] group-hover:text-[#01233E] transition-colors cursor-pointer"
+          {sizeError && (
+            <p
+              role="alert"
+              data-testid={`card-size-error-${product.id}`}
+              className="text-[12px] font-medium text-red-600"
             >
-              {product.name}
-            </button>
-            {pricing.hasDiscount && (
-              <span className="text-[12.5px] text-[#0A0A0A]/45 line-through tabular-nums shrink-0">
-                ৳{pricing.originalPrice}
-              </span>
-            )}
-          </div>
-          <p className="mt-0.5 text-[13px] text-[#0A0A0A]/55">
-            {categoryLabel} · {product.edition}
-          </p>
+              Please select a size first.
+            </p>
+          )}
         </div>
       </motion.article>
     </motion.div>
@@ -320,6 +376,8 @@ export function ShopPage({
   const [sortBy, setSortBy] = useState<SortOption>('featured');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
+  const [sizeWarningIds, setSizeWarningIds] = useState<Record<string, boolean>>({});
+  const [quickViewSizeError, setQuickViewSizeError] = useState(false);
   const [hoveredProductId, setHoveredProductId] = useState<string | null>(null);
   const [recentlyAddedId, setRecentlyAddedId] = useState<string | null>(null);
   const [quickViewProduct, setQuickViewProduct] = useState<ShopProduct | null>(null);
@@ -350,6 +408,7 @@ export function ShopPage({
     if (match) {
       setQuickViewProduct(match);
       setQuickViewQuantity(1);
+      setQuickViewSizeError(false);
     }
     onClearInitialProduct?.();
   }, [initialProductId, shopProducts, onClearInitialProduct]);
@@ -361,16 +420,35 @@ export function ShopPage({
     query: searchQuery,
   });
 
-  const getActiveVariant = (product: ShopProduct) =>
-    selectedVariants[product.id] ?? product.variants[0];
+  const getActiveVariant = (product: ShopProduct) => {
+    const picked = selectedVariants[product.id];
+    if (picked && product.variants.includes(picked)) {
+      return picked;
+    }
+    if (requiresExplicitSizeSelection(product)) {
+      return '';
+    }
+    return product.variants[0] ?? 'Standard';
+  };
 
   const handleSelectVariant = (productId: string, variant: string) => {
     setSelectedVariants((prev) => ({ ...prev, [productId]: variant }));
+    setSizeWarningIds((prev) => (prev[productId] ? { ...prev, [productId]: false } : prev));
+    if (quickViewProduct?.id === productId) {
+      setQuickViewSizeError(false);
+    }
   };
 
-  const handleQuickAdd = (product: ShopProduct, quantity = 1, explicitVariant?: string) => {
-    if (!isProductInStock(product)) return;
+  const handleQuickAdd = (product: ShopProduct, quantity = 1, explicitVariant?: string): boolean => {
+    if (!isProductInStock(product)) return false;
     const variant = explicitVariant ?? getActiveVariant(product);
+    if (requiresExplicitSizeSelection(product) && !variant) {
+      setSizeWarningIds((prev) => ({ ...prev, [product.id]: true }));
+      if (quickViewProduct?.id === product.id) {
+        setQuickViewSizeError(true);
+      }
+      return false;
+    }
     const pricing = resolveEffectiveProductPricing(product, variant, content.promotions);
     onAddToCart(
       product,
@@ -388,6 +466,7 @@ export function ShopPage({
     setTimeout(() => {
       setRecentlyAddedId((curr) => (curr === product.id ? null : curr));
     }, 1100);
+    return true;
   };
 
   const resetFilters = () => {
@@ -644,6 +723,7 @@ export function ShopPage({
                             cardIndex={index}
                             isTopPriorityRow={catIndex === 0 && index < 3}
                             activeVariant={getActiveVariant(product)}
+                            sizeError={Boolean(sizeWarningIds[product.id])}
                             isHovered={hoveredProductId === product.id}
                             isJustAdded={recentlyAddedId === product.id}
                             smoothVelocity={smoothVelocity}
@@ -666,6 +746,7 @@ export function ShopPage({
                             }
                             onOpenQuickView={() => {
                               setQuickViewQuantity(1);
+                              setQuickViewSizeError(false);
                               setQuickViewProduct(product);
                             }}
                           />
@@ -724,9 +805,10 @@ export function ShopPage({
               const activeProduct =
                 shopProducts.find((p) => p.id === quickViewProduct.id) ?? quickViewProduct;
               const activeQuickVariant = getActiveVariant(activeProduct);
+              const quickNeedsExplicitSize = requiresExplicitSizeSelection(activeProduct);
               const quickPricing = resolveEffectiveProductPricing(
                 activeProduct,
-                activeQuickVariant,
+                activeQuickVariant || activeProduct.variants[0],
                 content.promotions
               );
               const activeQuickPrice = quickPricing.finalPrice;
@@ -841,21 +923,40 @@ export function ShopPage({
 
                     {/* Option Selection */}
                     <div className="mt-5">
-                      <span className="block text-[12px] font-medium text-[#0A0A0A]/65 mb-2">
-                        Select Option
+                      <span
+                        className={`block text-[12px] font-medium mb-2 ${
+                          quickViewSizeError ? 'text-red-600' : 'text-[#0A0A0A]/65'
+                        }`}
+                      >
+                        {quickNeedsExplicitSize
+                          ? activeQuickVariant
+                            ? `Selected Size: ${activeQuickVariant}`
+                            : 'Select Size (required)'
+                          : 'Select Option'}
                       </span>
-                      <div className="flex flex-wrap gap-2">
+                      <div
+                        data-testid="quick-view-variants"
+                        className={`flex flex-wrap gap-2 rounded-xl transition-all ${
+                          quickViewSizeError
+                            ? 'ring-2 ring-red-500 bg-red-50/80 p-2'
+                            : ''
+                        }`}
+                      >
                         {activeProduct.variants.map((variant) => {
                           const isActive = activeQuickVariant === variant;
                           return (
                             <button
                               key={variant}
                               type="button"
+                              aria-pressed={isActive}
+                              data-testid={`quick-view-variant-${variant}`}
                               onClick={() => handleSelectVariant(activeProduct.id, variant)}
-                              className={`px-3.5 py-1.5 rounded-xl text-[13px] font-medium transition-colors cursor-pointer ${
+                              className={`px-3.5 py-1.5 rounded-xl text-[13px] font-medium transition-colors cursor-pointer border ${
                                 isActive
-                                  ? 'bg-[#01233E] text-white'
-                                  : 'bg-[#F4F6F8] text-[#0A0A0A] hover:bg-black/10'
+                                  ? 'bg-[#01233E] text-white border-[#01233E]'
+                                  : quickViewSizeError
+                                  ? 'bg-white text-[#0A0A0A] border-red-400 hover:border-[#01233E]'
+                                  : 'bg-[#F4F6F8] text-[#0A0A0A] border-transparent hover:bg-black/10'
                               }`}
                             >
                               {variant}
@@ -863,6 +964,15 @@ export function ShopPage({
                           );
                         })}
                       </div>
+                      {quickViewSizeError && (
+                        <p
+                          role="alert"
+                          data-testid="quick-view-size-error"
+                          className="mt-2 text-[12.5px] font-medium text-red-600"
+                        >
+                          Please select a size before adding to bag.
+                        </p>
+                      )}
                     </div>
 
                     {/* Stock Availability Indicator */}
@@ -902,8 +1012,13 @@ export function ShopPage({
                         data-testid="quick-view-full-page-btn"
                         onClick={() => {
                           const target = activeProduct;
+                          const selection = {
+                            variant: activeQuickVariant,
+                            quantity: effectiveQty,
+                          };
                           setQuickViewProduct(null);
-                          onOpenProductPage(target);
+                          setQuickViewSizeError(false);
+                          onOpenProductPage(target, selection);
                         }}
                         className="mt-3 text-[13px] font-medium text-[#01233E] hover:underline cursor-pointer"
                       >
@@ -949,8 +1064,10 @@ export function ShopPage({
                       disabled={!inStock}
                       onClick={() => {
                         if (!inStock) return;
-                        handleQuickAdd(activeProduct, effectiveQty, activeQuickVariant);
+                        const added = handleQuickAdd(activeProduct, effectiveQty, activeQuickVariant);
+                        if (!added) return;
                         setQuickViewProduct(null);
+                        setQuickViewSizeError(false);
                         onOpenCart();
                       }}
                       className={`flex-1 h-12 px-5 rounded-full text-[14px] font-medium transition-colors tabular-nums ${
@@ -971,10 +1088,14 @@ export function ShopPage({
                       products={shopProducts}
                       variant="quick-view"
                       filterProductId={activeProduct.id}
-                      preferredVariants={{
-                        ...selectedVariants,
-                        [activeProduct.id]: activeQuickVariant,
-                      }}
+                      preferredVariants={
+                        activeQuickVariant
+                          ? {
+                              ...selectedVariants,
+                              [activeProduct.id]: activeQuickVariant,
+                            }
+                          : selectedVariants
+                      }
                       onAddBundleToCart={(payload) => {
                         onAddBundleToCart(payload);
                         setQuickViewProduct(null);

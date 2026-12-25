@@ -111,6 +111,11 @@ function AppShell() {
   const [activeProductId, setActiveProductId] = useState<string | null>(() =>
     parseProductIdFromPath(window.location.pathname)
   );
+  const [productDetailInitialSelection, setProductDetailInitialSelection] = useState<{
+    productId: string;
+    variant?: string;
+    quantity?: number;
+  } | null>(null);
   const [selectedPlan, setSelectedPlan] = useState<string | undefined>(undefined);
   const [pendingShopProductId, setPendingShopProductId] = useState<string | null>(null);
   const [cmsSession, setCmsSession] = useState<CmsAuthSession | null>(null);
@@ -164,6 +169,7 @@ function AppShell() {
     const onPopState = () => {
       setRoute(resolveRouteFromPath(window.location.pathname));
       setActiveProductId(parseProductIdFromPath(window.location.pathname));
+      setProductDetailInitialSelection(null);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -217,6 +223,7 @@ function AppShell() {
 
   const applyNavigation = (nextRoute: AppRoute, hash?: string, plan?: string) => {
     setSelectedPlan(plan);
+    setProductDetailInitialSelection(null);
     setRoute(nextRoute);
 
     if (nextRoute === 'cms') {
@@ -313,11 +320,25 @@ function AppShell() {
     triggerTransition(() => applyNavigation(nextRoute, hash, plan));
   };
 
-  const openProductDetail = (product: ShopProduct) => {
+  const openProductDetail = (
+    product: ShopProduct,
+    initialSelection?: { variant?: string; quantity?: number }
+  ) => {
+    const nextSelection = initialSelection
+      ? {
+          productId: product.id,
+          variant: initialSelection.variant,
+          quantity: initialSelection.quantity,
+        }
+      : null;
     if (route === 'product-detail' && activeProductId === product.id) {
+      if (nextSelection) {
+        setProductDetailInitialSelection(nextSelection);
+      }
       return;
     }
     triggerTransition(() => {
+      setProductDetailInitialSelection(nextSelection);
       setActiveProductId(product.id);
       setPendingShopProductId(null);
       setRoute('product-detail');
@@ -601,6 +622,14 @@ function AppShell() {
           <>
             <ProductDetailPage
               productId={activeProductId}
+              initialSelection={
+                productDetailInitialSelection?.productId === activeProductId
+                  ? {
+                      variant: productDetailInitialSelection.variant,
+                      quantity: productDetailInitialSelection.quantity,
+                    }
+                  : undefined
+              }
               onBackToShop={() => navigate('shop')}
               onSelectProduct={openProductDetail}
               onAddToCart={handleAddToCart}

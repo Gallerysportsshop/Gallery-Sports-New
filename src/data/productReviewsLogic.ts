@@ -33,16 +33,12 @@ export interface BottomSizeChartRow {
 export const PRODUCT_REVIEWS_STORAGE_KEY = 'gallery_sports_product_reviews_v1';
 
 export const APPAREL_SIZE_CHART: readonly SizeChartRow[] = [
-  { size: 'S', chestIn: '36–38"', lengthIn: '26"', chestCm: '91–97 cm', lengthCm: '66 cm' },
-  { size: 'M', chestIn: '38–40"', lengthIn: '27"', chestCm: '97–102 cm', lengthCm: '69 cm' },
   { size: 'L', chestIn: '40–42"', lengthIn: '28"', chestCm: '102–107 cm', lengthCm: '71 cm' },
   { size: 'XL', chestIn: '42–44"', lengthIn: '29"', chestCm: '107–112 cm', lengthCm: '74 cm' },
   { size: 'XXL', chestIn: '44–46"', lengthIn: '30"', chestCm: '112–117 cm', lengthCm: '76 cm' },
 ];
 
 export const BOTTOMS_SIZE_CHART: readonly BottomSizeChartRow[] = [
-  { size: 'S', waistIn: '28–30"', lengthIn: '17" / 36"', waistCm: '71–76 cm', lengthCm: '43 / 91 cm' },
-  { size: 'M', waistIn: '30–32"', lengthIn: '18" / 37"', waistCm: '76–81 cm', lengthCm: '46 / 94 cm' },
   { size: 'L', waistIn: '32–34"', lengthIn: '19" / 38"', waistCm: '81–86 cm', lengthCm: '48 / 97 cm' },
   { size: 'XL', waistIn: '34–36"', lengthIn: '20" / 39"', waistCm: '86–91 cm', lengthCm: '51 / 99 cm' },
   { size: 'XXL', waistIn: '36–38"', lengthIn: '21" / 40"', waistCm: '91–97 cm', lengthCm: '53 / 102 cm' },
@@ -78,6 +74,23 @@ export function shouldShowApparelSizeGuide(product: {
     return true;
   }
   return product.variants.some((v) => /^(XS|S|M|L|XL|XXL|2XL|3XL)$/i.test(v.trim()));
+}
+
+export function requiresExplicitSizeSelection(product: {
+  name: string;
+  category: string;
+  variants: readonly string[];
+}): boolean {
+  if (!Array.isArray(product.variants) || product.variants.length <= 1) {
+    return false;
+  }
+  const hasApparelLetterSizes = product.variants.some((v) =>
+    /^(XS|S|M|L|XL|XXL|2XL|3XL)$/i.test(v.trim())
+  );
+  if (!hasApparelLetterSizes) {
+    return false;
+  }
+  return product.category === 'clothing' || shouldShowApparelSizeGuide(product);
 }
 
 export function clampReviewRating(rating: unknown): number {

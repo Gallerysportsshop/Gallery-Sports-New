@@ -552,13 +552,19 @@ export const SITE_DATA: SiteContent = {
         "id": "outdoor",
         "number": "01",
         "label": "Indoor Games",
-        "description": "Match footballs, racket sports sets, pressurized tennis balls, and outdoor essentials."
+        "description": "Table tennis gear, board games, card games, and indoor match sets."
       },
       {
         "id": "clothing",
         "number": "02",
         "label": "Clothing",
         "description": "Curated clothing essentials from Gallery Sports®."
+      },
+      {
+        "id": "outdoor-games",
+        "number": "03",
+        "label": "Outdoor Games",
+        "description": "Pressurized all-court tennis balls and outdoor match essentials."
       }
     ],
     "products": [
@@ -793,7 +799,7 @@ export const SITE_DATA: SiteContent = {
       {
         "id": "custom-product-1796665007215",
         "name": "Dunlop Pro All Court Tennis Ball (3-Ball Jar)",
-        "category": "outdoor",
+        "category": "outdoor-games",
         "edition": "All Court • 3-Ball Pressurized Can",
         "price": 850,
         "variantPrices": {

@@ -24,11 +24,16 @@ import {
   buildProductPath,
   computeReviewSummary,
   loadAllProductReviews,
+  requiresExplicitSizeSelection,
   saveAllProductReviews,
   shouldShowApparelSizeGuide,
   validateProductReviewInput,
 } from '../data/productReviewsLogic';
-import { resolveEffectiveProductPricing } from '../data/promotionsLogic';
+import {
+  DEFAULT_FREE_SHIPPING_RULE,
+  resolveEffectiveProductPricing,
+} from '../data/promotionsLogic';
+import { DEFAULT_SHIPPING_SETTINGS } from '../data/ordersWorkflowLogic';
 import {
   DEFAULT_WHATSAPP_ORDER_NUMBER,
   type ShopProduct,
@@ -43,6 +48,10 @@ import {
 
 interface ProductDetailPageProps {
   productId: string;
+  initialSelection?: {
+    variant?: string;
+    quantity?: number;
+  };
   onBackToShop: () => void;
   onSelectProduct: (product: ShopProduct) => void;
   onAddToCart: (
@@ -55,8 +64,43 @@ interface ProductDetailPageProps {
   onOpenCart: () => void;
 }
 
+function resolveInitialVariant(
+  product: ShopProduct | null,
+  initialVariant?: string
+): string {
+  if (!product) return '';
+  if (typeof initialVariant === 'string') {
+    if (initialVariant === '' && requiresExplicitSizeSelection(product)) {
+      return '';
+    }
+    if (product.variants.includes(initialVariant)) {
+      return initialVariant;
+    }
+  }
+  if (requiresExplicitSizeSelection(product)) {
+    return '';
+  }
+  return product.variants[0] ?? 'Standard';
+}
+
+function clampInitialQuantity(
+  product: ShopProduct | null,
+  rawQty?: number
+): number {
+  if (!product) return 1;
+  const stockCount = resolveProductStock(product);
+  const maxSelectableQty =
+    isProductInStock(product) && typeof stockCount === 'number' && stockCount > 0
+      ? Math.min(20, stockCount)
+      : 20;
+  const candidate =
+    typeof rawQty === 'number' && Number.isFinite(rawQty) ? Math.round(rawQty) : 1;
+  return Math.min(maxSelectableQty, Math.max(1, candidate));
+}
+
 export function ProductDetailPage({
   productId,
+  initialSelection,
   onBackToShop,
   onSelectProduct,
   onAddToCart,
@@ -72,10 +116,13 @@ export function ProductDetailPage({
     [products, productId]
   );
 
-  const [selectedVariant, setSelectedVariant] = useState<string>(
-    () => product?.variants[0] ?? 'Standard'
+  const [selectedVariant, setSelectedVariant] = useState<string>(() =>
+    resolveInitialVariant(product, initialSelection?.variant)
   );
-  const [quantity, setQuantity] = useState(1);
+  const [quantity, setQuantity] = useState<number>(() =>
+    clampInitialQuantity(product, initialSelection?.quantity)
+  );
+  const [sizeError, setSizeError] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
   const [sizeUnit, setSizeUnit] = useState<'in' | 'cm'>('in');
@@ -93,8 +140,9 @@ export function ProductDetailPage({
   const [reviewSaved, setReviewSaved] = useState(false);
 
   useEffect(() => {
-    setSelectedVariant(product?.variants[0] ?? 'Standard');
-    setQuantity(1);
+    setSelectedVariant(resolveInitialVariant(product, initialSelection?.variant));
+    setQuantity(clampInitialQuantity(product, initialSelection?.quantity));
+    setSizeError(false);
     setCopiedLink(false);
     setReviewError(null);
     setReviewSaved(false);
@@ -103,7 +151,7 @@ export function ProductDetailPage({
     } else {
       setSizeTab('tops');
     }
-  }, [product?.id]);
+  }, [product?.id, initialSelection?.variant, initialSelection?.quantity]);
 
   if (!product) {
     return (
@@ -131,12 +179,15 @@ export function ProductDetailPage({
   }
 
   const categoryMeta = categories.find((c) => c.id === product.category);
+  const needsExplicitSize = requiresExplicitSizeSelection(product);
   const activeVariant = product.variants.includes(selectedVariant)
     ? selectedVariant
+    : needsExplicitSize
+    ? ''
     : product.variants[0] ?? 'Standard';
   const pricing = resolveEffectiveProductPricing(
     product,
-    activeVariant,
+    activeVariant || product.variants[0],
     content.promotions
   );
   const inStock = isProductInStock(product);
@@ -149,6 +200,11 @@ export function ProductDetailPage({
   const isContain = product.imageFit === 'contain';
   const visibleSpecs = product.specs.filter((s) => s.trim().length > 0);
   const showSizeGuide = shouldShowApparelSizeGuide(product);
+
+  const shippingRates = content.shopPage.shippingSettings ?? DEFAULT_SHIPPING_SETTINGS;
+  const insideDhakaRate = shippingRates.insideDhakaRate;
+  const outsideDhakaRate = shippingRates.outsideDhakaRate;
+  const freeShippingRule = content.promotions?.freeShippingRule ?? DEFAULT_FREE_SHIPPING_RULE;
 
   const productReviews = reviewsMap[product.id] ?? [];
   const reviewSummary = computeReviewSummary(productReviews);
@@ -169,7 +225,9 @@ export function ProductDetailPage({
 
   const whatsappUrl = buildWhatsAppTeamKitsUrl(
     content.hero.whatsappNumber || DEFAULT_WHATSAPP_ORDER_NUMBER,
-    `Hello Gallery Sports, I would like to order "${product.name}" (Option: ${activeVariant}, Qty: ${effectiveQty}). Link: ${shareUrl}`
+    `Hello Gallery Sports, I would like to order "${product.name}" (Option: ${
+      activeVariant || 'Not selected yet'
+    }, Qty: ${effectiveQty}). Link: ${shareUrl}`
   );
 
   const handleCopyShareLink = async () => {
@@ -187,6 +245,14 @@ export function ProductDetailPage({
 
   const handleAdd = (openBag = true) => {
     if (!inStock) return;
+    if (needsExplicitSize && !activeVariant) {
+      setSizeError(true);
+      if (typeof document !== 'undefined') {
+        const sizeEl = document.getElementById('pdp-size-selector');
+        sizeEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      return;
+    }
     onAddToCart(
       product,
       activeVariant,
@@ -343,18 +409,31 @@ export function ProductDetailPage({
                   )}
                 </div>
 
-                {reviewSummary.count > 0 && (
-                  <a
-                    href="#pdp-reviews"
-                    className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#0A0A0A]/80 hover:text-[#0A0A0A]"
-                  >
-                    <Star className="w-4 h-4 fill-[#F59E0B] text-[#F59E0B]" />
-                    <span className="tabular-nums">{reviewSummary.averageRating.toFixed(1)}</span>
-                    <span className="text-[#0A0A0A]/50">
-                      ({reviewSummary.count} review{reviewSummary.count === 1 ? '' : 's'})
+                <a
+                  href="#pdp-reviews"
+                  data-testid="pdp-review-summary"
+                  className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#0A0A0A]/80 hover:text-[#0A0A0A]"
+                >
+                  <Star
+                    className={`w-4 h-4 ${
+                      reviewSummary.count > 0
+                        ? 'fill-[#F59E0B] text-[#F59E0B]'
+                        : 'text-black/25'
+                    }`}
+                  />
+                  {reviewSummary.count > 0 ? (
+                    <>
+                      <span className="tabular-nums">{reviewSummary.averageRating.toFixed(1)}</span>
+                      <span className="text-[#0A0A0A]/50">
+                        ({reviewSummary.count} review{reviewSummary.count === 1 ? '' : 's'})
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-[#0A0A0A]/60 hover:underline">
+                      No reviews yet · Write a review
                     </span>
-                  </a>
-                )}
+                  )}
+                </a>
               </div>
 
               <p className="mt-4 text-[14.5px] leading-[1.6] text-[#0A0A0A]/75">
@@ -363,10 +442,25 @@ export function ProductDetailPage({
             </div>
 
             {/* Variant / Size Selection + Size Guide Trigger */}
-            <div className="pt-5 border-t border-black/8">
+            <div id="pdp-size-selector" className="pt-5 border-t border-black/8">
               <div className="flex items-center justify-between gap-2 mb-2.5">
-                <span className="text-[12.5px] font-semibold text-[#0A0A0A]">
-                  Option: <span className="font-normal text-[#0A0A0A]/70">{activeVariant}</span>
+                <span
+                  className={`text-[12.5px] font-semibold ${
+                    sizeError ? 'text-red-600' : 'text-[#0A0A0A]'
+                  }`}
+                >
+                  {needsExplicitSize ? 'Size' : 'Option'}:{' '}
+                  <span
+                    className={`font-normal ${
+                      sizeError
+                        ? 'text-red-600'
+                        : activeVariant
+                        ? 'text-[#0A0A0A]/70'
+                        : 'text-[#0A0A0A]/50'
+                    }`}
+                  >
+                    {activeVariant || 'Select a size'}
+                  </span>
                 </span>
                 {showSizeGuide && (
                   <button
@@ -381,18 +475,29 @@ export function ProductDetailPage({
                 )}
               </div>
 
-              <div className="flex flex-wrap gap-2">
+              <div
+                data-testid="pdp-variants"
+                className={`flex flex-wrap gap-2 rounded-2xl transition-all ${
+                  sizeError ? 'ring-2 ring-red-500 bg-red-50/80 p-2' : ''
+                }`}
+              >
                 {product.variants.map((variant) => {
                   const active = variant === activeVariant;
                   return (
                     <button
                       key={variant}
                       type="button"
+                      aria-pressed={active}
                       data-testid={`pdp-variant-${variant}`}
-                      onClick={() => setSelectedVariant(variant)}
+                      onClick={() => {
+                        setSelectedVariant(variant);
+                        setSizeError(false);
+                      }}
                       className={`min-w-[48px] h-10 px-4 rounded-xl text-[13.5px] font-medium transition-colors cursor-pointer border ${
                         active
                           ? 'bg-[#01233E] text-white border-[#01233E]'
+                          : sizeError
+                          ? 'bg-white text-[#0A0A0A] border-red-400 hover:border-[#01233E]'
                           : 'bg-[#F5F4F0] text-[#0A0A0A] border-transparent hover:border-black/20'
                       }`}
                     >
@@ -401,10 +506,23 @@ export function ProductDetailPage({
                   );
                 })}
               </div>
+
+              {sizeError && (
+                <p
+                  role="alert"
+                  data-testid="pdp-size-error"
+                  className="mt-2 text-[12.5px] font-medium text-red-600"
+                >
+                  Please select a size before adding to bag.
+                </p>
+              )}
             </div>
 
             {/* Live Stock Status */}
-            <div className="flex items-center gap-2.5 text-[13.5px] font-medium">
+            <div
+              data-testid="pdp-stock-status"
+              className="flex items-center gap-2.5 text-[13.5px] font-medium"
+            >
               <span
                 className={`w-2.5 h-2.5 rounded-full ${
                   inStock ? 'bg-emerald-500' : 'bg-red-500'
@@ -499,27 +617,48 @@ export function ProductDetailPage({
               </div>
             )}
 
-            {/* Trust & Delivery Guarantees */}
-            <div className="pt-5 border-t border-black/8 grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="rounded-xl bg-[#F5F4F0] p-3 flex items-start gap-2.5">
-                <Truck className="w-4 h-4 text-[#01233E] shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-[12px] font-semibold text-[#0A0A0A]">Nationwide COD</p>
-                  <p className="text-[11px] text-[#0A0A0A]/60">Pathao &amp; RedX delivery</p>
+            {/* Trust, Delivery Charge/Time, COD & Exchange Info (sourced from store config & policies) */}
+            <div
+              data-testid="pdp-delivery-exchange-info"
+              className="pt-5 border-t border-black/8 space-y-3"
+            >
+              <div className="rounded-2xl bg-[#F5F4F0] p-4 space-y-2.5 text-[12.5px] text-[#0A0A0A]/80">
+                <div className="flex items-start gap-2.5">
+                  <Truck className="w-4 h-4 text-[#01233E] shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <p className="font-semibold text-[#0A0A0A]">
+                      Delivery Charge &amp; Estimated Time
+                    </p>
+                    <p>
+                      Inside Dhaka Metro: <span className="font-medium text-[#0A0A0A]">৳{insideDhakaRate}</span> · 24 to 48 hours
+                    </p>
+                    <p>
+                      Outside Dhaka: <span className="font-medium text-[#0A0A0A]">৳{outsideDhakaRate}</span> · 48 to 72 hours
+                    </p>
+                    {freeShippingRule.enabled && freeShippingRule.thresholdAmount > 0 && (
+                      <p className="text-[#008060] font-medium">
+                        Free nationwide delivery on orders of ৳{freeShippingRule.thresholdAmount} or more.
+                      </p>
+                    )}
+                  </div>
                 </div>
-              </div>
-              <div className="rounded-xl bg-[#F5F4F0] p-3 flex items-start gap-2.5">
-                <ShieldCheck className="w-4 h-4 text-[#01233E] shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-[12px] font-semibold text-[#0A0A0A]">100% Authentic</p>
-                  <p className="text-[11px] text-[#0A0A0A]/60">Quality checked</p>
+
+                <div className="flex items-start gap-2.5 pt-2 border-t border-black/8">
+                  <ShieldCheck className="w-4 h-4 text-[#01233E] shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-semibold text-[#0A0A0A]">Cash on Delivery (COD)</p>
+                    <p>Available nationwide across Bangladesh. Inspect outer seal and item before paying.</p>
+                  </div>
                 </div>
-              </div>
-              <div className="rounded-xl bg-[#F5F4F0] p-3 flex items-start gap-2.5">
-                <RefreshCw className="w-4 h-4 text-[#01233E] shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-[12px] font-semibold text-[#0A0A0A]">Easy Exchange</p>
-                  <p className="text-[11px] text-[#0A0A0A]/60">Simple size swaps</p>
+
+                <div className="flex items-start gap-2.5 pt-2 border-t border-black/8">
+                  <RefreshCw className="w-4 h-4 text-[#01233E] shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-semibold text-[#0A0A0A]">7-Day Exchange Policy</p>
+                    <p>
+                      Size exchange or replacement within 7 days if unused, unwashed, with original tags &amp; packaging. Instant doorstep return for damaged or wrong items at no extra charge.
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>
@@ -530,7 +669,7 @@ export function ProductDetailPage({
                 products={products}
                 variant="quick-view"
                 filterProductId={product.id}
-                preferredVariants={{ [product.id]: activeVariant }}
+                preferredVariants={activeVariant ? { [product.id]: activeVariant } : {}}
                 onAddBundleToCart={onAddBundleToCart}
                 onOpenCart={onOpenCart}
               />
@@ -818,13 +957,16 @@ export function ProductDetailPage({
       {/* Mobile Sticky Bottom Buy Bar */}
       <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-black/10 px-4 py-3 flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[12px] text-[#0A0A0A]/55 truncate">{activeVariant}</p>
+          <p className="text-[12px] text-[#0A0A0A]/55 truncate">
+            {activeVariant || 'Select a size'}
+          </p>
           <p className="text-[16px] font-semibold tabular-nums">
             ৳{pricing.finalPrice * effectiveQty}
           </p>
         </div>
         <button
           type="button"
+          data-testid="pdp-mobile-add-to-bag"
           disabled={!inStock}
           onClick={() => handleAdd(true)}
           className={`h-11 px-6 rounded-full text-[14px] font-medium shrink-0 ${
@@ -833,7 +975,11 @@ export function ProductDetailPage({
               : 'bg-[#E5E7EB] text-[#6B7280]'
           }`}
         >
-          {inStock ? 'Add to Bag' : 'Stock Out'}
+          {!inStock
+            ? 'Stock Out'
+            : needsExplicitSize && !activeVariant
+            ? 'Select a size'
+            : 'Add to Bag'}
         </button>
       </div>
 
