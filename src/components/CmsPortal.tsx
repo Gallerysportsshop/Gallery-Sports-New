@@ -120,6 +120,7 @@ import {
   DEFAULT_WHATSAPP_ORDER_NUMBER,
   ShopCategoryId,
   ShopProduct,
+  formatProductVariantStockSummary,
   isProductInStock,
   resolveProductPrice,
   resolveProductStock,
@@ -154,7 +155,10 @@ import { CmsTeamRolesPanel } from './CmsTeamRolesPanel';
 import { CmsTransfersPanel } from './CmsTransfersPanel';
 import { ShopifyProductEditor } from './ShopifyProductEditor';
 import { ShopifyProductsTable } from './ShopifyProductsTable';
-import { updateTotalStockForProduct } from '../data/inventoryWorkflowLogic';
+import {
+  getTotalUnitsForProduct,
+  updateTotalStockForProduct,
+} from '../data/inventoryWorkflowLogic';
 import {
   type AdminRoleType,
   mergePeopleContent,
@@ -998,15 +1002,18 @@ export function CmsPortal({
       const minPrice = optionPrices.length > 0 ? Math.min(...optionPrices) : prod.price;
       const maxPrice = optionPrices.length > 0 ? Math.max(...optionPrices) : prod.price;
       const priceLabel = minPrice === maxPrice ? `৳${minPrice}` : `৳${minPrice}–৳${maxPrice}`;
-      const inStock = isProductInStock(prod);
-      const stockCount = resolveProductStock(prod);
+      const totalStock = getTotalUnitsForProduct(prod, content.shopPage.hubs);
+      const inStock = isProductInStock(prod) && totalStock > 0;
+      const variantStockSummary = formatProductVariantStockSummary(prod);
       const cleanSizes = safeVariants.map((v) => v.trim()).filter((v) => v.length > 0);
-      const sizeLabel = cleanSizes.length > 0 ? ` • Sizes: ${cleanSizes.join(', ')}` : '';
-      const stockSummary = !inStock
-        ? 'Out of stock'
-        : stockCount !== null
-        ? `${stockCount} in stock`
-        : 'In stock';
+      const sizeLabel = variantStockSummary
+        ? ` • ${variantStockSummary}`
+        : cleanSizes.length > 0
+        ? ` • Sizes: ${cleanSizes.join(', ')}`
+        : '';
+      const stockSummary = inStock
+        ? `${totalStock} in stock`
+        : `${totalStock} in stock · Out of stock`;
 
       cards.push({
         id: `product:${prod.id}`,

@@ -7,11 +7,12 @@ import {
   computeProductTableMetrics,
   filterProductsForTable,
 } from '../data/cmsDashboardLogic';
+import { getTotalUnitsForProduct } from '../data/inventoryWorkflowLogic';
 import {
   HubLocation,
   ShopCategoryMeta,
   ShopProduct,
-  isProductInStock,
+  formatProductVariantStockSummary,
 } from '../data/shopData';
 import { SELVO_EASE } from './CmsMotionPrimitives';
 
@@ -344,9 +345,13 @@ export function ShopifyProductsTable({
               </thead>
               <tbody className="divide-y divide-[#F0F0F0] text-[13px] text-[#303030]">
                 {visibleProducts.map((product) => {
-                  const inStock = isProductInStock(product);
+                  const totalStock = getTotalUnitsForProduct(product, hubs);
+                  const inStock = totalStock > 0;
                   const isChecked = selectedIds.includes(product.id);
-                  const variantCount = product.variants.length;
+                  const cleanSizes = Array.isArray(product.variants)
+                    ? product.variants.map((v) => v.trim()).filter((v) => v.length > 0)
+                    : [];
+                  const variantStockSummary = formatProductVariantStockSummary(product);
                   const categoryLabel =
                     categoryLabelMap.get(product.category) ?? product.category;
                   const hubLabel = product.hubId
@@ -425,40 +430,30 @@ export function ShopifyProductsTable({
                       </td>
 
                       <td className="py-2.5 px-3 align-middle">
-                        <div className="space-y-0.5">
-                          {!inStock ? (
-                            <span className="block text-[#8E1F1F] font-medium tabular-nums whitespace-nowrap">
-                              0 in stock · Out of stock
+                        <div className="space-y-0.5 leading-[1.3]">
+                          <span
+                            data-testid={`product-stock-${product.id}`}
+                            className={`block tabular-nums whitespace-nowrap font-medium ${
+                              inStock ? 'text-[#303030]' : 'text-[#8E1F1F]'
+                            }`}
+                          >
+                            {totalStock} in stock{!inStock ? ' · Out of stock' : ''}
+                          </span>
+                          {variantStockSummary ? (
+                            <span
+                              data-testid={`product-sizes-${product.id}`}
+                              className="block text-[11.5px] text-[#616161] tabular-nums"
+                            >
+                              {variantStockSummary}
                             </span>
-                          ) : typeof product.stock === 'number' ? (
-                            <span className="block tabular-nums whitespace-nowrap">
-                              <span className="text-[#303030] font-medium">
-                                {product.stock} in stock
-                              </span>
+                          ) : cleanSizes.length > 0 ? (
+                            <span
+                              data-testid={`product-sizes-${product.id}`}
+                              className="block text-[11.5px] text-[#616161]"
+                            >
+                              Sizes: {cleanSizes.join(', ')}
                             </span>
-                          ) : (
-                            <span className="block text-[#616161] whitespace-nowrap">
-                              In stock
-                            </span>
-                          )}
-                          {Array.isArray(product.variants) &&
-                            product.variants.filter((v) => v.trim().length > 0).length > 0 && (
-                              <span
-                                data-testid={`product-sizes-${product.id}`}
-                                className="block text-[11.5px] text-[#616161] leading-[1.35]"
-                              >
-                                Sizes:{' '}
-                                {product.variants
-                                  .map((v) => v.trim())
-                                  .filter((v) => v.length > 0)
-                                  .join(', ')}
-                              </span>
-                            )}
-                          {variantCount === 0 && (
-                            <span className="block text-[11.5px] text-[#8A8A8A]">
-                              No size variants
-                            </span>
-                          )}
+                          ) : null}
                         </div>
                       </td>
 

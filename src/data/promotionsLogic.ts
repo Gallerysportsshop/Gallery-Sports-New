@@ -330,7 +330,10 @@ export interface EffectiveProductPricing {
 }
 
 export function resolveEffectiveProductPricing(
-  product: Pick<ShopProduct, 'id' | 'category' | 'price' | 'variantPrices' | 'compareAtPrice'>,
+  product: Pick<
+    ShopProduct,
+    'id' | 'category' | 'price' | 'variantPrices' | 'compareAtPrice' | 'discountPercent'
+  >,
   variant?: string,
   promotions?: PromotionsConfig,
   nowMs = Date.now()
@@ -341,6 +344,12 @@ export function resolveEffectiveProductPricing(
     Number.isFinite(product.compareAtPrice) &&
     product.compareAtPrice > 0
       ? Math.round(product.compareAtPrice)
+      : 0;
+  const cleanDiscountPct =
+    typeof product.discountPercent === 'number' &&
+    Number.isFinite(product.discountPercent) &&
+    product.discountPercent > 0
+      ? Math.min(99, Math.round(product.discountPercent))
       : 0;
 
   let bestDiscount = 0;
@@ -386,7 +395,7 @@ export function resolveEffectiveProductPricing(
   const hasCompareAtOnly =
     bestDiscount === 0 && cleanCompareAt > basePrice && basePrice > 0;
   const compareAtPct = hasCompareAtOnly
-    ? Math.round(((cleanCompareAt - basePrice) / cleanCompareAt) * 100)
+    ? cleanDiscountPct || Math.round(((cleanCompareAt - basePrice) / cleanCompareAt) * 100)
     : 0;
 
   return {

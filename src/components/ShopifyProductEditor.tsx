@@ -25,8 +25,21 @@ import {
   isProductInStock,
   resolveProductPrice,
   resolveProductStock,
+  resolveProductVariantStockEntries,
 } from '../data/shopData';
-import { resolveProductSku } from '../data/inventoryWorkflowLogic';
+import { getTotalUnitsForProduct, resolveProductSku } from '../data/inventoryWorkflowLogic';
+
+const PRESET_SIZE_OPTIONS = [
+  'S',
+  'M',
+  'L',
+  'XL',
+  'XXL',
+  'Small',
+  'Medium',
+  'Large',
+  'Standard',
+] as const;
 
 interface ShopifyProductEditorProps {
   product: ShopProduct;
@@ -119,8 +132,48 @@ export function ShopifyProductEditor({
   const hasKnownCategory = content.shopPage.categories.some(
     (c) => c.id === product.category
   );
-  const inStock = isProductInStock(product);
-  const currentStock = resolveProductStock(product) ?? 10;
+  const variantStockEntries = resolveProductVariantStockEntries(product);
+  const hasPerSizeStock = variantStockEntries.length > 0;
+  const effectiveStock = getTotalUnitsForProduct(product, hubs);
+  const inStock = hasPerSizeStock
+    ? variantStockEntries.reduce((sum, entry) => sum + entry.stock, 0) > 0
+    : isProductInStock(product);
+  const currentStock = hasPerSizeStock
+    ? variantStockEntries.reduce((sum, entry) => sum + entry.stock, 0)
+    : resolveProductStock(product) ?? effectiveStock;
+
+  const cleanCompareAt =
+    typeof product.compareAtPrice === 'number' &&
+    Number.isFinite(product.compareAtPrice) &&
+    product.compareAtPrice > 0
+      ? Math.round(product.compareAtPrice)
+      : 0;
+  const computedDiscountPct =
+    typeof product.discountPercent === 'number' &&
+    Number.isFinite(product.discountPercent) &&
+    product.discountPercent > 0
+      ? Math.min(99, Math.round(product.discountPercent))
+      : cleanCompareAt > product.price && product.price > 0
+      ? Math.round(((cleanCompareAt - product.price) / cleanCompareAt) * 100)
+      : 0;
+  const hasActiveDiscount =
+    cleanCompareAt > product.price && product.price > 0 && computedDiscountPct > 0;
+  const autoSalePrice = hasActiveDiscount ? Math.round(product.price) : null;
+  const savingsAmount = hasActiveDiscount ? Math.max(0, cleanCompareAt - Math.round(product.price)) : 0;
+
+  const sumVariantStockMap = (
+    variantsList: string[],
+    stockMap: Record<string, number>
+  ): number => {
+    let total = 0;
+    for (const v of variantsList) {
+      const qty = stockMap[v] ?? stockMap[v.trim()];
+      if (typeof qty === 'number' && Number.isFinite(qty) && qty >= 0) {
+        total += Math.floor(qty);
+      }
+    }
+    return total;
+  };
 
   const handleFileSelected = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -169,10 +222,21 @@ export function ShopifyProductEditor({
       delete nextVariantPrices[oldLabel];
       nextVariantPrices[nextLabel] = oldPrice;
     }
-    onPatchProduct({
+    const patch: Partial<ShopProduct> = {
       variants: nextVariants,
       variantPrices: nextVariantPrices,
-    });
+    };
+    if (product.variantStock && Object.keys(product.variantStock).length > 0) {
+      const nextVariantStock: Record<string, number> = { ...product.variantStock };
+      if (oldLabel && nextLabel && oldLabel !== nextLabel && oldLabel in nextVariantStock) {
+        const oldQty = nextVariantStock[oldLabel];
+        delete nextVariantStock[oldLabel];
+        nextVariantStock[nextLabel] = oldQty;
+      }
+      patch.variantStock = nextVariantStock;
+      patch.stock = sumVariantStockMap(nextVariants, nextVariantStock);
+    }
+    onPatchProduct(patch);
   };
 
   const handleVariantPriceChange = (idx: number, nextPriceVal: number) => {
@@ -189,6 +253,71 @@ export function ShopifyProductEditor({
     });
   };
 
+  const handleVariantStockChange = (idx: number, rawInput: string) => {
+    const variantLabel = product.variants[idx];
+    if (!variantLabel) return;
+    const nextVariantStock: Record<string, number> = { ...(product.variantStock ?? {}) };
+    const trimmed = rawInput.trim();
+    if (!trimmed) {
+      delete nextVariantStock[variantLabel];
+    } else {
+      const parsed = Number(trimmed);
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        nextVariantStock[variantLabel] = Math.floor(parsed);
+      } else {
+        delete nextVariantStock[variantLabel];
+      }
+    }
+    const hasRemaining = product.variants.some((v) => {
+      const qty = nextVariantStock[v] ?? nextVariantStock[v.trim()];
+      return typeof qty === 'number' && Number.isFinite(qty) && qty >= 0;
+    });
+    if (hasRemaining) {
+      onPatchProduct({
+        variantStock: nextVariantStock,
+        stock: sumVariantStockMap(product.variants, nextVariantStock),
+      });
+    } else {
+      onPatchProduct({ variantStock: undefined });
+    }
+  };
+
+  const handleClearPerSizeStock = () => {
+    onPatchProduct({
+      variantStock: undefined,
+      stock: currentStock,
+    });
+  };
+
+  const handleTogglePresetSize = (size: string) => {
+    const existingIdx = product.variants.findIndex(
+      (v) => v.trim().toLowerCase() === size.toLowerCase()
+    );
+    if (existingIdx >= 0) {
+      if (product.variants.length <= 1) return;
+      handleRemoveVariantOption(existingIdx);
+      return;
+    }
+    const nextVariants = [...product.variants, size];
+    const nextVariantPrices: Record<string, number> = {
+      ...(product.variantPrices ?? {}),
+      [size]: product.price,
+    };
+    const patch: Partial<ShopProduct> = {
+      variants: nextVariants,
+      variantPrices: nextVariantPrices,
+    };
+    if (hasPerSizeStock && product.variantStock) {
+      const nextVariantStock: Record<string, number> = {
+        ...product.variantStock,
+        [size]: 0,
+      };
+      patch.variantStock = nextVariantStock;
+      patch.stock = sumVariantStockMap(nextVariants, nextVariantStock);
+    }
+    onPatchProduct(patch);
+  };
+
   const handleAddVariantOption = () => {
     let candidate = `Option ${product.variants.length + 1}`;
     let n = product.variants.length + 1;
@@ -196,14 +325,24 @@ export function ShopifyProductEditor({
       n += 1;
       candidate = `Option ${n}`;
     }
+    const nextVariants = [...product.variants, candidate];
     const nextVariantPrices: Record<string, number> = {
       ...(product.variantPrices ?? {}),
       [candidate]: product.price,
     };
-    onPatchProduct({
-      variants: [...product.variants, candidate],
+    const patch: Partial<ShopProduct> = {
+      variants: nextVariants,
       variantPrices: nextVariantPrices,
-    });
+    };
+    if (hasPerSizeStock && product.variantStock) {
+      const nextVariantStock: Record<string, number> = {
+        ...product.variantStock,
+        [candidate]: 0,
+      };
+      patch.variantStock = nextVariantStock;
+      patch.stock = sumVariantStockMap(nextVariants, nextVariantStock);
+    }
+    onPatchProduct(patch);
   };
 
   const handleRemoveVariantOption = (idx: number) => {
@@ -214,10 +353,27 @@ export function ShopifyProductEditor({
     if (removedLabel) {
       delete nextVariantPrices[removedLabel];
     }
-    onPatchProduct({
+    const patch: Partial<ShopProduct> = {
       variants: nextVariants,
       variantPrices: nextVariantPrices,
-    });
+    };
+    if (product.variantStock && Object.keys(product.variantStock).length > 0) {
+      const nextVariantStock: Record<string, number> = { ...product.variantStock };
+      if (removedLabel) {
+        delete nextVariantStock[removedLabel];
+      }
+      const hasRemaining = nextVariants.some((v) => {
+        const qty = nextVariantStock[v] ?? nextVariantStock[v.trim()];
+        return typeof qty === 'number' && Number.isFinite(qty) && qty >= 0;
+      });
+      if (hasRemaining) {
+        patch.variantStock = nextVariantStock;
+        patch.stock = sumVariantStockMap(nextVariants, nextVariantStock);
+      } else {
+        patch.variantStock = undefined;
+      }
+    }
+    onPatchProduct(patch);
   };
 
   const handleSpecChange = (idx: number, nextVal: string) => {
@@ -553,9 +709,15 @@ export function ShopifyProductEditor({
                     step={1}
                     value={product.price}
                     onChange={(e) => {
-                      const next = Number(e.target.value);
+                      const raw = Number(e.target.value);
+                      const nextPrice = Number.isFinite(raw) && raw >= 0 ? raw : 0;
+                      const derivedDiscount =
+                        cleanCompareAt > nextPrice && nextPrice > 0
+                          ? Math.min(99, Math.round(((cleanCompareAt - nextPrice) / cleanCompareAt) * 100))
+                          : undefined;
                       onPatchProduct({
-                        price: Number.isFinite(next) && next >= 0 ? next : 0,
+                        price: nextPrice,
+                        discountPercent: derivedDiscount,
                       });
                     }}
                     className="w-full h-9 pl-7 pr-3 rounded-[8px] border border-[#8A8A8A]/60 bg-white text-[13px] text-[#303030] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
@@ -580,22 +742,39 @@ export function ShopifyProductEditor({
                     type="number"
                     min={0}
                     step={1}
-                    value={
-                      typeof product.compareAtPrice === 'number' && product.compareAtPrice > 0
-                        ? product.compareAtPrice
-                        : ''
-                    }
+                    value={cleanCompareAt > 0 ? cleanCompareAt : ''}
                     onChange={(e) => {
                       const raw = e.target.value.trim();
                       if (!raw) {
-                        onPatchProduct({ compareAtPrice: undefined });
+                        onPatchProduct({ compareAtPrice: undefined, discountPercent: undefined });
                         return;
                       }
                       const next = Number(raw);
-                      onPatchProduct({
-                        compareAtPrice:
-                          Number.isFinite(next) && next > 0 ? Math.round(next) : undefined,
-                      });
+                      if (!Number.isFinite(next) || next <= 0) {
+                        onPatchProduct({ compareAtPrice: undefined, discountPercent: undefined });
+                        return;
+                      }
+                      const roundedCompareAt = Math.round(next);
+                      const activePct =
+                        typeof product.discountPercent === 'number' &&
+                        Number.isFinite(product.discountPercent) &&
+                        product.discountPercent > 0
+                          ? Math.min(99, Math.round(product.discountPercent))
+                          : 0;
+                      if (activePct > 0) {
+                        const recalcSale = Math.max(
+                          0,
+                          Math.round(roundedCompareAt * (1 - activePct / 100))
+                        );
+                        onPatchProduct({
+                          compareAtPrice: roundedCompareAt,
+                          price: recalcSale,
+                        });
+                      } else {
+                        onPatchProduct({
+                          compareAtPrice: roundedCompareAt,
+                        });
+                      }
                     }}
                     placeholder="Original price"
                     className="w-full h-9 pl-7 pr-3 rounded-[8px] border border-[#8A8A8A]/60 bg-white text-[13px] text-[#303030] placeholder:text-[#8A8A8A] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
@@ -604,6 +783,80 @@ export function ShopifyProductEditor({
                 <p className="mt-1 text-[11px] text-[#616161]">
                   Shown crossed out when higher than Price.
                 </p>
+              </div>
+
+              <div>
+                <label
+                  htmlFor={`shopify-discount-pct-${product.id}`}
+                  className="block text-[12.5px] font-medium text-[#303030] mb-1"
+                >
+                  Discount % <span className="font-normal text-[#616161]">(optional)</span>
+                </label>
+                <div className="relative">
+                  <input
+                    id={`shopify-discount-pct-${product.id}`}
+                    data-testid="shopify-product-discount-pct-input"
+                    type="number"
+                    min={0}
+                    max={99}
+                    step={1}
+                    value={computedDiscountPct > 0 ? computedDiscountPct : ''}
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      if (!raw) {
+                        onPatchProduct({ discountPercent: undefined });
+                        return;
+                      }
+                      const parsed = Number(raw);
+                      if (!Number.isFinite(parsed) || parsed <= 0) {
+                        if (cleanCompareAt > 0) {
+                          onPatchProduct({
+                            discountPercent: undefined,
+                            price: cleanCompareAt,
+                          });
+                        } else {
+                          onPatchProduct({ discountPercent: undefined });
+                        }
+                        return;
+                      }
+                      const pct = Math.min(99, Math.round(parsed));
+                      const baseOriginal = cleanCompareAt > 0 ? cleanCompareAt : Math.round(product.price);
+                      const salePrice = Math.max(0, Math.round(baseOriginal * (1 - pct / 100)));
+                      onPatchProduct({
+                        compareAtPrice: baseOriginal > 0 ? baseOriginal : undefined,
+                        discountPercent: pct,
+                        price: salePrice,
+                      });
+                    }}
+                    placeholder="e.g. 15"
+                    className="w-full h-9 pl-3 pr-8 rounded-[8px] border border-[#8A8A8A]/60 bg-white text-[13px] text-[#303030] placeholder:text-[#8A8A8A] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
+                  />
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-[#616161] pointer-events-none">
+                    %
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] text-[#616161]">
+                  Auto-calculates Sale price from Compare-at price (or current Price).
+                </p>
+              </div>
+
+              <div>
+                <span className="block text-[12.5px] font-medium text-[#303030] mb-1">
+                  Sale price <span className="font-normal text-[#616161]">(auto)</span>
+                </span>
+                <div
+                  data-testid="shopify-product-sale-price-preview"
+                  className="h-9 px-3 rounded-[8px] border border-[#E3E3E3] bg-[#FAFAFA] flex items-center justify-between text-[13px] tabular-nums"
+                >
+                  <span className={autoSalePrice !== null ? 'font-semibold text-[#0C5132]' : 'text-[#8A8A8A]'}>
+                    {autoSalePrice !== null ? `৳${autoSalePrice.toLocaleString('en-US')}` : '—'}
+                  </span>
+                  {autoSalePrice !== null && (
+                    <span className="text-[11px] font-medium text-[#0C5132]">
+                      Save ৳{savingsAmount.toLocaleString('en-US')} (-{computedDiscountPct}%)
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="sm:col-span-2">
@@ -691,15 +944,26 @@ export function ShopifyProductEditor({
                     type="number"
                     min={0}
                     step={1}
+                    readOnly={hasPerSizeStock}
                     value={currentStock}
                     onChange={(e) => {
+                      if (hasPerSizeStock) return;
                       const rawVal = Number(e.target.value);
                       const cleanUnits =
                         Number.isFinite(rawVal) && rawVal >= 0 ? Math.floor(rawVal) : 0;
                       onPatchProduct({ stock: cleanUnits });
                     }}
-                    className="w-full h-9 px-3 rounded-[8px] border border-[#8A8A8A]/60 bg-white text-[13px] text-[#303030] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
+                    className={`w-full h-9 px-3 rounded-[8px] border text-[13px] tabular-nums focus:outline-none ${
+                      hasPerSizeStock
+                        ? 'border-[#E3E3E3] bg-[#FAFAFA] text-[#4A4A4A] cursor-not-allowed'
+                        : 'border-[#8A8A8A]/60 bg-white text-[#303030] focus:ring-2 focus:ring-[#005BD3]'
+                    }`}
                   />
+                  {hasPerSizeStock && (
+                    <p className="mt-1 text-[11px] text-[#616161]">
+                      Auto-calculated from per-size stock in Variants.
+                    </p>
+                  )}
                 </div>
               </div>
               <div className="pt-2 border-t border-[#F0F0F0] grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -767,29 +1031,87 @@ export function ShopifyProductEditor({
             </div>
           </section>
 
-          {/* Card 5: Variants */}
-          <section className="rounded-[12px] border border-[#E3E3E3] bg-white p-4 sm:p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-[13.5px] font-semibold text-[#303030]">Variants</h2>
-              <button
-                type="button"
-                data-testid="add-variant-option-btn"
-                onClick={handleAddVariantOption}
-                className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#005BD3] hover:underline cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add options like size or pack</span>
-              </button>
+          {/* Card 5: Variants & Per-Size Stock */}
+          <section className="rounded-[12px] border border-[#E3E3E3] bg-white p-4 sm:p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-[13.5px] font-semibold text-[#303030]">Variants &amp; Sizes</h2>
+              <div className="flex items-center gap-3">
+                {hasPerSizeStock && (
+                  <button
+                    type="button"
+                    data-testid="clear-per-size-stock-btn"
+                    onClick={handleClearPerSizeStock}
+                    className="text-[12px] font-medium text-[#616161] hover:text-[#1A1A1A] hover:underline cursor-pointer"
+                  >
+                    Clear per-size stock
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="add-variant-option-btn"
+                  onClick={handleAddVariantOption}
+                  className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#005BD3] hover:underline cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add option</span>
+                </button>
+              </div>
             </div>
 
-            <div className="space-y-2 pt-1">
+            {/* Available Sizes quick selector */}
+            <div className="space-y-1.5">
+              <span className="block text-[12px] font-medium text-[#616161]">
+                Available Sizes
+              </span>
+              <div className="flex flex-wrap gap-1.5" data-testid="cms-available-sizes-picker">
+                {PRESET_SIZE_OPTIONS.map((size) => {
+                  const selected = product.variants.some(
+                    (v) => v.trim().toLowerCase() === size.toLowerCase()
+                  );
+                  const cannotRemove = selected && product.variants.length <= 1;
+                  return (
+                    <button
+                      key={size}
+                      type="button"
+                      aria-pressed={selected}
+                      disabled={cannotRemove}
+                      data-testid={`cms-size-toggle-${size.toLowerCase()}`}
+                      onClick={() => handleTogglePresetSize(size)}
+                      className={`h-7 px-2.5 rounded-[6px] border text-[12px] font-medium transition-colors ${
+                        selected
+                          ? 'bg-[#1A1A1A] text-white border-[#1A1A1A]'
+                          : 'bg-white text-[#4A4A4A] border-[#D4D4D4] hover:border-[#8A8A8A]'
+                      } ${cannotRemove ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'}`}
+                    >
+                      {size}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-1 border-t border-[#F0F0F0]">
+              <div className="hidden sm:flex items-center gap-2 text-[11.5px] font-medium text-[#616161] pt-2">
+                <span className="flex-1">Size / Option</span>
+                <span className="w-28 shrink-0">Price (৳)</span>
+                <span className="w-24 shrink-0">Stock</span>
+                <span className="w-9 shrink-0" />
+              </div>
               {product.variants.map((variant, idx) => {
                 const optionPrice = resolveProductPrice(product, variant);
+                const rawOptionStock =
+                  product.variantStock?.[variant] ?? product.variantStock?.[variant.trim()];
+                const optionStockVal =
+                  typeof rawOptionStock === 'number' &&
+                  Number.isFinite(rawOptionStock) &&
+                  rawOptionStock >= 0
+                    ? Math.floor(rawOptionStock)
+                    : '';
                 return (
                   <div
                     key={idx}
                     data-testid={`cms-variant-row-${idx}`}
-                    className="flex items-center gap-2"
+                    className="flex flex-wrap sm:flex-nowrap items-center gap-2"
                   >
                     <input
                       type="text"
@@ -797,7 +1119,7 @@ export function ShopifyProductEditor({
                       placeholder="Size / Pack (e.g. M, 6-Pack)"
                       value={variant}
                       onChange={(e) => handleVariantLabelChange(idx, e.target.value)}
-                      className="flex-1 min-w-0 h-9 rounded-[8px] border border-[#8A8A8A]/60 bg-white px-3 text-[13px] text-[#303030] focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
+                      className="flex-1 min-w-[120px] h-9 rounded-[8px] border border-[#8A8A8A]/60 bg-white px-3 text-[13px] text-[#303030] focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
                     />
                     <div className="relative w-28 shrink-0">
                       <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[12.5px] text-[#616161] pointer-events-none">
@@ -813,6 +1135,17 @@ export function ShopifyProductEditor({
                         className="w-full h-9 rounded-[8px] border border-[#8A8A8A]/60 bg-white pl-6 pr-2.5 text-[13px] text-[#303030] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
                       />
                     </div>
+                    <input
+                      type="number"
+                      min={0}
+                      step="1"
+                      aria-label={`Option ${idx + 1} stock`}
+                      data-testid={`cms-variant-stock-${idx}`}
+                      placeholder="Qty"
+                      value={optionStockVal}
+                      onChange={(e) => handleVariantStockChange(idx, e.target.value)}
+                      className="w-24 shrink-0 h-9 rounded-[8px] border border-[#8A8A8A]/60 bg-white px-2.5 text-[13px] text-[#303030] placeholder:text-[#8A8A8A] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
+                    />
                     <button
                       type="button"
                       aria-label={`Remove option ${idx + 1}`}
@@ -825,6 +1158,11 @@ export function ShopifyProductEditor({
                   </div>
                 );
               })}
+              <p className="text-[11.5px] text-[#616161] pt-0.5">
+                {hasPerSizeStock
+                  ? `Total stock (${currentStock}) is calculated automatically from the per-size quantities above.`
+                  : 'Leave Stock blank to track one total quantity in Inventory, or enter per-size quantities to auto-calculate total stock.'}
+              </p>
             </div>
           </section>
 

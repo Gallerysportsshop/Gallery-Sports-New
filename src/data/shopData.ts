@@ -51,11 +51,13 @@ export interface ShopProduct {
   edition: string;
   price: number;
   compareAtPrice?: number;
+  discountPercent?: number;
   weight?: number;
   weightUnit?: 'g' | 'kg';
   seoTitle?: string;
   seoDescription?: string;
   variantPrices?: Record<string, number>;
+  variantStock?: Record<string, number>;
   image: string;
   imageFit?: 'cover' | 'contain';
   objectPosition?: string;
@@ -669,6 +671,39 @@ export function resolveProductStock(product: Pick<ShopProduct, 'stock'>): number
     return Math.max(0, Math.floor(product.stock));
   }
   return null;
+}
+
+export interface ProductVariantStockEntry {
+  size: string;
+  stock: number;
+}
+
+export function resolveProductVariantStockEntries(
+  product: Pick<ShopProduct, 'variants' | 'variantStock'>
+): ProductVariantStockEntry[] {
+  const stockMap = product.variantStock;
+  if (!stockMap || typeof stockMap !== 'object') return [];
+  const entries: ProductVariantStockEntry[] = [];
+  const seen = new Set<string>();
+  const variants = Array.isArray(product.variants) ? product.variants : [];
+  for (const rawVariant of variants) {
+    const label = rawVariant.trim();
+    if (!label || seen.has(label)) continue;
+    seen.add(label);
+    const rawQty = stockMap[rawVariant] ?? stockMap[label];
+    if (typeof rawQty === 'number' && Number.isFinite(rawQty) && rawQty >= 0) {
+      entries.push({ size: label, stock: Math.floor(rawQty) });
+    }
+  }
+  return entries;
+}
+
+export function formatProductVariantStockSummary(
+  product: Pick<ShopProduct, 'variants' | 'variantStock'>
+): string {
+  const entries = resolveProductVariantStockEntries(product);
+  if (entries.length === 0) return '';
+  return entries.map((entry) => `${entry.size}: ${entry.stock}`).join(', ');
 }
 
 export function isProductInStock(product: Pick<ShopProduct, 'stock'>): boolean {
