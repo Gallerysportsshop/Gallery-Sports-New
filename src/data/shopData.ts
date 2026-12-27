@@ -50,6 +50,11 @@ export interface ShopProduct {
   category: ShopCategoryId;
   edition: string;
   price: number;
+  compareAtPrice?: number;
+  weight?: number;
+  weightUnit?: 'g' | 'kg';
+  seoTitle?: string;
+  seoDescription?: string;
   variantPrices?: Record<string, number>;
   image: string;
   imageFit?: 'cover' | 'contain';

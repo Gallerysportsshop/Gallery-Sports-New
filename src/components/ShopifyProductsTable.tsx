@@ -420,29 +420,46 @@ export function ShopifyProductsTable({
                               : 'bg-[#FDE2E1] text-[#8E1F1F]'
                           }`}
                         >
-                          {inStock ? 'Active' : 'Stock Out'}
+                          {inStock ? 'Active' : 'Out of stock'}
                         </span>
                       </td>
 
-                      <td className="py-2.5 px-3 align-middle whitespace-nowrap">
-                        {!inStock ? (
-                          <span className="text-[#8E1F1F] font-medium tabular-nums">
-                            0 in stock
-                          </span>
-                        ) : typeof product.stock === 'number' ? (
-                          <span className="tabular-nums">
-                            <span className="text-[#303030] font-medium">
-                              {product.stock} in stock
-                            </span>{' '}
-                            <span className="text-[#616161]">
-                              for {variantCount} variant{variantCount === 1 ? '' : 's'}
+                      <td className="py-2.5 px-3 align-middle">
+                        <div className="space-y-0.5">
+                          {!inStock ? (
+                            <span className="block text-[#8E1F1F] font-medium tabular-nums whitespace-nowrap">
+                              0 in stock · Out of stock
                             </span>
-                          </span>
-                        ) : (
-                          <span className="text-[#616161] tabular-nums">
-                            In stock · {variantCount} variant{variantCount === 1 ? '' : 's'}
-                          </span>
-                        )}
+                          ) : typeof product.stock === 'number' ? (
+                            <span className="block tabular-nums whitespace-nowrap">
+                              <span className="text-[#303030] font-medium">
+                                {product.stock} in stock
+                              </span>
+                            </span>
+                          ) : (
+                            <span className="block text-[#616161] whitespace-nowrap">
+                              In stock
+                            </span>
+                          )}
+                          {Array.isArray(product.variants) &&
+                            product.variants.filter((v) => v.trim().length > 0).length > 0 && (
+                              <span
+                                data-testid={`product-sizes-${product.id}`}
+                                className="block text-[11.5px] text-[#616161] leading-[1.35]"
+                              >
+                                Sizes:{' '}
+                                {product.variants
+                                  .map((v) => v.trim())
+                                  .filter((v) => v.length > 0)
+                                  .join(', ')}
+                              </span>
+                            )}
+                          {variantCount === 0 && (
+                            <span className="block text-[11.5px] text-[#8A8A8A]">
+                              No size variants
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       <td className="py-2.5 px-3 align-middle whitespace-nowrap text-[#4A4A4A]">

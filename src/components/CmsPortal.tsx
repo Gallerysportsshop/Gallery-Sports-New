@@ -1000,17 +1000,19 @@ export function CmsPortal({
       const priceLabel = minPrice === maxPrice ? `৳${minPrice}` : `৳${minPrice}–৳${maxPrice}`;
       const inStock = isProductInStock(prod);
       const stockCount = resolveProductStock(prod);
+      const cleanSizes = safeVariants.map((v) => v.trim()).filter((v) => v.length > 0);
+      const sizeLabel = cleanSizes.length > 0 ? ` • Sizes: ${cleanSizes.join(', ')}` : '';
       const stockSummary = !inStock
-        ? 'Stock Out'
+        ? 'Out of stock'
         : stockCount !== null
         ? `${stockCount} in stock`
-        : 'In Stock';
+        : 'In stock';
 
       cards.push({
         id: `product:${prod.id}`,
         group: `Shop — ${catLabel.toUpperCase()}`,
         title: prod.name,
-        subtitle: `${prod.edition} • ${priceLabel}${prod.featured ? ' • Featured' : ''}`,
+        subtitle: `${catLabel} • ${priceLabel}${sizeLabel}${prod.featured ? ' • Featured' : ''}`,
         thumbnail: prod.image,
         metricLeft: priceLabel,
         metricRight: stockSummary,
@@ -4026,7 +4028,7 @@ export function CmsPortal({
       {
         id: 'nav-transfer-product',
         scope: 'products',
-        title: 'Transfer Product',
+        title: 'Transfer Products',
         subtitle: 'Hub-to-Hub stock transfers & Return to Vendor shipments',
         module: 'commerce',
         subtab: 'transfers',
@@ -4660,7 +4662,7 @@ export function CmsPortal({
                       className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[8px] text-[12.5px] font-medium text-red-700 hover:bg-red-50 cursor-pointer"
                     >
                       <Lock className="w-3.5 h-3.5" />
-                      <span>Lock CMS Portal</span>
+                      <span>Log out</span>
                     </button>
                   )}
                 </motion.div>
@@ -5022,7 +5024,7 @@ export function CmsPortal({
                           : 'text-[#616161] hover:text-[#1A1A1A]'
                       }`}
                     >
-                      All Product
+                      All Products
                     </button>
                     <button
                       type="button"
@@ -5064,7 +5066,7 @@ export function CmsPortal({
                           : 'text-[#616161] hover:text-[#1A1A1A]'
                       }`}
                     >
-                      Transfer Product
+                      Transfer Products
                     </button>
                   </div>
                 )}
@@ -5390,11 +5392,13 @@ export function CmsPortal({
                   <ChevronRight className="w-3.5 h-3.5 text-[#8A8A8A]" />
                 </div>
                 <div className="mt-0.5 space-y-0.5">
-                  <button
-                    type="button"
+                  <a
+                    href="/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="sidebar-online-store-link"
                     title={sidebarCollapsed ? 'Online Store' : undefined}
-                    aria-label="Online Store"
-                    onClick={onBackToSite}
+                    aria-label="Online Store (opens in a new tab)"
                     className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] font-medium text-[#303030] hover:bg-black/[0.05] transition-colors cursor-pointer ${
                       sidebarCollapsed ? 'md:justify-center md:px-0' : ''
                     }`}
@@ -5403,7 +5407,7 @@ export function CmsPortal({
                     <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
                       Online Store
                     </span>
-                  </button>
+                  </a>
                 </div>
               </div>
             )}

@@ -166,10 +166,11 @@ export function CmsLogisticsPanel({
     void loadLogisticsData();
   }, [loadLogisticsData]);
 
-  // Pathao defaults to Active unless explicitly disconnected; RedX stays Not Active until credentials are saved.
-  const isCourierActive = carrierStatus
-    ? Boolean(carrierStatus.active ?? carrierStatus.connected)
-    : !isRedx;
+  // Use real backend carrier status only (never hardcode active/inactive before response loads).
+  const statusLoaded = carrierStatus !== null;
+  const isCourierActive = statusLoaded
+    ? Boolean(carrierStatus.active)
+    : false;
 
   const kpis = useMemo(
     () => computeCarrierLogisticsKpis(orders, carrier, isCourierActive),
@@ -342,17 +343,27 @@ export function CmsLogisticsPanel({
             <span
               data-testid={`logistics-${carrier}-connection-pill`}
               className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold border ${
-                isCourierActive
+                !statusLoaded && loading
+                  ? 'bg-[#F3F4F6] text-[#6B7280] border-[#E5E7EB]'
+                  : isCourierActive
                   ? 'bg-[#D1F7C4] text-[#008060] border-[#A7E6BE]'
                   : 'bg-[#F3F4F6] text-[#4B5563] border-[#D1D5DB]'
               }`}
             >
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
-                  isCourierActive ? 'bg-[#008060]' : 'bg-[#6B7280]'
+                  !statusLoaded && loading
+                    ? 'bg-[#9CA3AF]'
+                    : isCourierActive
+                    ? 'bg-[#008060]'
+                    : 'bg-[#6B7280]'
                 }`}
               />
-              {isCourierActive ? 'Active' : 'Not Active'}
+              {!statusLoaded && loading
+                ? 'Checking...'
+                : isCourierActive
+                ? 'Active'
+                : 'Not Active'}
             </span>
           </div>
           <p className="text-[12.5px] text-[#616161]">{channel.subtitle}</p>

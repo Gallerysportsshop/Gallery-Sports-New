@@ -96,6 +96,8 @@ export interface ResolvePageSeoInput {
   product?: {
     name: string;
     description?: string;
+    seoTitle?: string;
+    seoDescription?: string;
     category?: string;
     edition?: string;
   } | null;
@@ -162,11 +164,15 @@ export function resolvePageSeo({
       };
     case 'product-detail':
       if (product) {
-        const cleanDesc = product.description
+        const customTitle = product.seoTitle?.trim();
+        const customDesc = product.seoDescription?.trim();
+        const cleanDesc = customDesc
+          ? truncateMetaDescription(customDesc)
+          : product.description
           ? truncateMetaDescription(product.description)
           : `Buy ${product.name} at ${brand} with transparent pricing and fast delivery across Bangladesh.`;
         return {
-          title: `${product.name} — ${brand}`,
+          title: customTitle || `${product.name} — ${brand}`,
           description: cleanDesc,
         };
       }

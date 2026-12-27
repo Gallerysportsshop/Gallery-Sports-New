@@ -593,15 +593,14 @@ function AppShell() {
   const handleLockCmsPortal = async () => {
     const token = cmsSession?.token;
     setCmsSession(null);
-    if (token) {
-      try {
-        await fetch('/api/cms-auth/logout', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
-        });
-      } catch {
-        // Ignore network errors on logout after clearing memory token
-      }
+    try {
+      await fetch('/api/cms-auth/logout', {
+        method: 'POST',
+        credentials: 'include',
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
+    } catch {
+      // Ignore network errors on logout after clearing memory token
     }
   };
 

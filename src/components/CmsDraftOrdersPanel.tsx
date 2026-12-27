@@ -362,7 +362,7 @@ export function CmsDraftOrdersPanel({
         {filteredDrafts.length === 0 ? (
           <div className="py-12 text-center">
             <FileText className="w-8 h-8 text-[#8A8A8A] mx-auto mb-2" />
-            <p className="text-[14px] font-medium text-[#1A1A1A]">No draft orders found</p>
+            <p className="text-[14px] font-medium text-[#1A1A1A]">No draft orders yet</p>
             <p className="mt-1 text-[12px] text-[#616161]">
               Create a new WhatsApp or phone draft order to start collecting payment.
             </p>

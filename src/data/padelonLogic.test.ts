@@ -2337,7 +2337,7 @@ test('Products navigation includes exact 4 subtabs and maps all 4 to products si
   );
   assert.deepEqual(
     productSubtabs.map((s) => s.label),
-    ['All Product', 'Inventory and Hubs', 'Purchase Order', 'Transfer Product']
+    ['All Products', 'Inventory and Hubs', 'Purchase Order', 'Transfer Products']
   );
 
   assert.equal(resolveSidebarGroupForRoute('commerce', 'catalog'), 'products');
@@ -2347,7 +2347,7 @@ test('Products navigation includes exact 4 subtabs and maps all 4 to products si
 
   assert.deepEqual(resolveBreadcrumbTrail('commerce', 'catalog'), {
     moduleLabel: 'Commerce & Orders',
-    subtabLabel: 'All Product',
+    subtabLabel: 'All Products',
   });
   assert.deepEqual(resolveBreadcrumbTrail('commerce', 'hubs'), {
     moduleLabel: 'Commerce & Orders',
@@ -2359,7 +2359,7 @@ test('Products navigation includes exact 4 subtabs and maps all 4 to products si
   });
   assert.deepEqual(resolveBreadcrumbTrail('commerce', 'transfers'), {
     moduleLabel: 'Commerce & Orders',
-    subtabLabel: 'Transfer Product',
+    subtabLabel: 'Transfer Products',
   });
 });
 
@@ -2612,7 +2612,7 @@ test('Orders sidebar navigation exposes exact 3 subtabs and maps them to orders 
   );
   assert.deepEqual(
     productSubtabs.map((s) => s.label),
-    ['All Product', 'Inventory and Hubs', 'Purchase Order', 'Transfer Product']
+    ['All Products', 'Inventory and Hubs', 'Purchase Order', 'Transfer Products']
   );
 
   assert.equal(resolveSidebarGroupForRoute('commerce', 'orders'), 'orders');

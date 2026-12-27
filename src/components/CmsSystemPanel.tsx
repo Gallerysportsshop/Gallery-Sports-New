@@ -807,7 +807,7 @@ export function CmsSystemPanel({
             icon={<ShieldCheck className="w-4 h-4" />}
             iconClassName="bg-[#F5F5F5] border-gray-200 text-[#1A1A1A]"
             title="Backup, Restore & Security"
-            summary={`Signed in as ${adminEmail || 'Authorized Admin'}. Export snapshots, restore JSON, or lock portal.`}
+            summary={`Signed in as ${adminEmail || 'Authorized Admin'}. Export snapshots, restore JSON, or log out.`}
             badges={[{ label: 'Protected', tone: 'green' }]}
             isOpen={openSections.has('backup-security')}
             onToggle={() => toggleSection('backup-security')}
@@ -926,7 +926,7 @@ export function CmsSystemPanel({
                   <strong className="font-semibold text-[#1A1A1A]">
                     {adminEmail || 'Authorized Admin'}
                   </strong>
-                  . Lock the studio when stepping away from a shared device.
+                  . Log out when stepping away from a shared device.
                 </div>
 
                 {onLockPortal && (
@@ -937,7 +937,7 @@ export function CmsSystemPanel({
                     className="h-8 px-3.5 rounded-[8px] border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
                   >
                     <Lock className="w-3.5 h-3.5" />
-                    <span>Lock CMS Portal</span>
+                    <span>Log out</span>
                   </button>
                 )}
               </div>

@@ -10,6 +10,7 @@ export const DEFAULT_ALLOWED_ADMIN_EMAILS = [
 export const DEFAULT_ALLOWED_ADMIN_EMAIL = DEFAULT_ALLOWED_ADMIN_EMAILS[0];
 
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000; // 8 hours
+export const REMEMBER_ME_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const MAX_FAILED_ATTEMPTS = 10;
 
@@ -180,7 +181,44 @@ export function createCmsAuthService(
     }
   };
 
-  const revokedJtis = new Set<string>();
+  const revokedJtisPath = storagePath
+    ? path.resolve(path.dirname(storagePath), 'cms-revoked-jtis.json')
+    : undefined;
+
+  const revokedJtis = new Map<string, number>();
+  if (revokedJtisPath && fs.existsSync(revokedJtisPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(revokedJtisPath, 'utf8')) as Record<string, unknown>;
+      const now = Date.now();
+      for (const [jti, exp] of Object.entries(parsed)) {
+        if (typeof exp === 'number' && exp > now) {
+          revokedJtis.set(jti, exp);
+        }
+      }
+    } catch {
+      // Ignore malformed revocation cache
+    }
+  }
+
+  const persistRevokedJtis = () => {
+    if (!revokedJtisPath) return;
+    try {
+      const now = Date.now();
+      const pruned: Record<string, number> = {};
+      for (const [jti, exp] of revokedJtis.entries()) {
+        if (exp > now) {
+          pruned[jti] = exp;
+        } else {
+          revokedJtis.delete(jti);
+        }
+      }
+      fs.mkdirSync(path.dirname(revokedJtisPath), { recursive: true });
+      fs.writeFileSync(revokedJtisPath, JSON.stringify(pruned), 'utf8');
+    } catch {
+      // Ignore write failures in read-only runtimes
+    }
+  };
+
   const attemptsByIp = new Map<string, AttemptEntry>();
 
   const getStatus = (): CmsAuthStatus => {
@@ -216,8 +254,13 @@ export function createCmsAuthService(
     attemptsByIp.delete(clientIp);
   };
 
-  const signSessionToken = (email: string, nowMs = Date.now()): { token: string; expiresAt: number } => {
-    const expiresAt = nowMs + SESSION_TTL_MS;
+  const signSessionToken = (
+    email: string,
+    nowMs = Date.now(),
+    rememberMe = false
+  ): { token: string; expiresAt: number } => {
+    const ttlMs = rememberMe ? REMEMBER_ME_SESSION_TTL_MS : SESSION_TTL_MS;
+    const expiresAt = nowMs + ttlMs;
     const payload: SessionPayload = {
       sub: normalizeEmail(email),
       iat: nowMs,
@@ -235,14 +278,14 @@ export function createCmsAuthService(
     };
   };
 
-  const verifyBearerToken = (
-    authHeader: string | undefined,
+  const verifyToken = (
+    rawToken: string | undefined,
     nowMs = Date.now()
   ): { valid: true; payload: SessionPayload } | { valid: false } => {
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    if (!rawToken || typeof rawToken !== 'string') {
       return { valid: false };
     }
-    const token = authHeader.slice('Bearer '.length).trim();
+    const token = rawToken.trim();
     const parts = token.split('.');
     if (parts.length !== 2) {
       return { valid: false };
@@ -294,18 +337,30 @@ export function createCmsAuthService(
     }
   };
 
+  const verifyBearerToken = (
+    authHeader: string | undefined,
+    nowMs = Date.now()
+  ): { valid: true; payload: SessionPayload } | { valid: false } => {
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return { valid: false };
+    }
+    return verifyToken(authHeader.slice('Bearer '.length), nowMs);
+  };
+
   const claimAdminPassword = ({
     email,
     password,
     confirmPassword,
     clientIp = 'local',
     nowMs = Date.now(),
+    rememberMe = false,
   }: {
     email: string;
     password: string;
     confirmPassword: string;
     clientIp?: string;
     nowMs?: number;
+    rememberMe?: boolean;
   }): AuthActionResult => {
     if (isRateLimited(clientIp, nowMs)) {
       return {
@@ -354,7 +409,7 @@ export function createCmsAuthService(
     persistClaimedRecord(claimedRecord);
     clearAttempts(clientIp);
     const activeEmail = normalizeEmail(email);
-    const { token, expiresAt } = signSessionToken(activeEmail, nowMs);
+    const { token, expiresAt } = signSessionToken(activeEmail, nowMs, rememberMe);
     return {
       ok: true,
       status: 201,
@@ -369,11 +424,13 @@ export function createCmsAuthService(
     password,
     clientIp = 'local',
     nowMs = Date.now(),
+    rememberMe = false,
   }: {
     email: string;
     password: string;
     clientIp?: string;
     nowMs?: number;
+    rememberMe?: boolean;
   }): AuthActionResult => {
     if (isRateLimited(clientIp, nowMs)) {
       return {
@@ -414,7 +471,7 @@ export function createCmsAuthService(
 
     clearAttempts(clientIp);
     const activeEmail = normalizeEmail(email);
-    const { token, expiresAt } = signSessionToken(activeEmail, nowMs);
+    const { token, expiresAt } = signSessionToken(activeEmail, nowMs, rememberMe);
     return {
       ok: true,
       status: 200,
@@ -428,10 +485,12 @@ export function createCmsAuthService(
     email,
     clientIp = 'local',
     nowMs = Date.now(),
+    rememberMe = false,
   }: {
     email: string;
     clientIp?: string;
     nowMs?: number;
+    rememberMe?: boolean;
   }): AuthActionResult => {
     if (isRateLimited(clientIp, nowMs)) {
       return {
@@ -452,7 +511,7 @@ export function createCmsAuthService(
 
     clearAttempts(clientIp);
     const activeEmail = normalizeEmail(email);
-    const { token, expiresAt } = signSessionToken(activeEmail, nowMs);
+    const { token, expiresAt } = signSessionToken(activeEmail, nowMs, rememberMe);
     return {
       ok: true,
       status: 200,
@@ -462,10 +521,20 @@ export function createCmsAuthService(
     };
   };
 
-  const logout = (authHeader: string | undefined): { ok: true } => {
-    const verified = verifyBearerToken(authHeader);
-    if (verified.valid) {
-      revokedJtis.add(verified.payload.jti);
+  const logout = (authHeader: string | undefined, cookieToken?: string): { ok: true } => {
+    let changed = false;
+    const verifiedBearer = verifyBearerToken(authHeader);
+    if (verifiedBearer.valid) {
+      revokedJtis.set(verifiedBearer.payload.jti, verifiedBearer.payload.exp);
+      changed = true;
+    }
+    const verifiedCookie = verifyToken(cookieToken);
+    if (verifiedCookie.valid) {
+      revokedJtis.set(verifiedCookie.payload.jti, verifiedCookie.payload.exp);
+      changed = true;
+    }
+    if (changed) {
+      persistRevokedJtis();
     }
     return { ok: true };
   };
@@ -476,6 +545,7 @@ export function createCmsAuthService(
     login,
     issueOAuthSession,
     verifyBearerToken,
+    verifyToken,
     logout,
   };
 }

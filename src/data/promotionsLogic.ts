@@ -330,67 +330,73 @@ export interface EffectiveProductPricing {
 }
 
 export function resolveEffectiveProductPricing(
-  product: Pick<ShopProduct, 'id' | 'category' | 'price' | 'variantPrices'>,
+  product: Pick<ShopProduct, 'id' | 'category' | 'price' | 'variantPrices' | 'compareAtPrice'>,
   variant?: string,
   promotions?: PromotionsConfig,
   nowMs = Date.now()
 ): EffectiveProductPricing {
-  const originalPrice = Math.max(0, Math.round(resolveProductPrice(product, variant)));
-  if (!promotions || originalPrice === 0) {
-    return {
-      originalPrice,
-      finalPrice: originalPrice,
-      discountAmount: 0,
-      discountBadgeLabel: '',
-      appliedRuleTitle: '',
-      source: 'none',
-      hasDiscount: false,
-    };
-  }
+  const basePrice = Math.max(0, Math.round(resolveProductPrice(product, variant)));
+  const cleanCompareAt =
+    typeof product.compareAtPrice === 'number' &&
+    Number.isFinite(product.compareAtPrice) &&
+    product.compareAtPrice > 0
+      ? Math.round(product.compareAtPrice)
+      : 0;
 
   let bestDiscount = 0;
-  let bestFinal = originalPrice;
+  let bestFinal = basePrice;
   let bestBadge = '';
   let bestTitle = '';
   let bestSource: 'automatic' | 'flash' | 'none' = 'none';
 
-  for (const rule of promotions.automaticDiscounts) {
-    if (resolveScheduleStatus(rule, nowMs) !== 'Active') continue;
-    if (!doesDiscountRuleMatchProduct(rule, product)) continue;
-    const res = computeSingleRuleSavings(originalPrice, rule.discountType, rule.value);
-    if (res.discountAmount > bestDiscount) {
-      bestDiscount = res.discountAmount;
-      bestFinal = res.finalPrice;
-      bestBadge = res.badgeLabel;
-      bestTitle = rule.title;
-      bestSource = 'automatic';
+  if (promotions && basePrice > 0) {
+    for (const rule of promotions.automaticDiscounts) {
+      if (resolveScheduleStatus(rule, nowMs) !== 'Active') continue;
+      if (!doesDiscountRuleMatchProduct(rule, product)) continue;
+      const res = computeSingleRuleSavings(basePrice, rule.discountType, rule.value);
+      if (res.discountAmount > bestDiscount) {
+        bestDiscount = res.discountAmount;
+        bestFinal = res.finalPrice;
+        bestBadge = res.badgeLabel;
+        bestTitle = rule.title;
+        bestSource = 'automatic';
+      }
+    }
+
+    const activeFlash = resolveActiveFlashCampaign(promotions, nowMs);
+    if (activeFlash && activeFlash.value > 0) {
+      const flashRes = computeSingleRuleSavings(
+        basePrice,
+        activeFlash.discountType,
+        activeFlash.value
+      );
+      if (flashRes.discountAmount > bestDiscount) {
+        bestDiscount = flashRes.discountAmount;
+        bestFinal = flashRes.finalPrice;
+        bestBadge = flashRes.badgeLabel;
+        bestTitle = activeFlash.title;
+        bestSource = 'flash';
+      }
     }
   }
 
-  const activeFlash = resolveActiveFlashCampaign(promotions, nowMs);
-  if (activeFlash && activeFlash.value > 0) {
-    const flashRes = computeSingleRuleSavings(
-      originalPrice,
-      activeFlash.discountType,
-      activeFlash.value
-    );
-    if (flashRes.discountAmount > bestDiscount) {
-      bestDiscount = flashRes.discountAmount;
-      bestFinal = flashRes.finalPrice;
-      bestBadge = flashRes.badgeLabel;
-      bestTitle = activeFlash.title;
-      bestSource = 'flash';
-    }
-  }
+  const effectiveOriginal =
+    cleanCompareAt > bestFinal && cleanCompareAt > basePrice ? cleanCompareAt : basePrice;
+  const effectiveDiscountAmount = Math.max(0, effectiveOriginal - bestFinal);
+  const hasCompareAtOnly =
+    bestDiscount === 0 && cleanCompareAt > basePrice && basePrice > 0;
+  const compareAtPct = hasCompareAtOnly
+    ? Math.round(((cleanCompareAt - basePrice) / cleanCompareAt) * 100)
+    : 0;
 
   return {
-    originalPrice,
+    originalPrice: effectiveOriginal,
     finalPrice: bestFinal,
-    discountAmount: bestDiscount,
-    discountBadgeLabel: bestBadge,
+    discountAmount: effectiveDiscountAmount,
+    discountBadgeLabel: bestBadge || (compareAtPct > 0 ? `-${compareAtPct}% OFF` : ''),
     appliedRuleTitle: bestTitle,
     source: bestSource,
-    hasDiscount: bestDiscount > 0 && bestFinal < originalPrice,
+    hasDiscount: effectiveDiscountAmount > 0 && bestFinal < effectiveOriginal,
   };
 }
 

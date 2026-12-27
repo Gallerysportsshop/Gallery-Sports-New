@@ -565,6 +565,49 @@ export function ShopifyProductEditor({
 
               <div>
                 <label
+                  htmlFor={`shopify-compare-at-${product.id}`}
+                  className="block text-[12.5px] font-medium text-[#303030] mb-1"
+                >
+                  Compare-at price <span className="font-normal text-[#616161]">(optional)</span>
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-[#616161] pointer-events-none">
+                    ৳
+                  </span>
+                  <input
+                    id={`shopify-compare-at-${product.id}`}
+                    data-testid="shopify-product-compare-at-input"
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={
+                      typeof product.compareAtPrice === 'number' && product.compareAtPrice > 0
+                        ? product.compareAtPrice
+                        : ''
+                    }
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      if (!raw) {
+                        onPatchProduct({ compareAtPrice: undefined });
+                        return;
+                      }
+                      const next = Number(raw);
+                      onPatchProduct({
+                        compareAtPrice:
+                          Number.isFinite(next) && next > 0 ? Math.round(next) : undefined,
+                      });
+                    }}
+                    placeholder="Original price"
+                    className="w-full h-9 pl-7 pr-3 rounded-[8px] border border-[#8A8A8A]/60 bg-white text-[13px] text-[#303030] placeholder:text-[#8A8A8A] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
+                  />
+                </div>
+                <p className="mt-1 text-[11px] text-[#616161]">
+                  Shown crossed out when higher than Price.
+                </p>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label
                   htmlFor={`shopify-edition-${product.id}`}
                   className="block text-[12.5px] font-medium text-[#303030] mb-1"
                 >
@@ -658,6 +701,65 @@ export function ShopifyProductEditor({
                     className="w-full h-9 px-3 rounded-[8px] border border-[#8A8A8A]/60 bg-white text-[13px] text-[#303030] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
                   />
                 </div>
+              </div>
+              <div className="pt-2 border-t border-[#F0F0F0] grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor={`product-weight-${product.id}`}
+                    className="block text-[12px] font-medium text-[#303030] mb-1"
+                  >
+                    Weight <span className="font-normal text-[#616161]">(optional, for shipping)</span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id={`product-weight-${product.id}`}
+                      data-testid="cms-product-weight-input"
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={
+                        typeof product.weight === 'number' && product.weight > 0
+                          ? product.weight
+                          : ''
+                      }
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        if (!raw) {
+                          onPatchProduct({ weight: undefined });
+                          return;
+                        }
+                        const parsed = Number(raw);
+                        if (Number.isFinite(parsed) && parsed > 0) {
+                          onPatchProduct({
+                            weight: parsed,
+                            weightUnit: product.weightUnit ?? 'g',
+                          });
+                        } else {
+                          onPatchProduct({ weight: undefined });
+                        }
+                      }}
+                      placeholder="e.g. 250"
+                      className="flex-1 min-w-0 h-9 px-3 rounded-[8px] border border-[#8A8A8A]/60 bg-white text-[13px] text-[#303030] placeholder:text-[#8A8A8A] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
+                    />
+                    <select
+                      aria-label="Weight unit"
+                      data-testid="cms-product-weight-unit"
+                      value={product.weightUnit ?? 'g'}
+                      onChange={(e) =>
+                        onPatchProduct({
+                          weightUnit: e.target.value === 'kg' ? 'kg' : 'g',
+                        })
+                      }
+                      className="h-9 px-2.5 rounded-[8px] border border-[#8A8A8A]/60 bg-white text-[13px] text-[#303030] cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
+                    >
+                      <option value="g">g</option>
+                      <option value="kg">kg</option>
+                    </select>
+                  </div>
+                </div>
+                <p className="self-end pb-1 text-[11.5px] text-[#616161]">
+                  Used for future courier parcel weight calculations. Leave blank if not measured yet.
+                </p>
               </div>
               <p className="text-[11.5px] text-[#616161]">
                 Set quantity to 0 to mark the item as Stock Out on the public shop storefront.
@@ -777,7 +879,7 @@ export function ShopifyProductEditor({
               </div>
             )}
 
-            <div className="pt-3 border-t border-[#F0F0F0] space-y-1.5">
+            <div className="pt-3 border-t border-[#F0F0F0] space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-[13px] font-semibold text-[#303030]">
                   Search engine listing preview
@@ -792,12 +894,67 @@ export function ShopifyProductEditor({
                   {brandName} › Shop › {categoryLabel} › {product.id}
                 </p>
                 <p className="text-[14.5px] font-medium text-[#1A0DAB] truncate">
-                  {product.name || 'Untitled Product'} — ৳{product.price}
+                  {product.seoTitle?.trim() || `${product.name || 'Untitled Product'} — ${brandName}`}
                 </p>
                 <p className="text-[12px] text-[#4A4A4A] line-clamp-2">
-                  {product.description ||
+                  {product.seoDescription?.trim() ||
+                    product.description ||
                     'Add a title and description to see how this product appears in the storefront.'}
                 </p>
+              </div>
+              <div className="space-y-2.5 pt-1">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label
+                      htmlFor={`shopify-seo-title-${product.id}`}
+                      className="text-[12px] font-medium text-[#303030]"
+                    >
+                      SEO title <span className="font-normal text-[#616161]">(optional)</span>
+                    </label>
+                    <span className="text-[11px] text-[#616161] tabular-nums">
+                      {(product.seoTitle ?? '').length} / 70
+                    </span>
+                  </div>
+                  <input
+                    id={`shopify-seo-title-${product.id}`}
+                    data-testid="cms-product-seo-title-input"
+                    type="text"
+                    value={product.seoTitle ?? ''}
+                    onChange={(e) =>
+                      onPatchProduct({
+                        seoTitle: e.target.value.length > 0 ? e.target.value : undefined,
+                      })
+                    }
+                    placeholder={`${product.name || 'Product'} — ${brandName}`}
+                    className="w-full h-9 px-3 rounded-[8px] border border-[#8A8A8A]/60 bg-white text-[13px] text-[#303030] placeholder:text-[#8A8A8A] focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label
+                      htmlFor={`shopify-seo-desc-${product.id}`}
+                      className="text-[12px] font-medium text-[#303030]"
+                    >
+                      SEO meta description <span className="font-normal text-[#616161]">(optional)</span>
+                    </label>
+                    <span className="text-[11px] text-[#616161] tabular-nums">
+                      {(product.seoDescription ?? '').length} / 160
+                    </span>
+                  </div>
+                  <textarea
+                    id={`shopify-seo-desc-${product.id}`}
+                    data-testid="cms-product-seo-description-input"
+                    rows={2}
+                    value={product.seoDescription ?? ''}
+                    onChange={(e) =>
+                      onPatchProduct({
+                        seoDescription: e.target.value.length > 0 ? e.target.value : undefined,
+                      })
+                    }
+                    placeholder="Optional search engine summary for this product page..."
+                    className="w-full px-3 py-2 rounded-[8px] border border-[#8A8A8A]/60 bg-white text-[12.5px] leading-[1.45] text-[#303030] placeholder:text-[#8A8A8A] focus:outline-none focus:ring-2 focus:ring-[#005BD3] resize-y"
+                  />
+                </div>
               </div>
             </div>
           </section>

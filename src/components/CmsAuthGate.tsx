@@ -124,24 +124,41 @@ export function CmsAuthGate({
     let active = true;
 
     const verifyExisting = async () => {
-      if (!session) {
-        setVerifyingSession(false);
-        await loadStatus();
-        return;
-      }
-
       try {
         const res = await fetch('/api/cms-auth/session', {
-          headers: {
-            Authorization: `Bearer ${session.token}`,
-          },
+          credentials: 'include',
+          headers: session?.token
+            ? {
+                Authorization: `Bearer ${session.token}`,
+              }
+            : undefined,
           cache: 'no-store',
         });
         if (!active) return;
-        if (!res.ok) {
-          onSessionChange(null);
-          await loadStatus();
+        if (res.ok) {
+          if (!session) {
+            const data = (await res.json().catch(() => ({}))) as {
+              authenticated?: boolean;
+              email?: string;
+              expiresAt?: number;
+              token?: string;
+            };
+            if (data.authenticated && data.email && data.token) {
+              onSessionChange({
+                token: data.token,
+                email: data.email,
+                expiresAt: data.expiresAt ?? Date.now() + 8 * 60 * 60 * 1000,
+              });
+              return;
+            }
+            await loadStatus();
+          }
+          return;
         }
+        if (session) {
+          onSessionChange(null);
+        }
+        await loadStatus();
       } catch {
         if (!active) return;
         await loadStatus();
@@ -174,8 +191,9 @@ export function CmsAuthGate({
     try {
       const res = await fetch('/api/cms-auth/login', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), password }),
+        body: JSON.stringify({ email: email.trim(), password, rememberMe }),
       });
 
       const payload = (await res.json().catch(() => ({}))) as {
@@ -229,11 +247,13 @@ export function CmsAuthGate({
     try {
       const res = await fetch('/api/cms-auth/claim', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: email.trim(),
           password,
           confirmPassword,
+          rememberMe,
         }),
       });
 

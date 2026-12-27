@@ -4,7 +4,7 @@ import {
   type CourierCarrierId,
   normalizeOrderId,
 } from '../data/orderStatusCore.ts';
-import { createCmsAuthService } from './cmsAuth.ts';
+import { REMEMBER_ME_SESSION_TTL_MS, createCmsAuthService } from './cmsAuth.ts';
 import { createContactMailer } from './contactMailer.ts';
 import { createCustomerStore } from './customerStore.ts';
 import { verifyFirebaseIdToken } from './firebaseVerify.ts';
@@ -144,6 +144,108 @@ export function registerApiRoutes(
   const getClientIp = (req: express.Request): string =>
     req.ip || req.socket?.remoteAddress || 'unknown';
 
+  const CMS_SESSION_COOKIE = 'gs_cms_session';
+
+  const isHttpsRequest = (req: express.Request): boolean => {
+    const xfProto = req.headers['x-forwarded-proto'];
+    if (typeof xfProto === 'string') {
+      const first = xfProto.split(',')[0]?.trim().toLowerCase();
+      if (first === 'https') return true;
+    }
+    return Boolean(req.secure || req.protocol === 'https' || process.env.NODE_ENV === 'production');
+  };
+
+  const appendCmsSessionCookie = (
+    req: express.Request,
+    res: express.Response,
+    token: string,
+    rememberMe: boolean
+  ): void => {
+    const parts = [`${CMS_SESSION_COOKIE}=${encodeURIComponent(token)}`, 'Path=/', 'HttpOnly'];
+    if (isHttpsRequest(req)) {
+      parts.push('Secure', 'SameSite=None', 'Partitioned');
+    } else {
+      parts.push('SameSite=Lax');
+    }
+    if (rememberMe) {
+      parts.push(`Max-Age=${Math.floor(REMEMBER_ME_SESSION_TTL_MS / 1000)}`);
+    }
+    res.append('Set-Cookie', parts.join('; '));
+  };
+
+  const clearCmsSessionCookie = (req: express.Request, res: express.Response): void => {
+    const parts = [`${CMS_SESSION_COOKIE}=`, 'Path=/', 'HttpOnly', 'Max-Age=0'];
+    if (isHttpsRequest(req)) {
+      parts.push('Secure', 'SameSite=None', 'Partitioned');
+    } else {
+      parts.push('SameSite=Lax');
+    }
+    res.append('Set-Cookie', parts.join('; '));
+  };
+
+  const isSameOrAllowedMutationOrigin = (req: express.Request): boolean => {
+    const method = req.method.toUpperCase();
+    if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
+      return true;
+    }
+    const rawOrigin = req.headers.origin;
+    const rawReferer = req.headers.referer;
+    const candidate =
+      typeof rawOrigin === 'string' && rawOrigin.trim().length > 0
+        ? rawOrigin.trim()
+        : typeof rawReferer === 'string' && rawReferer.trim().length > 0
+        ? rawReferer.trim()
+        : '';
+    if (!candidate) return false;
+    try {
+      const parsed = new URL(candidate);
+      const reqHost = (req.get('host') || '').trim().toLowerCase();
+      if (reqHost && parsed.host.toLowerCase() === reqHost) {
+        return true;
+      }
+      if (isAllowedOAuthOrigin(parsed.origin, process.env)) {
+        return true;
+      }
+      if (
+        process.env.NODE_ENV !== 'production' &&
+        /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(parsed.host)
+      ) {
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  };
+
+  const verifyAdminRequest = (req: express.Request) => {
+    if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
+      const bearer = authService.verifyBearerToken(req.headers.authorization);
+      if (bearer.valid) {
+        return {
+          ...bearer,
+          token: req.headers.authorization.slice('Bearer '.length).trim(),
+        };
+      }
+      return { valid: false as const };
+    }
+    const cookieToken = getCookieFromRequest(req, CMS_SESSION_COOKIE);
+    if (!cookieToken) {
+      return { valid: false as const };
+    }
+    if (!isSameOrAllowedMutationOrigin(req)) {
+      return { valid: false as const };
+    }
+    const verified = authService.verifyToken(cookieToken);
+    if (!verified.valid) {
+      return { valid: false as const };
+    }
+    return {
+      ...verified,
+      token: cookieToken,
+    };
+  };
+
   app.get('/api/cms-auth/status', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json(authService.getStatus());
@@ -155,23 +257,28 @@ export function registerApiRoutes(
       email?: unknown;
       password?: unknown;
       confirmPassword?: unknown;
+      rememberMe?: unknown;
     };
+    const rememberMe = Boolean(body.rememberMe);
     const result = authService.claimAdminPassword({
       email: typeof body.email === 'string' ? body.email : '',
       password: typeof body.password === 'string' ? body.password : '',
       confirmPassword: typeof body.confirmPassword === 'string' ? body.confirmPassword : '',
       clientIp: getClientIp(req),
+      rememberMe,
     });
 
-    if (!result.ok) {
+    if (!result.ok || !result.token) {
       res.status(result.status).json({ error: result.error });
       return;
     }
 
+    appendCmsSessionCookie(req, res, result.token, rememberMe);
     res.status(result.status).json({
       token: result.token,
       email: result.email,
       expiresAt: result.expiresAt,
+      rememberMe,
     });
   });
 
@@ -180,28 +287,33 @@ export function registerApiRoutes(
     const body = (req.body ?? {}) as {
       email?: unknown;
       password?: unknown;
+      rememberMe?: unknown;
     };
+    const rememberMe = Boolean(body.rememberMe);
     const result = authService.login({
       email: typeof body.email === 'string' ? body.email : '',
       password: typeof body.password === 'string' ? body.password : '',
       clientIp: getClientIp(req),
+      rememberMe,
     });
 
-    if (!result.ok) {
+    if (!result.ok || !result.token) {
       res.status(result.status).json({ error: result.error });
       return;
     }
 
+    appendCmsSessionCookie(req, res, result.token, rememberMe);
     res.status(result.status).json({
       token: result.token,
       email: result.email,
       expiresAt: result.expiresAt,
+      rememberMe,
     });
   });
 
   app.get('/api/cms-auth/session', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const verified = authService.verifyBearerToken(req.headers.authorization);
+    const verified = verifyAdminRequest(req);
     if (!verified.valid) {
       res.status(401).json({ authenticated: false });
       return;
@@ -210,12 +322,16 @@ export function registerApiRoutes(
       authenticated: true,
       email: verified.payload.sub,
       expiresAt: verified.payload.exp,
+      token: verified.token,
     });
   });
 
   app.post('/api/cms-auth/logout', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json(authService.logout(req.headers.authorization));
+    const cookieToken = getCookieFromRequest(req, CMS_SESSION_COOKIE);
+    const result = authService.logout(req.headers.authorization, cookieToken);
+    clearCmsSessionCookie(req, res);
+    res.json(result);
   });
 
   // Google OAuth 2.0 Popup Sign-In (Customer & Strict Allowlist Admin)
@@ -256,12 +372,13 @@ export function registerApiRoutes(
         email: verified.identity.email,
         clientIp: getClientIp(req),
       });
-      if (!adminSession.ok) {
+      if (!adminSession.ok || !adminSession.token) {
         res.status(adminSession.status).json({
           error: adminSession.error || ADMIN_ACCESS_DENIED_MESSAGE,
         });
         return;
       }
+      appendCmsSessionCookie(req, res, adminSession.token, false);
       res.status(200).json({
         token: adminSession.token,
         email: adminSession.email,
@@ -463,6 +580,10 @@ export function registerApiRoutes(
       return;
     }
 
+    if (body.portal === 'admin' && 'token' in payload && typeof payload.token === 'string') {
+      appendCmsSessionCookie(req, res, payload.token, false);
+    }
+
     res.json(payload);
   });
 
@@ -507,10 +628,11 @@ export function registerApiRoutes(
       email,
       clientIp: getClientIp(req),
     });
-    if (!result.ok) {
+    if (!result.ok || !result.token) {
       res.status(result.status).json({ error: result.error });
       return;
     }
+    appendCmsSessionCookie(req, res, result.token, false);
     res.status(result.status).json({
       token: result.token,
       email: result.email,
@@ -714,7 +836,7 @@ export function registerApiRoutes(
   // Protected Admin Portal Customer Database Export (for GitHub Sync & Inspection)
   app.get('/api/admin/customers', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const verified = authService.verifyBearerToken(req.headers.authorization);
+    const verified = verifyAdminRequest(req);
     if (!verified.valid) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
@@ -737,7 +859,7 @@ export function registerApiRoutes(
 
   app.delete('/api/admin/customers/:customerId', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const verified = authService.verifyBearerToken(req.headers.authorization);
+    const verified = verifyAdminRequest(req);
     if (!verified.valid) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
@@ -759,7 +881,7 @@ export function registerApiRoutes(
   // Protected Admin Portal Order Management
   app.get('/api/admin/orders', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const verified = authService.verifyBearerToken(req.headers.authorization);
+    const verified = verifyAdminRequest(req);
     if (!verified.valid) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
@@ -775,7 +897,7 @@ export function registerApiRoutes(
 
   app.patch('/api/admin/orders/:orderId/status', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const verified = authService.verifyBearerToken(req.headers.authorization);
+    const verified = verifyAdminRequest(req);
     if (!verified.valid) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
@@ -861,7 +983,7 @@ export function registerApiRoutes(
 
   app.patch('/api/admin/orders/:orderId/details', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const verified = authService.verifyBearerToken(req.headers.authorization);
+    const verified = verifyAdminRequest(req);
     if (!verified.valid) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
@@ -888,7 +1010,7 @@ export function registerApiRoutes(
 
   app.delete('/api/admin/orders/:orderId', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const verified = authService.verifyBearerToken(req.headers.authorization);
+    const verified = verifyAdminRequest(req);
     if (!verified.valid) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
@@ -911,7 +1033,7 @@ export function registerApiRoutes(
 
   app.post('/api/admin/orders/bulk-delete', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const verified = authService.verifyBearerToken(req.headers.authorization);
+    const verified = verifyAdminRequest(req);
     if (!verified.valid) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
@@ -944,7 +1066,7 @@ export function registerApiRoutes(
   // Protected Admin Portal -> Courier Logistics Configuration, Testing & Webhook Logs
   app.get('/api/admin/logistics/status', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const verified = authService.verifyBearerToken(req.headers.authorization);
+    const verified = verifyAdminRequest(req);
     if (!verified.valid) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
@@ -959,7 +1081,7 @@ export function registerApiRoutes(
 
   app.post('/api/admin/logistics/:carrier/credentials', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const verified = authService.verifyBearerToken(req.headers.authorization);
+    const verified = verifyAdminRequest(req);
     if (!verified.valid) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
@@ -983,7 +1105,7 @@ export function registerApiRoutes(
 
   app.post('/api/admin/logistics/:carrier/test', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const verified = authService.verifyBearerToken(req.headers.authorization);
+    const verified = verifyAdminRequest(req);
     if (!verified.valid) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
@@ -1026,7 +1148,7 @@ export function registerApiRoutes(
 
   app.post('/api/admin/logistics/:carrier/disconnect', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const verified = authService.verifyBearerToken(req.headers.authorization);
+    const verified = verifyAdminRequest(req);
     if (!verified.valid) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
@@ -1046,7 +1168,7 @@ export function registerApiRoutes(
   // Protected Admin Portal -> Pathao Courier Dispatch ("Send to Pathao")
   app.post('/api/admin/orders/:orderId/pathao', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const verified = authService.verifyBearerToken(req.headers.authorization);
+    const verified = verifyAdminRequest(req);
     if (!verified.valid) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
@@ -1129,7 +1251,7 @@ export function registerApiRoutes(
   // Protected Admin Portal -> RedX Courier Dispatch & Live Parcel Tracking
   app.post('/api/admin/orders/:orderId/redx', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const verified = authService.verifyBearerToken(req.headers.authorization);
+    const verified = verifyAdminRequest(req);
     if (!verified.valid) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
@@ -1219,7 +1341,7 @@ export function registerApiRoutes(
 
   app.get('/api/admin/orders/:orderId/redx/track', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const verified = authService.verifyBearerToken(req.headers.authorization);
+    const verified = verifyAdminRequest(req);
     if (!verified.valid) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
@@ -1535,7 +1657,7 @@ export function registerApiRoutes(
 
   app.get('/api/admin/reviews/invite-link/:orderId', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const verified = authService.verifyBearerToken(req.headers.authorization);
+    const verified = verifyAdminRequest(req);
     if (!verified.valid) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;

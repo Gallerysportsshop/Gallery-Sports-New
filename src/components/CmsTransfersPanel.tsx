@@ -758,7 +758,7 @@ export function CmsTransfersPanel({
         <div>
           <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-[#1A1A1A] flex items-center gap-2">
             <ArrowLeftRight className="w-[18px] h-[18px] text-[#303030]" />
-            <span>Transfer Product</span>
+            <span>Transfer Products</span>
           </h1>
           <p className="mt-0.5 text-[12.5px] text-[#616161]">
             Move inventory between fulfillment hubs or process stock returns back to vendors.

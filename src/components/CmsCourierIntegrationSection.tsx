@@ -96,6 +96,29 @@ const COURIER_INTEGRATIONS: readonly CourierIntegrationDefinition[] = [
   },
 ] as const;
 
+function resolveCourierState(status: CarrierCredentialsStatus | undefined): {
+  known: boolean;
+  isActive: boolean;
+  hasWebhook: boolean;
+  badgeLabel: string;
+} {
+  if (!status) {
+    return {
+      known: false,
+      isActive: false,
+      hasWebhook: false,
+      badgeLabel: 'Checking...',
+    };
+  }
+  const isActive = Boolean(status.active);
+  return {
+    known: true,
+    isActive,
+    hasWebhook: isActive && Boolean(status.webhookConfigured),
+    badgeLabel: isActive ? 'Active' : 'Not Active',
+  };
+}
+
 interface CmsCourierIntegrationSectionProps {
   adminToken?: string;
   logisticsSettings?: LogisticsSettingsConfig;
@@ -548,23 +571,22 @@ export function CmsCourierIntegrationSection({
     }
   };
 
-  const activeCount = COURIER_INTEGRATIONS.filter((def) => {
-    const status = statuses[def.id];
-    return status ? Boolean(status.active) : def.id === 'pathao';
+  const activeCount = COURIER_INTEGRATIONS.filter(
+    (def) => resolveCourierState(statuses[def.id]).isActive
+  ).length;
+  const inactiveCount = COURIER_INTEGRATIONS.filter((def) => {
+    const state = resolveCourierState(statuses[def.id]);
+    return state.known && !state.isActive;
   }).length;
-  const inactiveCount = COURIER_INTEGRATIONS.length - activeCount;
-  const webhookReadyCount = COURIER_INTEGRATIONS.filter((def) => {
-    const status = statuses[def.id];
-    return status ? Boolean(status.webhookConfigured) : def.id === 'pathao';
-  }).length;
+  const webhookReadyCount = COURIER_INTEGRATIONS.filter(
+    (def) => resolveCourierState(statuses[def.id]).hasWebhook
+  ).length;
 
   const filteredIntegrations = COURIER_INTEGRATIONS.filter((def) => {
-    const status = statuses[def.id];
-    const isActive = status ? Boolean(status.active) : def.id === 'pathao';
-    const hasWebhook = status ? Boolean(status.webhookConfigured) : def.id === 'pathao';
-    if (carrierFilter === 'active') return isActive;
-    if (carrierFilter === 'inactive') return !isActive;
-    if (carrierFilter === 'webhooks') return hasWebhook;
+    const state = resolveCourierState(statuses[def.id]);
+    if (carrierFilter === 'active') return state.known && state.isActive;
+    if (carrierFilter === 'inactive') return state.known && !state.isActive;
+    if (carrierFilter === 'webhooks') return state.known && state.hasWebhook;
     return true;
   });
 
@@ -671,7 +693,8 @@ export function CmsCourierIntegrationSection({
           {filteredIntegrations.map((def) => {
             const isPathao = def.id === 'pathao';
             const status = statuses[def.id];
-            const isActive = status ? Boolean(status.active) : isPathao;
+            const courierState = resolveCourierState(status);
+            const isActive = courierState.isActive;
             const isExpanded = expandedCarriers.has(def.id);
             const feedback = feedbackByCarrier[def.id];
             const logs = webhookLogs[def.id] ?? [];
@@ -710,25 +733,35 @@ export function CmsCourierIntegrationSection({
                       <span
                         data-testid={`courier-integration-pill-${def.id}`}
                         className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
-                          isActive
+                          !courierState.known
+                            ? 'bg-[#F3F4F6] text-[#6B7280] border-[#E5E7EB]'
+                            : isActive
                             ? 'bg-[#D1F7C4] text-[#008060] border-[#A7E6BE]'
                             : 'bg-[#F3F4F6] text-[#4B5563] border-[#D1D5DB]'
                         }`}
                       >
                         <span
                           className={`w-1.5 h-1.5 rounded-full ${
-                            isActive ? 'bg-[#008060]' : 'bg-[#6B7280]'
+                            !courierState.known
+                              ? 'bg-[#9CA3AF]'
+                              : isActive
+                              ? 'bg-[#008060]'
+                              : 'bg-[#6B7280]'
                           }`}
                         />
-                        {isActive ? 'Active' : 'Not Active'}
+                        {courierState.badgeLabel}
                       </span>
                     </div>
                     <p className="text-[12px] text-[#616161] truncate mt-0.5">
-                      {isPathao
-                        ? `Store ID: ${pathaoStoreId || '119205'} · Webhook: ${pathaoWebhookUrl}`
+                      {!courierState.known
+                        ? 'Checking connection status...'
+                        : isPathao
+                        ? isActive
+                          ? `Connected · Store ID: ${pathaoStoreId || '119205'} · Webhook: ${pathaoWebhookUrl}`
+                          : 'Not connected · Save credentials to reconnect Pathao Courier'
                         : isActive && redxStoreId
-                        ? `Pickup Store ID: ${redxStoreId} · ${def.tagline}`
-                        : def.tagline}
+                        ? `Connected · Pickup Store ID: ${redxStoreId}`
+                        : 'Not connected · Add RedX token and Pickup Store ID to activate'}
                     </p>
                   </div>
                 </button>
@@ -802,7 +835,9 @@ export function CmsCourierIntegrationSection({
                       <div className="space-y-4">
                         <div className="flex items-center justify-between gap-2">
                           <p className="text-[12px] text-[#616161]">
-                            Saved Pathao Merchant API credentials &amp; two-way webhook configuration. Blank secret fields keep existing saved keys.
+                            {isActive
+                              ? 'Pathao Courier is active. Saved Merchant API credentials & webhook settings are ready; blank secret fields keep existing saved keys.'
+                              : 'Pathao Courier is not connected. Save your Merchant API credentials below to reconnect.'}
                           </p>
                           <button
                             type="button"
@@ -991,12 +1026,12 @@ export function CmsCourierIntegrationSection({
                             </div>
                             <span
                               className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
-                                status?.webhookConfigured
+                                courierState.hasWebhook
                                   ? 'bg-[#D1F7C4] text-[#008060] border-[#A7E6BE]'
                                   : 'bg-[#F5F5F5] text-[#4A4A4A] border-[#E3E3E3]'
                               }`}
                             >
-                              {status?.webhookConfigured ? 'Webhook Active' : 'Disconnected'}
+                              {courierState.hasWebhook ? 'Webhook Active' : 'Inactive'}
                             </span>
                           </div>
 
@@ -1122,7 +1157,9 @@ export function CmsCourierIntegrationSection({
                       <div className="space-y-4">
                         <div className="flex items-center justify-between gap-2">
                           <p className="text-[12px] text-[#616161]">
-                            Enter your RedX API Access Token and Pickup Store ID to activate RedX parcel booking.
+                            {isActive
+                              ? 'RedX Courier is active and ready for parcel booking. Leave the token field blank to keep your saved token.'
+                              : 'RedX Courier is not connected. Enter your RedX API Access Token and Pickup Store ID to activate RedX parcel booking.'}
                           </p>
                           <button
                             type="button"
