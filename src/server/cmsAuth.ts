@@ -21,11 +21,17 @@ export interface CmsAuthStatus {
   mode: AuthMode;
 }
 
+export type SessionRole = 'owner' | 'manager' | 'viewer';
+
 export interface SessionPayload {
   sub: string;
   iat: number;
   exp: number;
   jti: string;
+  role?: SessionRole;
+  tv?: number;
+  mcp?: boolean;
+  name?: string;
 }
 
 export interface AuthActionResult {
@@ -35,6 +41,9 @@ export interface AuthActionResult {
   token?: string;
   email?: string;
   expiresAt?: number;
+  role?: SessionRole;
+  name?: string;
+  mustChangePassword?: boolean;
 }
 
 interface PasswordRecord {
@@ -266,6 +275,40 @@ export function createCmsAuthService(
       iat: nowMs,
       exp: expiresAt,
       jti: crypto.randomUUID(),
+      role: 'owner',
+    };
+    const encodedPayload = encodeBase64Url(JSON.stringify(payload));
+    const sig = crypto
+      .createHmac('sha256', sessionSecret)
+      .update(encodedPayload)
+      .digest('base64url');
+    return {
+      token: `${encodedPayload}.${sig}`,
+      expiresAt,
+    };
+  };
+
+  const signTeamSessionToken = (params: {
+    email: string;
+    role: Exclude<SessionRole, 'owner'>;
+    tokenVersion: number;
+    mustChangePassword?: boolean;
+    name?: string;
+    nowMs?: number;
+    rememberMe?: boolean;
+  }): { token: string; expiresAt: number } => {
+    const nowMs = params.nowMs ?? Date.now();
+    const ttlMs = params.rememberMe ? REMEMBER_ME_SESSION_TTL_MS : SESSION_TTL_MS;
+    const expiresAt = nowMs + ttlMs;
+    const payload: SessionPayload = {
+      sub: normalizeEmail(params.email),
+      iat: nowMs,
+      exp: expiresAt,
+      jti: crypto.randomUUID(),
+      role: params.role,
+      tv: params.tokenVersion,
+      mcp: Boolean(params.mustChangePassword),
+      ...(params.name?.trim() ? { name: params.name.trim().slice(0, 80) } : {}),
     };
     const encodedPayload = encodeBase64Url(JSON.stringify(payload));
     const sig = crypto
@@ -320,7 +363,14 @@ export function createCmsAuthService(
       if (revokedJtis.has(parsed.jti)) {
         return { valid: false };
       }
-      if (!isAuthorizedAdminEmail(parsed.sub, env)) {
+      const role: SessionRole =
+        parsed.role === 'manager' || parsed.role === 'viewer' || parsed.role === 'owner'
+          ? parsed.role
+          : 'owner';
+      if (role === 'owner' && !isAuthorizedAdminEmail(parsed.sub, env)) {
+        return { valid: false };
+      }
+      if (role !== 'owner' && typeof parsed.tv !== 'number') {
         return { valid: false };
       }
       return {
@@ -330,6 +380,10 @@ export function createCmsAuthService(
           iat: parsed.iat,
           exp: parsed.exp,
           jti: parsed.jti,
+          role,
+          ...(typeof parsed.tv === 'number' ? { tv: parsed.tv } : {}),
+          ...(typeof parsed.mcp === 'boolean' ? { mcp: parsed.mcp } : {}),
+          ...(typeof parsed.name === 'string' ? { name: parsed.name } : {}),
         },
       };
     } catch {
@@ -544,8 +598,13 @@ export function createCmsAuthService(
     claimAdminPassword,
     login,
     issueOAuthSession,
+    signTeamSessionToken,
     verifyBearerToken,
     verifyToken,
     logout,
+    isOwnerEmail: (email: string) => isAuthorizedAdminEmail(email, env),
+    isRateLimited,
+    recordFailedAttempt,
+    clearAttempts,
   };
 }

@@ -1,5 +1,20 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { Check, Lock, Pencil, UserCheck } from 'lucide-react';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  Ban,
+  Check,
+  CheckCircle2,
+  Copy,
+  KeyRound,
+  Loader2,
+  Lock,
+  Mail,
+  RefreshCw,
+  Trash2,
+  UserCheck,
+  UserPlus,
+  X,
+} from 'lucide-react';
 import {
   type AdminRoleType,
   type CoOwnerProfile,
@@ -8,24 +23,106 @@ import {
   PERMISSION_AREA_ROWS,
   type PermissionAreaId,
   type PermissionLevel,
-  formatCoOwnerSubtitle,
   resolveVisibleManagerPreviewItems,
 } from '../data/peopleRoleLogic';
+import type { PublicTeamMember, TeamMemberRole } from '../server/teamStore';
 
 interface CmsTeamRolesPanelProps {
-  coOwner: CoOwnerProfile;
+  coOwner?: CoOwnerProfile;
   savedPermissions: ManagerPermissionMap;
   activeRole: AdminRoleType;
-  onSaveCoOwner: (next: CoOwnerProfile) => void;
+  adminToken?: string;
+  onSaveCoOwner?: (next: CoOwnerProfile) => void;
   onSavePermissions: (next: ManagerPermissionMap) => void;
   onSwitchRole: (role: AdminRoleType) => void;
 }
 
+interface ActionBanner {
+  kind: 'success' | 'warning' | 'error';
+  message: string;
+  actionUrl?: string;
+  tempPasswordOnce?: string;
+  targetEmail?: string;
+}
+
+function formatLastActive(iso?: string): string {
+  if (!iso) return 'Never';
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return 'Never';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (diffSec < 60) return 'Just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  return new Date(ms).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+function generateStrongTempPassword(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
+  const bytes = new Uint8Array(14);
+  window.crypto.getRandomValues(bytes);
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) {
+    out += alphabet[bytes[i] % alphabet.length];
+  }
+  return out;
+}
+
+function getStatusBadgeMeta(status: PublicTeamMember['displayStatus']): {
+  label: string;
+  bg: string;
+  text: string;
+  dot: string;
+} {
+  switch (status) {
+    case 'active':
+      return {
+        label: 'Active',
+        bg: 'bg-[#D9FBE8]',
+        text: 'text-[#0E6245]',
+        dot: 'bg-[#0E6245]',
+      };
+    case 'invited':
+      return {
+        label: 'Invited',
+        bg: 'bg-[#E8F2FF]',
+        text: 'text-[#005BD3]',
+        dot: 'bg-[#005BD3]',
+      };
+    case 'expired':
+      return {
+        label: 'Invite expired',
+        bg: 'bg-[#FFF3CD]',
+        text: 'text-[#8A5300]',
+        dot: 'bg-[#B7791F]',
+      };
+    case 'password_reset_required':
+      return {
+        label: 'Password change due',
+        bg: 'bg-[#FFF3CD]',
+        text: 'text-[#8A5300]',
+        dot: 'bg-[#B7791F]',
+      };
+    case 'disabled':
+    default:
+      return {
+        label: 'Disabled',
+        bg: 'bg-[#FEE2E2]',
+        text: 'text-[#991B1B]',
+        dot: 'bg-[#DC2626]',
+      };
+  }
+}
+
 export function CmsTeamRolesPanel({
-  coOwner,
   savedPermissions,
   activeRole,
-  onSaveCoOwner,
+  adminToken,
   onSavePermissions,
   onSwitchRole,
 }: CmsTeamRolesPanelProps) {
@@ -33,22 +130,79 @@ export function CmsTeamRolesPanel({
     savedPermissions
   );
   const [savedNotice, setSavedNotice] = useState(false);
+  const [savingPermissions, setSavingPermissions] = useState(false);
 
-  const [editingCoOwner, setEditingCoOwner] = useState(false);
-  const [partnerName, setPartnerName] = useState(coOwner.name);
-  const [partnerEmail, setPartnerEmail] = useState(coOwner.email);
-  const [partnerPhone, setPartnerPhone] = useState(coOwner.phone);
-  const [partnerSavedNotice, setPartnerSavedNotice] = useState(false);
+  // Real server-backed team member state
+  const [teamMembers, setTeamMembers] = useState<PublicTeamMember[]>([]);
+  const [mailConfigured, setMailConfigured] = useState<boolean | null>(null);
+  const [loadingTeam, setLoadingTeam] = useState(false);
+  const [teamError, setTeamError] = useState<string | null>(null);
+
+  // Invite form state
+  const [showInviteForm, setShowInviteForm] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteName, setInviteName] = useState('');
+  const [inviteRole, setInviteRole] = useState<TeamMemberRole>('manager');
+  const [inviting, setInviting] = useState(false);
+
+  // Row actions state
+  const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const [banner, setBanner] = useState<ActionBanner | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  // Password reset modal state
+  const [resetTarget, setResetTarget] = useState<PublicTeamMember | null>(null);
+  const [resetMode, setResetMode] = useState<'link' | 'temp'>('link');
+  const [tempPassword, setTempPassword] = useState('');
+  const [resetSubmitting, setResetSubmitting] = useState(false);
+
+  const authHeaders = useMemo<Record<string, string>>(() => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (adminToken) {
+      headers.Authorization = `Bearer ${adminToken}`;
+    }
+    return headers;
+  }, [adminToken]);
+
+  const loadTeam = useCallback(async () => {
+    setLoadingTeam(true);
+    setTeamError(null);
+    try {
+      const res = await fetch('/api/admin/team', {
+        credentials: 'include',
+        headers: adminToken ? { Authorization: `Bearer ${adminToken}` } : undefined,
+        cache: 'no-store',
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        members?: PublicTeamMember[];
+        mailConfigured?: boolean;
+        permissions?: ManagerPermissionMap;
+        error?: string;
+      };
+      if (!res.ok) {
+        setTeamError(data.error || 'Unable to load team members.');
+        return;
+      }
+      setTeamMembers(Array.isArray(data.members) ? data.members : []);
+      setMailConfigured(typeof data.mailConfigured === 'boolean' ? data.mailConfigured : null);
+      if (data.permissions && typeof data.permissions === 'object') {
+        setDraftPermissions(data.permissions);
+      }
+    } catch {
+      setTeamError('Network error while loading team members.');
+    } finally {
+      setLoadingTeam(false);
+    }
+  }, [adminToken]);
+
+  useEffect(() => {
+    void loadTeam();
+  }, [loadTeam]);
 
   useEffect(() => {
     setDraftPermissions(savedPermissions);
   }, [savedPermissions]);
-
-  useEffect(() => {
-    setPartnerName(coOwner.name);
-    setPartnerEmail(coOwner.email);
-    setPartnerPhone(coOwner.phone);
-  }, [coOwner]);
 
   const hasUnsavedPermissionChanges = useMemo(() => {
     return PERMISSION_AREA_ROWS.some(
@@ -61,6 +215,16 @@ export function CmsTeamRolesPanel({
     [draftPermissions]
   );
 
+  const copyText = async (value: string, key: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey(null), 2000);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
+
   const handlePermissionChange = (areaId: PermissionAreaId, level: PermissionLevel) => {
     setSavedNotice(false);
     setDraftPermissions((prev) => ({
@@ -69,22 +233,308 @@ export function CmsTeamRolesPanel({
     }));
   };
 
-  const handleSavePermissions = () => {
-    onSavePermissions(draftPermissions);
-    setSavedNotice(true);
-    window.setTimeout(() => setSavedNotice(false), 3000);
+  const handleSavePermissions = async () => {
+    setSavingPermissions(true);
+    setTeamError(null);
+    try {
+      const res = await fetch('/api/admin/team/permissions', {
+        method: 'PUT',
+        credentials: 'include',
+        headers: authHeaders,
+        body: JSON.stringify({ permissions: draftPermissions }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        permissions?: ManagerPermissionMap;
+        error?: string;
+      };
+      if (!res.ok) {
+        setTeamError(data.error || 'Could not save permissions on server.');
+        return;
+      }
+      const next = data.permissions ?? draftPermissions;
+      onSavePermissions(next);
+      setDraftPermissions(next);
+      setSavedNotice(true);
+      window.setTimeout(() => setSavedNotice(false), 3000);
+    } catch {
+      setTeamError('Network error while saving permissions.');
+    } finally {
+      setSavingPermissions(false);
+    }
   };
 
-  const handleSavePartner = (e: FormEvent) => {
+  const handleInviteSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    onSaveCoOwner({
-      name: partnerName.trim(),
-      email: partnerEmail.trim(),
-      phone: partnerPhone.trim(),
-    });
-    setEditingCoOwner(false);
-    setPartnerSavedNotice(true);
-    window.setTimeout(() => setPartnerSavedNotice(false), 3000);
+    setBanner(null);
+    setTeamError(null);
+    if (!inviteEmail.trim()) {
+      setTeamError('Enter the team member Gmail address.');
+      return;
+    }
+    setInviting(true);
+    try {
+      const res = await fetch('/api/admin/team/invite', {
+        method: 'POST',
+        credentials: 'include',
+        headers: authHeaders,
+        body: JSON.stringify({
+          email: inviteEmail.trim(),
+          name: inviteName.trim(),
+          role: inviteRole,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        member?: PublicTeamMember;
+        emailSent?: boolean;
+        mailConfigured?: boolean;
+        actionUrl?: string;
+        mailError?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.member) {
+        setBanner({
+          kind: 'error',
+          message: data.error || 'Could not create invitation.',
+        });
+        return;
+      }
+      setTeamMembers((prev) => [data.member!, ...prev.filter((m) => m.id !== data.member!.id)]);
+      if (typeof data.mailConfigured === 'boolean') {
+        setMailConfigured(data.mailConfigured);
+      }
+      setInviteEmail('');
+      setInviteName('');
+      setShowInviteForm(false);
+      if (data.emailSent) {
+        setBanner({
+          kind: 'success',
+          message: `Invitation email sent to ${data.member.email}. They can click the link to set their own password.`,
+          targetEmail: data.member.email,
+        });
+      } else {
+        setBanner({
+          kind: 'warning',
+          message: data.mailConfigured
+            ? `Invite created for ${data.member.email}, but email failed (${data.mailError || 'check SMTP/Resend'}). Share this single-use link privately:`
+            : `Invite created for ${data.member.email}. Email delivery is not configured yet (set GMAIL_APP_PASSWORD or RESEND_API_KEY in Secrets). Share this single-use link privately:`,
+          actionUrl: data.actionUrl,
+          targetEmail: data.member.email,
+        });
+      }
+    } catch {
+      setBanner({
+        kind: 'error',
+        message: 'Network error while sending invitation.',
+      });
+    } finally {
+      setInviting(false);
+    }
+  };
+
+  const handleResendInvite = async (member: PublicTeamMember) => {
+    setBusyMemberId(member.id);
+    setBanner(null);
+    try {
+      const res = await fetch(`/api/admin/team/${encodeURIComponent(member.id)}/resend-invite`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: authHeaders,
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        member?: PublicTeamMember;
+        emailSent?: boolean;
+        mailConfigured?: boolean;
+        actionUrl?: string;
+        mailError?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.member) {
+        setBanner({ kind: 'error', message: data.error || 'Could not resend invitation.' });
+        return;
+      }
+      setTeamMembers((prev) => prev.map((m) => (m.id === data.member!.id ? data.member! : m)));
+      if (data.emailSent) {
+        setBanner({
+          kind: 'success',
+          message: `Fresh invitation link sent to ${data.member.email}. Previous link is now invalid.`,
+          targetEmail: data.member.email,
+        });
+      } else {
+        setBanner({
+          kind: 'warning',
+          message: `Fresh invitation link created for ${data.member.email} (previous link invalidated). ${
+            data.mailConfigured ? data.mailError || 'Email failed.' : 'Email is not configured yet.'
+          } Copy this single-use link once:`,
+          actionUrl: data.actionUrl,
+          targetEmail: data.member.email,
+        });
+      }
+    } catch {
+      setBanner({ kind: 'error', message: 'Network error while resending invitation.' });
+    } finally {
+      setBusyMemberId(null);
+    }
+  };
+
+  const handleRoleChange = async (member: PublicTeamMember, nextRole: TeamMemberRole) => {
+    setBusyMemberId(member.id);
+    setBanner(null);
+    try {
+      const res = await fetch(`/api/admin/team/${encodeURIComponent(member.id)}/role`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: authHeaders,
+        body: JSON.stringify({ role: nextRole }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        member?: PublicTeamMember;
+        error?: string;
+      };
+      if (!res.ok || !data.member) {
+        setBanner({ kind: 'error', message: data.error || 'Failed to update role.' });
+        return;
+      }
+      setTeamMembers((prev) => prev.map((m) => (m.id === data.member!.id ? data.member! : m)));
+      setBanner({
+        kind: 'success',
+        message: `${data.member.email} updated to ${data.member.roleLabel}.`,
+      });
+    } catch {
+      setBanner({ kind: 'error', message: 'Network error while updating role.' });
+    } finally {
+      setBusyMemberId(null);
+    }
+  };
+
+  const handleToggleDisabled = async (member: PublicTeamMember) => {
+    const nextDisabled = member.status !== 'disabled';
+    setBusyMemberId(member.id);
+    setBanner(null);
+    try {
+      const res = await fetch(`/api/admin/team/${encodeURIComponent(member.id)}/status`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: authHeaders,
+        body: JSON.stringify({ disabled: nextDisabled }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        member?: PublicTeamMember;
+        error?: string;
+      };
+      if (!res.ok || !data.member) {
+        setBanner({ kind: 'error', message: data.error || 'Failed to update member status.' });
+        return;
+      }
+      setTeamMembers((prev) => prev.map((m) => (m.id === data.member!.id ? data.member! : m)));
+      setBanner({
+        kind: 'success',
+        message: nextDisabled
+          ? `Access disabled for ${data.member.email}. Active sessions were revoked immediately.`
+          : `Access re-enabled for ${data.member.email}.`,
+      });
+    } catch {
+      setBanner({ kind: 'error', message: 'Network error while updating access status.' });
+    } finally {
+      setBusyMemberId(null);
+    }
+  };
+
+  const handleRemoveMember = async (member: PublicTeamMember) => {
+    setBusyMemberId(member.id);
+    setBanner(null);
+    try {
+      const res = await fetch(`/api/admin/team/${encodeURIComponent(member.id)}`, {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: authHeaders,
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+      };
+      if (!res.ok) {
+        setBanner({ kind: 'error', message: data.error || 'Failed to remove team member.' });
+        return;
+      }
+      setTeamMembers((prev) => prev.filter((m) => m.id !== member.id));
+      setConfirmRemoveId(null);
+      setBanner({
+        kind: 'success',
+        message: `${member.email} has been removed and can no longer sign in.`,
+      });
+    } catch {
+      setBanner({ kind: 'error', message: 'Network error while removing member.' });
+    } finally {
+      setBusyMemberId(null);
+    }
+  };
+
+  const handlePasswordResetSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!resetTarget) return;
+    if (resetMode === 'temp' && tempPassword.length < 8) {
+      setBanner({ kind: 'error', message: 'Temporary password must be at least 8 characters.' });
+      return;
+    }
+    setResetSubmitting(true);
+    setBanner(null);
+    try {
+      const res = await fetch(
+        `/api/admin/team/${encodeURIComponent(resetTarget.id)}/reset-password`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: authHeaders,
+          body: JSON.stringify(
+            resetMode === 'temp' ? { mode: 'temp', tempPassword } : { mode: 'link' }
+          ),
+        }
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        member?: PublicTeamMember;
+        emailSent?: boolean;
+        mailConfigured?: boolean;
+        actionUrl?: string;
+        mailError?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.member) {
+        setBanner({ kind: 'error', message: data.error || 'Failed to reset password.' });
+        return;
+      }
+      setTeamMembers((prev) => prev.map((m) => (m.id === data.member!.id ? data.member! : m)));
+      const savedTemp = resetMode === 'temp' ? tempPassword : undefined;
+      const targetEmail = data.member.email;
+      setResetTarget(null);
+      setTempPassword('');
+
+      if (resetMode === 'temp') {
+        setBanner({
+          kind: 'warning',
+          message: `Temporary password set for ${targetEmail}. Their previous sessions were signed out, and they must choose a new password on next login. Shown once below — it is never saved or emailed in plain text:`,
+          tempPasswordOnce: savedTemp,
+          targetEmail,
+        });
+      } else if (data.emailSent) {
+        setBanner({
+          kind: 'success',
+          message: `Secure password reset link sent to ${targetEmail} (expires in 1 hour, single-use).`,
+          targetEmail,
+        });
+      } else {
+        setBanner({
+          kind: 'warning',
+          message: `Single-use password reset link created for ${targetEmail} (expires in 1 hour). ${
+            data.mailConfigured ? data.mailError || 'Email delivery failed.' : 'Email is not configured yet.'
+          } Copy it once below:`,
+          actionUrl: data.actionUrl,
+          targetEmail,
+        });
+      }
+    } catch {
+      setBanner({ kind: 'error', message: 'Network error while resetting password.' });
+    } finally {
+      setResetSubmitting(false);
+    }
   };
 
   return (
@@ -96,7 +546,7 @@ export function CmsTeamRolesPanel({
             Team &amp; Roles
           </h1>
           <p className="mt-0.5 text-[12.5px] text-[#616161]">
-            Manage the store team and choose what each role can see or edit.
+            Manage the store team, send email invitations, and choose what each role can see or edit.
           </p>
         </div>
 
@@ -115,19 +565,207 @@ export function CmsTeamRolesPanel({
         </button>
       </div>
 
+      {/* Feedback Banner */}
+      {banner && (
+        <div
+          role={banner.kind === 'error' ? 'alert' : 'status'}
+          data-testid="team-action-banner"
+          className={`rounded-[12px] border px-4 py-3 text-[12.5px] flex items-start justify-between gap-3 ${
+            banner.kind === 'success'
+              ? 'border-[#B7E1D2] bg-[#F2FBF7] text-[#0E6245]'
+              : banner.kind === 'warning'
+              ? 'border-[#F3D79A] bg-[#FFFBEB] text-[#7A4B00]'
+              : 'border-red-200 bg-red-50 text-red-800'
+          }`}
+        >
+          <div className="space-y-2 min-w-0 flex-1">
+            <div className="flex items-start gap-2">
+              {banner.kind === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              )}
+              <span className="leading-snug">{banner.message}</span>
+            </div>
+
+            {banner.actionUrl && (
+              <div className="flex flex-wrap items-center gap-2 pl-6">
+                <code className="px-2.5 py-1 rounded-[6px] bg-white border border-black/10 text-[11.5px] text-[#1A1A1A] break-all max-w-full">
+                  {banner.actionUrl}
+                </code>
+                <button
+                  type="button"
+                  data-testid="copy-action-url-btn"
+                  onClick={() => void copyText(banner.actionUrl!, 'url')}
+                  className="h-7 px-2.5 rounded-[6px] bg-[#1A1A1A] hover:bg-[#303030] text-white text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  {copiedKey === 'url' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedKey === 'url' ? 'Copied' : 'Copy link'}</span>
+                </button>
+              </div>
+            )}
+
+            {banner.tempPasswordOnce && (
+              <div className="flex flex-wrap items-center gap-2 pl-6">
+                <code className="px-2.5 py-1 rounded-[6px] bg-white border border-black/10 text-[12px] font-semibold text-[#1A1A1A] select-all">
+                  {banner.tempPasswordOnce}
+                </code>
+                <button
+                  type="button"
+                  data-testid="copy-temp-password-btn"
+                  onClick={() => void copyText(banner.tempPasswordOnce!, 'temp')}
+                  className="h-7 px-2.5 rounded-[6px] bg-[#1A1A1A] hover:bg-[#303030] text-white text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  {copiedKey === 'temp' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedKey === 'temp' ? 'Copied' : 'Copy password'}</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            aria-label="Dismiss notice"
+            onClick={() => setBanner(null)}
+            className="p-1 rounded hover:bg-black/5 cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Top Card: Store team */}
       <section
         aria-label="Store team"
         className="rounded-[12px] border border-[#E3E3E3] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] overflow-hidden"
       >
-        <div className="px-5 py-4">
-          <h2 className="text-[14.5px] font-semibold text-[#1A1A1A]">
-            Store team
-          </h2>
-          <p className="mt-0.5 text-[12px] text-[#616161]">
-            Two owners, with separate admin roles.
-          </p>
+        <div className="px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-[14.5px] font-semibold text-[#1A1A1A]">
+              Store team
+            </h2>
+            <p className="mt-0.5 text-[12px] text-[#616161]">
+              Owner has full access. Invited members set their own password and see only their assigned role.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            data-testid="open-invite-member-btn"
+            onClick={() => {
+              setShowInviteForm((v) => !v);
+              setTeamError(null);
+            }}
+            className="h-8 px-3 rounded-[8px] bg-[#1A1A1A] hover:bg-[#303030] text-white text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            {showInviteForm ? (
+              <>
+                <X className="w-3.5 h-3.5" />
+                <span>Close</span>
+              </>
+            ) : (
+              <>
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Invite member</span>
+              </>
+            )}
+          </button>
         </div>
+
+        {/* Invite Member Inline Form */}
+        {showInviteForm && (
+          <form
+            onSubmit={handleInviteSubmit}
+            data-testid="team-invite-form"
+            className="px-5 py-4 border-t border-[#EAEAEA] bg-[#FAFAFA] space-y-3"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+              <div className="sm:col-span-5">
+                <label
+                  htmlFor="invite-member-email"
+                  className="block text-[11.5px] font-medium text-[#303030] mb-1"
+                >
+                  Gmail address
+                </label>
+                <input
+                  id="invite-member-email"
+                  type="email"
+                  required
+                  data-testid="invite-email-input"
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  placeholder="member@gmail.com"
+                  className="w-full h-9 px-3 rounded-[8px] border border-[#D4D4D4] bg-white text-[12.5px] text-[#1A1A1A] focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label
+                  htmlFor="invite-member-name"
+                  className="block text-[11.5px] font-medium text-[#303030] mb-1"
+                >
+                  Name (optional)
+                </label>
+                <input
+                  id="invite-member-name"
+                  type="text"
+                  data-testid="invite-name-input"
+                  value={inviteName}
+                  onChange={(e) => setInviteName(e.target.value)}
+                  placeholder="e.g. Store Manager"
+                  className="w-full h-9 px-3 rounded-[8px] border border-[#D4D4D4] bg-white text-[12.5px] text-[#1A1A1A] focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="invite-member-role"
+                  className="block text-[11.5px] font-medium text-[#303030] mb-1"
+                >
+                  Role
+                </label>
+                <select
+                  id="invite-member-role"
+                  data-testid="invite-role-select"
+                  value={inviteRole}
+                  onChange={(e) => setInviteRole(e.target.value as TeamMemberRole)}
+                  className="w-full h-9 px-2.5 rounded-[8px] border border-[#D4D4D4] bg-white text-[12.5px] text-[#1A1A1A] focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
+                >
+                  <option value="manager">Manager</option>
+                  <option value="viewer">Read-only Manager</option>
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <button
+                  type="submit"
+                  disabled={inviting}
+                  data-testid="send-invite-btn"
+                  className="w-full h-9 px-3 rounded-[8px] bg-[#1A1A1A] hover:bg-[#303030] disabled:opacity-60 text-white text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  {inviting ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Mail className="w-3.5 h-3.5" />
+                  )}
+                  <span>{inviting ? 'Sending...' : 'Send invite'}</span>
+                </button>
+              </div>
+            </div>
+            <p className="text-[11.5px] text-[#616161]">
+              {mailConfigured === false
+                ? 'Email SMTP/Resend is not configured in server Secrets yet. Submitting creates a private single-use link (expires in 48h) that you can copy once.'
+                : 'A single-use invitation link (expires in 48h) will be sent to their Gmail address so they can set their own password.'}
+            </p>
+          </form>
+        )}
+
+        {teamError && (
+          <div
+            role="alert"
+            className="mx-5 mb-3 rounded-[8px] border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-800 flex items-center gap-2"
+          >
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>{teamError}</span>
+          </div>
+        )}
 
         {/* Mobile Store team cards (< 640px) */}
         <div className="sm:hidden border-t border-[#EAEAEA] divide-y divide-[#EAEAEA]">
@@ -147,33 +785,83 @@ export function CmsTeamRolesPanel({
             </span>
           </div>
 
-          <div className="px-4 py-3.5 space-y-2">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <p className="text-[13.5px] font-semibold text-[#1A1A1A]">Co-owner</p>
+          {teamMembers.map((member) => {
+            const badge = getStatusBadgeMeta(member.displayStatus);
+            const isBusy = busyMemberId === member.id;
+            return (
+              <div key={member.id} className="px-4 py-3.5 space-y-2.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-semibold text-[#1A1A1A] truncate">
+                      {member.name || member.email.split('@')[0]}
+                    </p>
+                    <p className="text-[12px] text-[#616161] break-all">{member.email}</p>
+                    <p className="text-[11px] text-[#616161] mt-1">
+                      Last active: {formatLastActive(member.lastActiveAt)}
+                    </p>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${badge.bg} ${badge.text}`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full ${badge.dot}`} aria-hidden="true" />
+                    <span>{badge.label}</span>
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <select
+                    aria-label={`Role for ${member.email}`}
+                    value={member.role}
+                    disabled={isBusy}
+                    onChange={(e) => void handleRoleChange(member, e.target.value as TeamMemberRole)}
+                    className="h-7 px-2 rounded-[6px] border border-[#D4D4D4] bg-white text-[11.5px] text-[#1A1A1A]"
+                  >
+                    <option value="manager">Manager</option>
+                    <option value="viewer">Read-only Manager</option>
+                  </select>
+                  {(member.status === 'invited' || member.displayStatus === 'expired') && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleResendInvite(member)}
+                      className="h-7 px-2 rounded-[6px] border border-[#D4D4D4] bg-white text-[11px] font-medium text-[#1A1A1A] cursor-pointer"
+                    >
+                      Resend
+                    </button>
+                  )}
+                  {member.status === 'active' && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => {
+                        setResetTarget(member);
+                        setResetMode('link');
+                        setTempPassword('');
+                      }}
+                      className="h-7 px-2 rounded-[6px] border border-[#D4D4D4] bg-white text-[11px] font-medium text-[#1A1A1A] cursor-pointer"
+                    >
+                      Reset password
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => setEditingCoOwner((v) => !v)}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] border border-[#E3E3E3] bg-[#FAFAFA] hover:bg-[#F0F0F0] text-[11px] font-medium text-[#4A4A4A] cursor-pointer"
+                    disabled={isBusy}
+                    onClick={() => void handleToggleDisabled(member)}
+                    className="h-7 px-2 rounded-[6px] border border-[#D4D4D4] bg-white text-[11px] font-medium text-[#1A1A1A] cursor-pointer"
                   >
-                    <Pencil className="w-3 h-3" />
-                    <span>{editingCoOwner ? 'Cancel' : 'Edit profile'}</span>
+                    {member.status === 'disabled' ? 'Enable' : 'Disable'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => void handleRemoveMember(member)}
+                    className="h-7 px-2 rounded-[6px] border border-red-200 bg-white text-[11px] font-medium text-red-700 cursor-pointer"
+                  >
+                    Remove
                   </button>
                 </div>
-                <p className="text-[12px] text-[#616161] mt-0.5 break-words">
-                  {formatCoOwnerSubtitle(coOwner)}
-                </p>
-                <p className="text-[11.5px] text-[#4A4A4A] mt-1">
-                  Manager · Access set by Shoikot
-                </p>
               </div>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#E8F2FF] text-[#005BD3] text-[11px] font-medium shrink-0">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#005BD3]" aria-hidden="true" />
-                <span>Custom access</span>
-              </span>
-            </div>
-          </div>
+            );
+          })}
         </div>
 
         {/* Desktop Store team table (>= 640px) */}
@@ -183,8 +871,9 @@ export function CmsTeamRolesPanel({
               <tr className="bg-[#F7F7F7] border-y border-[#EAEAEA] text-[12px] font-medium text-[#616161]">
                 <th className="py-2.5 px-5 font-medium">Team member</th>
                 <th className="py-2.5 px-4 font-medium">Admin role</th>
-                <th className="py-2.5 px-4 font-medium">Access</th>
-                <th className="py-2.5 px-5 font-medium text-right" />
+                <th className="py-2.5 px-4 font-medium">Status</th>
+                <th className="py-2.5 px-4 font-medium">Last active</th>
+                <th className="py-2.5 px-5 font-medium text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EAEAEA]">
@@ -201,10 +890,7 @@ export function CmsTeamRolesPanel({
                 <td className="py-3.5 px-4 font-medium text-[#1A1A1A] whitespace-nowrap">
                   Store owner
                 </td>
-                <td className="py-3.5 px-4 text-[#4A4A4A] whitespace-nowrap">
-                  Full access
-                </td>
-                <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                <td className="py-3.5 px-4 whitespace-nowrap">
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#EFEFEF] text-[#4A4A4A] text-[11.5px] font-medium">
                     <span
                       className="w-1.5 h-1.5 rounded-full bg-[#616161]"
@@ -213,127 +899,278 @@ export function CmsTeamRolesPanel({
                     <span>Owner only</span>
                   </span>
                 </td>
+                <td className="py-3.5 px-4 text-[#616161] whitespace-nowrap text-[12px]">
+                  Full access
+                </td>
+                <td className="py-3.5 px-5 text-right whitespace-nowrap text-[12px] text-[#8A8A8A]">
+                  Protected
+                </td>
               </tr>
 
-              {/* Co-owner / Manager Row (Editable) */}
-              <tr>
-                <td className="py-3.5 px-5">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <p className="text-[13.5px] font-semibold text-[#1A1A1A]">
-                      Co-owner
-                    </p>
-                    <button
-                      type="button"
-                      data-testid="edit-coowner-btn"
-                      onClick={() => setEditingCoOwner((v) => !v)}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] border border-[#E3E3E3] bg-[#FAFAFA] hover:bg-[#F0F0F0] text-[11px] font-medium text-[#4A4A4A] cursor-pointer"
-                    >
-                      <Pencil className="w-3 h-3" />
-                      <span>{editingCoOwner ? 'Cancel' : 'Edit profile'}</span>
-                    </button>
-                    {partnerSavedNotice && (
-                      <span className="text-[11px] font-medium text-[#008060]">
-                        Partner updated
+              {/* Loading indicator */}
+              {loadingTeam && teamMembers.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="py-4 px-5 text-[12.5px] text-[#616161]">
+                    <span className="inline-flex items-center gap-2">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Loading invited team members...
+                    </span>
+                  </td>
+                </tr>
+              )}
+
+              {/* Server-backed Invited & Active Team Members */}
+              {teamMembers.map((member) => {
+                const badge = getStatusBadgeMeta(member.displayStatus);
+                const isBusy = busyMemberId === member.id;
+                const isConfirmingRemove = confirmRemoveId === member.id;
+
+                return (
+                  <tr key={member.id} data-testid={`team-member-row-${member.email}`}>
+                    <td className="py-3.5 px-5">
+                      <p className="text-[13.5px] font-semibold text-[#1A1A1A]">
+                        {member.name || member.email.split('@')[0]}
+                      </p>
+                      <p className="text-[12px] text-[#616161] mt-0.5">
+                        {member.email}
+                      </p>
+                    </td>
+                    <td className="py-3.5 px-4 whitespace-nowrap">
+                      <select
+                        aria-label={`Role for ${member.email}`}
+                        data-testid={`team-role-select-${member.email}`}
+                        value={member.role}
+                        disabled={isBusy}
+                        onChange={(e) =>
+                          void handleRoleChange(member, e.target.value as TeamMemberRole)
+                        }
+                        className="h-8 px-2.5 rounded-[7px] border border-[#D4D4D4] bg-white text-[12px] font-medium text-[#1A1A1A] focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
+                      >
+                        <option value="manager">Manager</option>
+                        <option value="viewer">Read-only Manager</option>
+                      </select>
+                    </td>
+                    <td className="py-3.5 px-4 whitespace-nowrap">
+                      <span
+                        data-testid={`team-status-badge-${member.email}`}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-medium ${badge.bg} ${badge.text}`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${badge.dot}`}
+                          aria-hidden="true"
+                        />
+                        <span>{badge.label}</span>
                       </span>
-                    )}
-                  </div>
-                  <p
-                    data-testid="coowner-subtitle"
-                    className="text-[12px] text-[#616161] mt-0.5"
-                  >
-                    {formatCoOwnerSubtitle(coOwner)}
-                  </p>
-                </td>
-                <td className="py-3.5 px-4 font-medium text-[#1A1A1A] whitespace-nowrap">
-                  Manager
-                </td>
-                <td className="py-3.5 px-4 text-[#4A4A4A] whitespace-nowrap">
-                  Access set by Shoikot
-                </td>
-                <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#E8F2FF] text-[#005BD3] text-[11.5px] font-medium">
-                    <span
-                      className="w-1.5 h-1.5 rounded-full bg-[#005BD3]"
-                      aria-hidden="true"
-                    />
-                    <span>Custom access</span>
-                  </span>
-                </td>
-              </tr>
+                    </td>
+                    <td className="py-3.5 px-4 text-[#4A4A4A] whitespace-nowrap text-[12px]">
+                      {formatLastActive(member.lastActiveAt)}
+                    </td>
+                    <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        {(member.status === 'invited' || member.displayStatus === 'expired') && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            data-testid={`team-resend-btn-${member.email}`}
+                            onClick={() => void handleResendInvite(member)}
+                            title="Resend invitation"
+                            className="h-7 px-2.5 rounded-[6px] border border-[#D4D4D4] bg-white hover:bg-[#F7F7F7] text-[11.5px] font-medium text-[#1A1A1A] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            <span>Resend</span>
+                          </button>
+                        )}
+                        {member.status === 'active' && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            data-testid={`team-reset-btn-${member.email}`}
+                            onClick={() => {
+                              setResetTarget(member);
+                              setResetMode('link');
+                              setTempPassword('');
+                            }}
+                            title="Reset password"
+                            className="h-7 px-2.5 rounded-[6px] border border-[#D4D4D4] bg-white hover:bg-[#F7F7F7] text-[11.5px] font-medium text-[#1A1A1A] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <KeyRound className="w-3 h-3" />
+                            <span>Reset</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          data-testid={`team-toggle-btn-${member.email}`}
+                          onClick={() => void handleToggleDisabled(member)}
+                          className="h-7 px-2.5 rounded-[6px] border border-[#D4D4D4] bg-white hover:bg-[#F7F7F7] text-[11.5px] font-medium text-[#1A1A1A] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          <Ban className="w-3 h-3" />
+                          <span>{member.status === 'disabled' ? 'Enable' : 'Disable'}</span>
+                        </button>
+                        {isConfirmingRemove ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              data-testid={`team-confirm-remove-btn-${member.email}`}
+                              onClick={() => void handleRemoveMember(member)}
+                              className="h-7 px-2 rounded-[6px] bg-red-600 hover:bg-red-700 text-white text-[11.5px] font-medium cursor-pointer"
+                            >
+                              Confirm
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmRemoveId(null)}
+                              className="h-7 px-2 rounded-[6px] border border-[#D4D4D4] bg-white text-[11.5px] text-[#4A4A4A] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            data-testid={`team-remove-btn-${member.email}`}
+                            onClick={() => setConfirmRemoveId(member.id)}
+                            title="Remove member"
+                            className="h-7 w-7 rounded-[6px] border border-red-200 bg-white hover:bg-red-50 text-red-700 inline-flex items-center justify-center cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+
             </tbody>
           </table>
         </div>
+      </section>
 
-        {/* Inline Co-owner Editor Drawer */}
-        {editingCoOwner && (
+      {/* Password Reset Dialog */}
+      {resetTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Reset team member password"
+          className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+        >
           <form
-            onSubmit={handleSavePartner}
-            data-testid="coowner-edit-form"
-            className="px-5 py-4 border-t border-[#EAEAEA] bg-[#FAFAFA] grid grid-cols-1 sm:grid-cols-4 gap-3 items-end"
+            onSubmit={handlePasswordResetSubmit}
+            data-testid="team-reset-modal"
+            className="w-full max-w-[440px] rounded-[14px] border border-[#E3E3E3] bg-white shadow-[0_20px_50px_rgba(0,0,0,0.25)] overflow-hidden"
           >
-            <div>
-              <label
-                htmlFor="coowner-name"
-                className="block text-[11.5px] font-medium text-[#303030] mb-1"
+            <div className="px-5 py-4 border-b border-[#EAEAEA] flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-[15px] font-semibold text-[#1A1A1A]">
+                  Reset password
+                </h3>
+                <p className="text-[12px] text-[#616161] mt-0.5">{resetTarget.email}</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setResetTarget(null)}
+                className="p-1.5 rounded-[7px] hover:bg-[#F5F5F5] text-[#616161] cursor-pointer"
               >
-                Partner name
-              </label>
-              <input
-                id="coowner-name"
-                type="text"
-                data-testid="coowner-name-input"
-                value={partnerName}
-                onChange={(e) => setPartnerName(e.target.value)}
-                placeholder="e.g. Iftekhar Alam"
-                className="w-full h-8 px-2.5 rounded-[8px] border border-[#D4D4D4] bg-white text-[12.5px] text-[#1A1A1A] focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
-              />
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <div>
-              <label
-                htmlFor="coowner-email"
-                className="block text-[11.5px] font-medium text-[#303030] mb-1"
+
+            <div className="px-5 py-4 space-y-3">
+              <label className="flex items-start gap-2.5 p-3 rounded-[10px] border border-[#E3E3E3] cursor-pointer hover:bg-[#FAFAFA]">
+                <input
+                  type="radio"
+                  name="reset-mode"
+                  checked={resetMode === 'link'}
+                  onChange={() => setResetMode('link')}
+                  className="mt-1 accent-[#1A1A1A]"
+                />
+                <span>
+                  <span className="block text-[13px] font-medium text-[#1A1A1A]">
+                    Send secure reset link to Gmail
+                  </span>
+                  <span className="block text-[11.5px] text-[#616161] mt-0.5">
+                    Single-use link expires in 1 hour and only works for {resetTarget.email}.
+                  </span>
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2.5 p-3 rounded-[10px] border border-[#E3E3E3] cursor-pointer hover:bg-[#FAFAFA]">
+                <input
+                  type="radio"
+                  name="reset-mode"
+                  checked={resetMode === 'temp'}
+                  onChange={() => setResetMode('temp')}
+                  className="mt-1 accent-[#1A1A1A]"
+                />
+                <span>
+                  <span className="block text-[13px] font-medium text-[#1A1A1A]">
+                    Set temporary password
+                  </span>
+                  <span className="block text-[11.5px] text-[#616161] mt-0.5">
+                    Stored only as a secure hash. Signs out active sessions and forces a password change on next login.
+                  </span>
+                </span>
+              </label>
+
+              {resetMode === 'temp' && (
+                <div className="space-y-1.5 pt-1">
+                  <div className="flex items-center justify-between">
+                    <label
+                      htmlFor="reset-temp-password"
+                      className="text-[11.5px] font-medium text-[#303030]"
+                    >
+                      Temporary password (min 8 characters)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setTempPassword(generateStrongTempPassword())}
+                      className="text-[11.5px] font-medium text-[#005BD3] hover:underline cursor-pointer"
+                    >
+                      Generate
+                    </button>
+                  </div>
+                  <input
+                    id="reset-temp-password"
+                    type="text"
+                    required
+                    minLength={8}
+                    data-testid="reset-temp-password-input"
+                    value={tempPassword}
+                    onChange={(e) => setTempPassword(e.target.value)}
+                    placeholder="Enter or generate temporary password"
+                    className="w-full h-9 px-3 rounded-[8px] border border-[#D4D4D4] bg-white text-[13px] text-[#1A1A1A] font-mono focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 bg-[#FAFAFA] border-t border-[#EAEAEA] flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setResetTarget(null)}
+                className="h-8 px-3 rounded-[8px] border border-[#D4D4D4] bg-white text-[12px] font-medium text-[#1A1A1A] cursor-pointer"
               >
-                Email / Login ID
-              </label>
-              <input
-                id="coowner-email"
-                type="email"
-                data-testid="coowner-email-input"
-                value={partnerEmail}
-                onChange={(e) => setPartnerEmail(e.target.value)}
-                placeholder="partner@gallerysports.club"
-                className="w-full h-8 px-2.5 rounded-[8px] border border-[#D4D4D4] bg-white text-[12.5px] text-[#1A1A1A] focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="coowner-phone"
-                className="block text-[11.5px] font-medium text-[#303030] mb-1"
-              >
-                Phone
-              </label>
-              <input
-                id="coowner-phone"
-                type="text"
-                data-testid="coowner-phone-input"
-                value={partnerPhone}
-                onChange={(e) => setPartnerPhone(e.target.value)}
-                placeholder="+880 17..."
-                className="w-full h-8 px-2.5 rounded-[8px] border border-[#D4D4D4] bg-white text-[12.5px] text-[#1A1A1A] focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
-              />
-            </div>
-            <div className="flex items-center justify-end gap-2">
+                Cancel
+              </button>
               <button
                 type="submit"
-                data-testid="save-coowner-btn"
-                className="h-8 px-3.5 rounded-[8px] bg-[#1A1A1A] hover:bg-[#303030] text-white text-[12px] font-medium cursor-pointer"
+                disabled={resetSubmitting}
+                data-testid="confirm-reset-password-btn"
+                className="h-8 px-3.5 rounded-[8px] bg-[#1A1A1A] hover:bg-[#303030] disabled:opacity-60 text-white text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
               >
-                Save partner
+                {resetSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>
+                  {resetMode === 'temp' ? 'Set temporary password' : 'Send reset link'}
+                </span>
               </button>
             </div>
           </form>
-        )}
-      </section>
+        </div>
+      )}
 
       {/* Bottom Split Section: Left 65% Manager Permissions + Right 35% Manager Login Preview */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
@@ -348,7 +1185,7 @@ export function CmsTeamRolesPanel({
                 Manager permissions
               </h2>
               <p className="mt-0.5 text-[12px] text-[#616161]">
-                Only Shoikot can change and save this role.
+                Only Shoikot can change and save this role. Enforced on both the menu and server APIs.
               </p>
             </div>
 
@@ -365,11 +1202,12 @@ export function CmsTeamRolesPanel({
               )}
               <button
                 type="button"
+                disabled={savingPermissions}
                 data-testid="save-permissions-btn"
-                onClick={handleSavePermissions}
-                className="h-9 px-4 rounded-[8px] bg-[#1A1A1A] hover:bg-[#303030] text-white text-[12.5px] font-medium transition-colors cursor-pointer"
+                onClick={() => void handleSavePermissions()}
+                className="h-9 px-4 rounded-[8px] bg-[#1A1A1A] hover:bg-[#303030] disabled:opacity-60 text-white text-[12.5px] font-medium transition-colors cursor-pointer"
               >
-                Save permissions
+                {savingPermissions ? 'Saving...' : 'Save permissions'}
               </button>
             </div>
           </div>
@@ -473,7 +1311,7 @@ export function CmsTeamRolesPanel({
           </div>
 
           <div className="px-5 py-3.5 border-t border-[#EAEAEA] text-[12px] text-[#616161]">
-            Edit includes viewing. Hidden areas do not appear in the Manager&apos;s menu.
+            Edit includes viewing. Hidden areas do not appear in the Manager&apos;s menu and are blocked on the server.
           </div>
         </section>
 
@@ -542,7 +1380,7 @@ export function CmsTeamRolesPanel({
                 Always owner-only
               </p>
               <p className="mt-0.5 text-[12px] text-[#616161] leading-relaxed">
-                Team &amp; Roles, settings, and billing never appear in the Manager&apos;s menu.
+                Team &amp; Roles, settings, and billing never appear in the Manager&apos;s menu or API access.
               </p>
             </div>
           </div>

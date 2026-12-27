@@ -161,12 +161,14 @@ import {
 } from '../data/inventoryWorkflowLogic';
 import {
   type AdminRoleType,
+  type ManagerPermissionMap,
   mergePeopleContent,
   resolveCustomerIdentityKey,
   resolveEffectiveAreaPermission,
   resolveFirstAccessibleRouteForRole,
   resolvePermissionScopeForRoute,
 } from '../data/peopleRoleLogic';
+import type { SessionRole } from '../server/cmsAuth';
 import { mergePromotionsConfig } from '../data/promotionsLogic';
 
 type LegacyPageScope =
@@ -202,6 +204,9 @@ interface CmsPortalProps {
   onBackToSite: () => void;
   adminEmail?: string;
   adminToken?: string;
+  sessionRole?: SessionRole;
+  sessionName?: string;
+  serverPermissions?: ManagerPermissionMap;
   onLockPortal?: () => void;
 }
 
@@ -230,6 +235,9 @@ export function CmsPortal({
   onBackToSite,
   adminEmail,
   adminToken,
+  sessionRole,
+  sessionName,
+  serverPermissions,
   onLockPortal,
 }: CmsPortalProps) {
   const {
@@ -243,6 +251,7 @@ export function CmsPortal({
   } = useCms();
 
   const prefersReducedMotion = Boolean(useReducedMotion());
+  const isRealOwner = (sessionRole ?? 'owner') === 'owner';
 
   const [activeModule, setActiveModule] = useState<CmsModuleId>('overview');
   const [activeSubtab, setActiveSubtab] = useState<CmsSubtabId>('summary');
@@ -256,7 +265,9 @@ export function CmsPortal({
   const [adminProfile, setAdminProfile] = useState<AdminProfileOption>(() =>
     resolveInitialAdminProfile(adminEmail)
   );
-  const [activeRole, setActiveRole] = useState<AdminRoleType>('owner');
+  const [activeRole, setActiveRole] = useState<AdminRoleType>(
+    isRealOwner ? 'owner' : 'manager'
+  );
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [bellMenuOpen, setBellMenuOpen] = useState(false);
   const [searchModalOpen, setSearchModalOpen] = useState(false);
@@ -315,10 +326,24 @@ export function CmsPortal({
     [content.people]
   );
 
+  // Real non-owners always follow the server-verified permission snapshot; viewer role is read-only everywhere
+  const effectiveManagerPermissions = useMemo<ManagerPermissionMap>(() => {
+    const base =
+      !isRealOwner && serverPermissions ? serverPermissions : peopleConfig.managerPermissions;
+    if (sessionRole === 'viewer') {
+      const capped = { ...base };
+      (Object.keys(capped) as (keyof ManagerPermissionMap)[]).forEach((key) => {
+        if (capped[key] === 'edit') capped[key] = 'view';
+      });
+      return capped;
+    }
+    return base;
+  }, [isRealOwner, serverPermissions, peopleConfig.managerPermissions, sessionRole]);
+
   const activeRouteScope = resolvePermissionScopeForRoute(activeModule, activeSubtab);
   const effectiveAreaPermission = resolveEffectiveAreaPermission(
     activeRole,
-    peopleConfig.managerPermissions,
+    effectiveManagerPermissions,
     activeRouteScope
   );
   const isReadOnlyAccess =
@@ -330,6 +355,41 @@ export function CmsPortal({
     }
     updateContent(updater);
   };
+
+  // Enforce lock when session is not an actual owner and check any direct URL query params
+  useEffect(() => {
+    if (!isRealOwner && activeRole !== 'manager') {
+      setActiveRole('manager');
+    }
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = (params.get('tab') || params.get('subtab') || '').trim().toLowerCase();
+    const modParam = (params.get('module') || '').trim().toLowerCase();
+
+    if (tabParam === 'team-roles' || tabParam === 'team') {
+      setActiveModule('commerce');
+      setActiveSubtab('team-roles');
+    } else if (tabParam === 'settings' || tabParam === 'store-settings' || modParam === 'system') {
+      setActiveModule('system');
+      setActiveSubtab('store-settings');
+    } else if (!isRealOwner) {
+      const currentScope = resolvePermissionScopeForRoute(activeModule, activeSubtab);
+      const level = resolveEffectiveAreaPermission(
+        'manager',
+        effectiveManagerPermissions,
+        currentScope
+      );
+      if (level === 'hidden') {
+        const fallback = resolveFirstAccessibleRouteForRole(
+          'manager',
+          effectiveManagerPermissions
+        );
+        if (fallback) {
+          setActiveModule(fallback.module);
+          setActiveSubtab(fallback.subtab);
+        }
+      }
+    }
+  }, [isRealOwner]);
 
   useEffect(() => {
     if (adminEmail) {
@@ -386,7 +446,7 @@ export function CmsPortal({
     const scope = resolvePermissionScopeForRoute(mod, targetSub);
     if (
       activeRole === 'manager' &&
-      resolveEffectiveAreaPermission('manager', peopleConfig.managerPermissions, scope) === 'hidden'
+      resolveEffectiveAreaPermission('manager', effectiveManagerPermissions, scope) === 'hidden'
     ) {
       return;
     }
@@ -413,6 +473,10 @@ export function CmsPortal({
   };
 
   const handleSwitchActiveRole = (nextRole: AdminRoleType) => {
+    // Only an actual Store Owner session may switch between Owner and Manager preview
+    if (!isRealOwner && nextRole === 'owner') {
+      return;
+    }
     setActiveRole(nextRole);
     setProfileMenuOpen(false);
     setBellMenuOpen(false);
@@ -424,13 +488,13 @@ export function CmsPortal({
     const currentScope = resolvePermissionScopeForRoute(activeModule, activeSubtab);
     const currentLevel = resolveEffectiveAreaPermission(
       'manager',
-      peopleConfig.managerPermissions,
+      effectiveManagerPermissions,
       currentScope
     );
     if (currentLevel === 'hidden') {
       const fallback = resolveFirstAccessibleRouteForRole(
         'manager',
-        peopleConfig.managerPermissions
+        effectiveManagerPermissions
       );
       if (fallback) {
         const targetGroup = resolveSidebarGroupForRoute(fallback.module, fallback.subtab);
@@ -4149,11 +4213,11 @@ export function CmsPortal({
       (item) =>
         resolveEffectiveAreaPermission(
           activeRole,
-          peopleConfig.managerPermissions,
+          effectiveManagerPermissions,
           resolvePermissionScopeForRoute(item.module, item.subtab)
         ) !== 'hidden'
     );
-  }, [allCards, activeRole, peopleConfig.managerPermissions]);
+  }, [allCards, activeRole, effectiveManagerPermissions]);
 
   const globalSearchResults = useMemo(
     () => filterGlobalSearchItems(globalSearchPool, globalSearchQuery, searchScope).slice(0, 12),
@@ -4215,46 +4279,46 @@ export function CmsPortal({
   const isSettingsActive = activeModule === 'system';
 
   const canViewHome =
-    resolveEffectiveAreaPermission(activeRole, peopleConfig.managerPermissions, 'home') !==
+    resolveEffectiveAreaPermission(activeRole, effectiveManagerPermissions, 'home') !==
     'hidden';
   const canViewOrders =
-    resolveEffectiveAreaPermission(activeRole, peopleConfig.managerPermissions, 'orders') !==
+    resolveEffectiveAreaPermission(activeRole, effectiveManagerPermissions, 'orders') !==
     'hidden';
   const canViewProducts =
-    resolveEffectiveAreaPermission(activeRole, peopleConfig.managerPermissions, 'products') !==
+    resolveEffectiveAreaPermission(activeRole, effectiveManagerPermissions, 'products') !==
     'hidden';
   const canViewCustomerInfo =
     resolveEffectiveAreaPermission(
       activeRole,
-      peopleConfig.managerPermissions,
+      effectiveManagerPermissions,
       'customer-info'
     ) !== 'hidden';
   const canViewPeopleGroup = activeRole === 'owner' || canViewCustomerInfo;
   const canViewPromotions =
     resolveEffectiveAreaPermission(
       activeRole,
-      peopleConfig.managerPermissions,
+      effectiveManagerPermissions,
       'promotions'
     ) !== 'hidden';
   const canViewAnalytics =
     resolveEffectiveAreaPermission(
       activeRole,
-      peopleConfig.managerPermissions,
+      effectiveManagerPermissions,
       'analytics'
     ) !== 'hidden';
   const canViewLogistics =
     resolveEffectiveAreaPermission(
       activeRole,
-      peopleConfig.managerPermissions,
+      effectiveManagerPermissions,
       'logistics'
     ) !== 'hidden';
   const canViewSalesChannels =
     resolveEffectiveAreaPermission(
       activeRole,
-      peopleConfig.managerPermissions,
+      effectiveManagerPermissions,
       'sales-channels'
     ) !== 'hidden';
-  const isOwnerRole = activeRole === 'owner';
+  const isOwnerRole = isRealOwner && activeRole === 'owner';
 
   const adminHeaderLogoSrc =
     content.global.faviconUrl?.trim() ||
@@ -4546,7 +4610,7 @@ export function CmsPortal({
             >
               <span className="hidden md:inline text-[12.5px] font-medium text-white truncate max-w-[140px]">
                 {activeRole === 'manager'
-                  ? peopleConfig.coOwner.name.trim() || 'Co-owner (Manager)'
+                  ? sessionName?.trim() || peopleConfig.coOwner.name.trim() || 'Manager'
                   : `${safeBrandLabel}®`}
               </span>
               <span
@@ -4556,7 +4620,11 @@ export function CmsPortal({
                     : 'bg-[#28E074] text-[#052E16]'
                 }`}
               >
-                {activeRole === 'manager' ? 'MG' : adminProfile.initials}
+                {activeRole === 'manager'
+                  ? sessionRole === 'viewer'
+                    ? 'VW'
+                    : 'MG'
+                  : adminProfile.initials}
               </span>
             </button>
 
@@ -4571,37 +4639,39 @@ export function CmsPortal({
                   className="absolute right-0 top-[calc(100%+8px)] w-[275px] rounded-[12px] border border-[#E3E3E3] bg-white text-[#1A1A1A] p-1.5 shadow-[0_14px_34px_rgba(0,0,0,0.2)] z-50"
                 >
                   <p className="px-2.5 py-1.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#8A8A8A]">
-                    Active Admin Role
+                    {isRealOwner ? 'Active Admin Role' : 'Signed In As'}
                   </p>
 
-                  {/* Store Owner (Shoikot) */}
-                  <button
-                    type="button"
-                    data-testid="admin-role-option-owner"
-                    onClick={() => handleSwitchActiveRole('owner')}
-                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] text-left transition-colors cursor-pointer ${
-                      activeRole === 'owner' ? 'bg-[#F5F5F5]' : 'hover:bg-[#FAFAFA]'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-7 h-7 rounded-[7px] bg-[#28E074] text-[#052E16] text-[10.5px] font-bold flex items-center justify-center shrink-0">
-                        WS
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block text-[12.5px] font-medium text-[#1A1A1A] truncate">
-                          Shoikot
+                  {/* Store Owner (Only visible to real Owner sessions) */}
+                  {isRealOwner && (
+                    <button
+                      type="button"
+                      data-testid="admin-role-option-owner"
+                      onClick={() => handleSwitchActiveRole('owner')}
+                      className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] text-left transition-colors cursor-pointer ${
+                        activeRole === 'owner' ? 'bg-[#F5F5F5]' : 'hover:bg-[#FAFAFA]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-7 h-7 rounded-[7px] bg-[#28E074] text-[#052E16] text-[10.5px] font-bold flex items-center justify-center shrink-0">
+                          WS
                         </span>
-                        <span className="block text-[10.5px] text-[#616161] truncate">
-                          Store owner · Full access
+                        <span className="min-w-0">
+                          <span className="block text-[12.5px] font-medium text-[#1A1A1A] truncate">
+                            Shoikot
+                          </span>
+                          <span className="block text-[10.5px] text-[#616161] truncate">
+                            Store owner · Full access
+                          </span>
                         </span>
                       </span>
-                    </span>
-                    {activeRole === 'owner' && (
-                      <Check className="w-3.5 h-3.5 text-[#008060] shrink-0" />
-                    )}
-                  </button>
+                      {activeRole === 'owner' && (
+                        <Check className="w-3.5 h-3.5 text-[#008060] shrink-0" />
+                      )}
+                    </button>
+                  )}
 
-                  {/* Co-owner (Manager) */}
+                  {/* Co-owner (Manager) / Signed-in Team Member */}
                   <button
                     type="button"
                     data-testid="admin-role-option-manager"
@@ -4612,14 +4682,18 @@ export function CmsPortal({
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
                       <span className="w-7 h-7 rounded-[7px] bg-[#E8F2FF] text-[#005BD3] text-[10.5px] font-bold flex items-center justify-center shrink-0">
-                        MG
+                        {sessionRole === 'viewer' ? 'VW' : 'MG'}
                       </span>
                       <span className="min-w-0">
                         <span className="block text-[12.5px] font-medium text-[#1A1A1A] truncate">
-                          {peopleConfig.coOwner.name.trim() || 'Co-owner'}
+                          {isRealOwner
+                            ? peopleConfig.coOwner.name.trim() || 'Co-owner'
+                            : sessionName?.trim() || adminEmail || 'Manager'}
                         </span>
                         <span className="block text-[10.5px] text-[#616161] truncate">
-                          Manager · Custom access
+                          {sessionRole === 'viewer'
+                            ? 'Read-only Manager · View only'
+                            : 'Manager · Custom access'}
                         </span>
                       </span>
                     </span>
@@ -5478,21 +5552,25 @@ export function CmsPortal({
                   {isReadOnlyAccess ? '• View only' : '• Manager active'}
                 </span>
                 <span className="truncate text-[#303030]">
-                  Previewing as{' '}
+                  {isRealOwner ? 'Previewing as ' : 'Signed in as '}
                   <strong>
-                    {peopleConfig.coOwner.name.trim() || 'Co-owner'}
+                    {isRealOwner
+                      ? peopleConfig.coOwner.name.trim() || 'Co-owner'
+                      : sessionName?.trim() || adminEmail || 'Manager'}
                   </strong>{' '}
                   ({isReadOnlyAccess ? 'read-only access in this area' : 'edit access enabled'}).
                 </span>
               </div>
-              <button
-                type="button"
-                data-testid="exit-manager-preview-btn"
-                onClick={() => handleSwitchActiveRole('owner')}
-                className="h-7 px-3 rounded-[7px] bg-[#1A1A1A] hover:bg-[#303030] text-white text-[11.5px] font-medium whitespace-nowrap cursor-pointer"
-              >
-                Switch back to Shoikot
-              </button>
+              {isRealOwner && (
+                <button
+                  type="button"
+                  data-testid="exit-manager-preview-btn"
+                  onClick={() => handleSwitchActiveRole('owner')}
+                  className="h-7 px-3 rounded-[7px] bg-[#1A1A1A] hover:bg-[#303030] text-white text-[11.5px] font-medium whitespace-nowrap cursor-pointer"
+                >
+                  Switch back to Shoikot
+                </button>
+              )}
             </div>
           )}
 
@@ -5585,13 +5663,15 @@ export function CmsPortal({
               <p className="text-[13px] text-[#616161] max-w-md mx-auto">
                 Your current Manager permissions do not include access to this area.
               </p>
-              <button
-                type="button"
-                onClick={() => handleSwitchActiveRole('owner')}
-                className="h-9 px-4 rounded-[8px] bg-[#1A1A1A] hover:bg-[#303030] text-white text-[12.5px] font-medium cursor-pointer"
-              >
-                Switch back to Shoikot
-              </button>
+              {isRealOwner && (
+                <button
+                  type="button"
+                  onClick={() => handleSwitchActiveRole('owner')}
+                  className="h-9 px-4 rounded-[8px] bg-[#1A1A1A] hover:bg-[#303030] text-white text-[12.5px] font-medium cursor-pointer"
+                >
+                  Switch back to Shoikot
+                </button>
+              )}
             </div>
           ) : activeProductForEditor ? (
             <ShopifyProductEditor
@@ -5901,12 +5981,14 @@ export function CmsPortal({
               }}
             />
           ) : !showSearchCardsOverride &&
+            isRealOwner &&
             activeModule === 'commerce' &&
             activeSubtab === 'team-roles' ? (
             <CmsTeamRolesPanel
               coOwner={peopleConfig.coOwner}
               savedPermissions={peopleConfig.managerPermissions}
               activeRole={activeRole}
+              adminToken={adminToken}
               onSaveCoOwner={(nextCoOwner) =>
                 updateContent((prev) => {
                   const prevPeople = mergePeopleContent(prev.people);
@@ -5970,7 +6052,7 @@ export function CmsPortal({
                   : undefined
               }
             />
-          ) : !showSearchCardsOverride && activeModule === 'system' ? (
+          ) : !showSearchCardsOverride && isRealOwner && activeModule === 'system' ? (
             <CmsSystemPanel
               subtab={activeSubtab as SystemSubtab}
               settings={githubSettings}

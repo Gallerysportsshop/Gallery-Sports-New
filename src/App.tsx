@@ -625,6 +625,9 @@ function AppShell() {
               <CmsPortal
                 adminEmail={activeSession.email}
                 adminToken={activeSession.token}
+                sessionRole={activeSession.role}
+                sessionName={activeSession.name}
+                serverPermissions={activeSession.permissions}
                 onLockPortal={handleLockCmsPortal}
                 onBackToSite={() => navigate('home')}
               />
