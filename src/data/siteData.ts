@@ -587,7 +587,7 @@ export const SITE_DATA: SiteContent = {
           "XL",
           "XXL"
         ],
-        "description": "Full-sleeve black S**peedo co**mpression skin T-shirt engineered with breathable, quick-dry stretch fabric for upper-body muscle support, sun protection, and chafe-free comfort during football, cricket, gym, and outdoor training.\n",
+        "description": "Full-sleeve black Speedo compression skin T-shirt engineered with breathable, quick-dry stretch fabric for upper-body muscle support, sun protection, and chafe-free comfort during football, cricket, gym, and outdoor training.\n",
         "specs": [
           "4-Way Stretch Fabric",
           "Quick-Dry Moisture Wicking",
@@ -942,6 +942,7 @@ export const SITE_DATA: SiteContent = {
   "people": {
     "manualCustomers": [],
     "customerNotesByKey": {},
+    "removedCustomerKeys": [],
     "coOwner": {
       "name": "",
       "email": "",
