@@ -136,6 +136,7 @@ function AppShell() {
   const [customerPortalOpen, setCustomerPortalOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [activeShopCategoryLabel, setActiveShopCategoryLabel] = useState<string | null>(null);
+  const [shopSearchQuery, setShopSearchQuery] = useState('');
   const [cartDrawerSeoStep, setCartDrawerSeoStep] = useState<CartDrawerSeoStep>('closed');
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
@@ -744,6 +745,9 @@ function AppShell() {
               onOpenCart={() => setCartOpen(true)}
               onOpenProductPage={openProductDetail}
               onActiveCategoryChange={setActiveShopCategoryLabel}
+              externalSearchQuery={shopSearchQuery}
+              onExternalSearchQueryChange={setShopSearchQuery}
+              onGoHome={() => navigate('home')}
             />
             <BottomCtaAndFooter
               showCtaBanner={false}
@@ -821,6 +825,10 @@ function AppShell() {
         onAddToCart={handleAddToCart}
         onOpenCart={() => setCartOpen(true)}
         onOpenShopPage={() => navigate('shop')}
+        onApplySearchToShop={(q) => {
+          setShopSearchQuery(q);
+          navigate('shop');
+        }}
       />
 
       <CustomerPortalModal

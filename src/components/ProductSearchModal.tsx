@@ -27,6 +27,7 @@ interface ProductSearchModalProps {
   ) => void;
   onOpenCart: () => void;
   onOpenShopPage: () => void;
+  onApplySearchToShop?: (query: string) => void;
 }
 
 export function ProductSearchModal({
@@ -36,6 +37,7 @@ export function ProductSearchModal({
   onAddToCart,
   onOpenCart,
   onOpenShopPage,
+  onApplySearchToShop,
 }: ProductSearchModalProps) {
   const { content } = useCms();
   const { categories, products } = content.shopPage;
@@ -153,6 +155,13 @@ export function ProductSearchModal({
                   placeholder="Search products..."
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && query.trim() && onApplySearchToShop) {
+                      e.preventDefault();
+                      onClose();
+                      onApplySearchToShop(query.trim());
+                    }
+                  }}
                   className="w-full h-12 pl-11 pr-20 rounded-2xl bg-[#F4F6F8] text-[15px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/60 border border-black/10 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
                 />
                 {query.trim() && (
@@ -422,11 +431,15 @@ export function ProductSearchModal({
                   type="button"
                   onClick={() => {
                     onClose();
-                    onOpenShopPage();
+                    if (onApplySearchToShop) {
+                      onApplySearchToShop(query.trim());
+                    } else {
+                      onOpenShopPage();
+                    }
                   }}
                   className="h-9 px-4 rounded-full bg-white hover:bg-black/5 text-[#0A0A0A] text-[13px] font-medium border border-black/15 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Open Full Shop
+                  {query.trim() ? 'Show in Shop' : 'Open Full Shop'}
                 </button>
                 <button
                   type="button"

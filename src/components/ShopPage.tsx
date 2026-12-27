@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, Minus, Plus, Search, ShoppingBag, X } from 'lucide-react';
+import { Check, ChevronDown, Minus, Plus, SlidersHorizontal, X } from 'lucide-react';
 import {
   AnimatePresence,
   MotionValue,
@@ -12,22 +12,30 @@ import {
   useVelocity,
 } from 'motion/react';
 import { useCms } from '../context/CmsContext';
-import { usePageTransition } from './PageTransitionCurtain';
 import { useSmoothScroll } from './SmoothScrollManager';
 import {
-  PriceRangeFilter,
   ShopCategoryId,
   ShopProduct,
   SortOption,
-  buildDynamicPriceFilters,
   formatTakaPrice,
   isProductInStock,
-  queryProducts,
   resolveProductStock,
 } from '../data/shopData';
+import {
+  type ActiveFilterChip,
+  type ShopFilterState,
+  applyShopFilters,
+  buildActiveFilterChips,
+  clampPriceRange,
+  countActiveFilters,
+  getCatalogPriceBounds,
+  getOrderedCollectionOptions,
+  getSizeOptionCounts,
+} from '../data/shopFilterLogic';
 import { resolveEffectiveProductPricing } from '../data/promotionsLogic';
 import { buildProductImageAlt, stripMarkdownText } from '../data/pageSeo';
 import { requiresExplicitSizeSelection } from '../data/productReviewsLogic';
+import { ShopFilterControls } from './ShopFilterControls';
 import {
   HangingPriceTag,
   type HangingPriceTagHandle,
@@ -54,6 +62,9 @@ interface ShopPageProps {
     initialSelection?: { variant?: string; quantity?: number }
   ) => void;
   onActiveCategoryChange?: (categoryLabel: string | null) => void;
+  externalSearchQuery?: string;
+  onExternalSearchQueryChange?: (query: string) => void;
+  onGoHome?: () => void;
 }
 
 const SORT_OPTIONS: { id: SortOption; label: string }[] = [
@@ -266,37 +277,37 @@ function ShopProductCard({
         </div>
 
         {/* Always-Visible Card Footer Below Photo (Works on Desktop & Touch Without Hover) */}
-        <div className="mt-3.5 flex flex-col gap-2">
+        <div className="mt-2.5 sm:mt-3.5 flex flex-col gap-1.5 sm:gap-2">
           <div>
-            <div className="flex items-baseline justify-between gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-0.5 sm:gap-2">
               <button
                 type="button"
                 onClick={onOpenQuickView}
-                className="text-left text-[17px] sm:text-[18px] font-medium leading-[1.25] tracking-[-0.02em] text-[#0A0A0A] group-hover:text-[#01233E] transition-colors cursor-pointer"
+                className="text-left text-[14px] sm:text-[16px] lg:text-[17px] font-medium leading-[1.25] tracking-[-0.02em] text-[#0A0A0A] group-hover:text-[#01233E] transition-colors cursor-pointer"
               >
                 {product.name}
               </button>
               <div className="flex items-baseline gap-1.5 shrink-0 tabular-nums">
                 {pricing.hasDiscount && (
-                  <span className="text-[12.5px] text-[#0A0A0A]/70 line-through">
+                  <span className="text-[11.5px] sm:text-[12.5px] text-[#0A0A0A]/70 line-through">
                     {formatTakaPrice(pricing.originalPrice)}
                   </span>
                 )}
                 <span
                   data-testid={`card-price-${product.id}`}
-                  className="text-[15.5px] sm:text-[16px] font-semibold text-[#0A0A0A]"
+                  className="text-[14px] sm:text-[15.5px] font-semibold text-[#0A0A0A]"
                 >
                   {formatTakaPrice(displayPrice)}
                 </span>
               </div>
             </div>
-            <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[13px]">
-              <p className="text-[#0A0A0A]/70 truncate">
-                {categoryLabel} · {product.edition}
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11.5px] sm:text-[12.5px]">
+              <p className="text-[#0A0A0A]/65 truncate max-w-full">
+                {categoryLabel}
               </p>
               <span
                 data-testid={`card-stock-${product.id}`}
-                className={`inline-flex items-center gap-1.5 font-medium whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1 font-medium whitespace-nowrap shrink-0 ${
                   inStock ? 'text-emerald-700' : 'text-red-600'
                 }`}
               >
@@ -317,12 +328,12 @@ function ShopProductCard({
 
           <div
             data-testid={`card-actions-${product.id}`}
-            className="flex flex-wrap items-center justify-between gap-2 pt-0.5"
+            className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 pt-0.5"
           >
             {!isOnlyStandardVariant && (
               <div
                 data-testid={`card-variants-${product.id}`}
-                className={`flex flex-wrap items-center gap-1.5 rounded-lg transition-all ${
+                className={`flex flex-wrap items-center gap-1 sm:gap-1.5 rounded-lg transition-all ${
                   sizeError
                     ? 'ring-2 ring-red-500 bg-red-50/90 px-1.5 py-1'
                     : ''
@@ -330,7 +341,7 @@ function ShopProductCard({
               >
                 {(isNamedSizeDock || needsExplicitSize) && (
                   <span
-                    className={`text-[11.5px] font-semibold uppercase tracking-[0.06em] shrink-0 ${
+                    className={`hidden sm:inline text-[11px] font-semibold uppercase tracking-[0.06em] shrink-0 ${
                       sizeError ? 'text-red-600' : 'text-[#0A0A0A]/75'
                     }`}
                   >
@@ -346,7 +357,7 @@ function ShopProductCard({
                       aria-pressed={isActive}
                       data-testid={`card-variant-${product.id}-${variant}`}
                       onClick={() => onSelectVariant(variant)}
-                      className={`min-w-[32px] h-7 px-2 rounded-md text-[12px] font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      className={`min-w-[28px] sm:min-w-[30px] h-6.5 sm:h-7 px-1.5 sm:px-2 rounded-md text-[11px] sm:text-[12px] font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         isActive
                           ? 'border-[#01233E] bg-[#01233E] text-white'
                           : sizeError
@@ -369,7 +380,7 @@ function ShopProductCard({
                 if (!inStock) return;
                 onQuickAdd(activeVariant);
               }}
-              className={`h-8 px-3.5 rounded-lg text-[12px] font-semibold transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1 ml-auto ${
+              className={`h-8 px-3 sm:px-3.5 rounded-lg text-[11.5px] sm:text-[12px] font-semibold transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1 ml-auto ${
                 !inStock
                   ? 'bg-[#E5E7EB] text-[#6B7280] cursor-not-allowed'
                   : isJustAdded
@@ -394,7 +405,7 @@ function ShopProductCard({
             <p
               role="alert"
               data-testid={`card-size-error-${product.id}`}
-              className="text-[12px] font-medium text-red-600"
+              className="text-[11.5px] sm:text-[12px] font-medium text-red-600"
             >
               Please select a size first.
             </p>
@@ -414,13 +425,31 @@ export function ShopPage({
   onOpenCart,
   onOpenProductPage,
   onActiveCategoryChange,
+  externalSearchQuery = '',
+  onExternalSearchQueryChange,
+  onGoHome,
 }: ShopPageProps) {
   const { content } = useCms();
-  const { title: shopTitle, categories: shopCategories, products: shopProducts } = content.shopPage;
-  const [activeCategory, setActiveCategory] = useState<ShopCategoryId | 'all'>('all');
-  const [priceRange, setPriceRange] = useState<PriceRangeFilter>('all');
+  const { categories: shopCategories, products: shopProducts } = content.shopPage;
+
+  const priceBounds = useMemo(() => getCatalogPriceBounds(shopProducts), [shopProducts]);
+  const collectionOptions = useMemo(
+    () => getOrderedCollectionOptions(shopCategories, shopProducts),
+    [shopCategories, shopProducts]
+  );
+  const sizeOptions = useMemo(() => getSizeOptionCounts(shopProducts), [shopProducts]);
+
+  const [selectedCategories, setSelectedCategories] = useState<ShopCategoryId[]>([]);
+  const [inStockOnly, setInStockOnly] = useState(false);
+  const [selectedSizes, setSelectedSizes] = useState<string[]>([]);
+  const [priceRangeState, setPriceRangeState] = useState<{ min: number; max: number }>(() =>
+    getCatalogPriceBounds(shopProducts)
+  );
   const [sortBy, setSortBy] = useState<SortOption>('featured');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(externalSearchQuery);
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
+  const [mobileDraft, setMobileDraft] = useState<ShopFilterState | null>(null);
+
   const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
   const [activeSizeWarningId, setActiveSizeWarningId] = useState<string | null>(null);
   const [quickViewSizeError, setQuickViewSizeError] = useState(false);
@@ -429,6 +458,34 @@ export function ShopPage({
   const [recentlyAddedId, setRecentlyAddedId] = useState<string | null>(null);
   const [quickViewProduct, setQuickViewProduct] = useState<ShopProduct | null>(null);
   const [quickViewQuantity, setQuickViewQuantity] = useState(1);
+
+  // Sync external search query pushed from Header search modal
+  useEffect(() => {
+    setSearchQuery(externalSearchQuery);
+  }, [externalSearchQuery]);
+
+  // Keep price range clamped inside real catalog bounds when CMS catalog updates
+  useEffect(() => {
+    setPriceRangeState((prev) => {
+      if (prev.min === 0 && prev.max === 0) return priceBounds;
+      const next = clampPriceRange(prev.min, prev.max, priceBounds);
+      if (prev.min === next.min && prev.max === next.max) return prev;
+      return next;
+    });
+  }, [priceBounds.min, priceBounds.max]);
+
+  const filterState: ShopFilterState = useMemo(
+    () => ({
+      categories: selectedCategories,
+      inStockOnly,
+      sizes: selectedSizes,
+      priceMin: priceRangeState.min,
+      priceMax: priceRangeState.max,
+      sortBy,
+      searchQuery,
+    }),
+    [selectedCategories, inStockOnly, selectedSizes, priceRangeState, sortBy, searchQuery]
+  );
 
   const clearSizeWarning = () => {
     if (sizeWarningTimerRef.current !== null) {
@@ -468,13 +525,13 @@ export function ShopPage({
 
   useEffect(() => {
     if (!onActiveCategoryChange) return;
-    if (activeCategory === 'all') {
+    if (selectedCategories.length !== 1) {
       onActiveCategoryChange(null);
       return;
     }
-    const matched = shopCategories.find((c) => c.id === activeCategory);
+    const matched = shopCategories.find((c) => c.id === selectedCategories[0]);
     onActiveCategoryChange(matched?.label ?? null);
-  }, [activeCategory, shopCategories, onActiveCategoryChange]);
+  }, [selectedCategories, shopCategories, onActiveCategoryChange]);
 
   useEffect(() => {
     if (!onActiveCategoryChange) return;
@@ -482,17 +539,108 @@ export function ShopPage({
   }, [onActiveCategoryChange]);
 
   const prefersReducedMotion = Boolean(useReducedMotion());
-  const { triggerTransition } = usePageTransition();
   const { scrollTo } = useSmoothScroll();
 
-  const handleCategoryTabClick = (nextCategory: ShopCategoryId | 'all') => {
-    if (nextCategory === activeCategory) return;
+  const handleToggleCategory = (categoryId: ShopCategoryId | 'all') => {
     clearSizeWarning();
-    triggerTransition(() => {
-      setActiveCategory(nextCategory);
-      scrollTo(0, { immediate: true });
-    });
+    if (categoryId === 'all') {
+      setSelectedCategories([]);
+      return;
+    }
+    setSelectedCategories((prev) =>
+      prev.includes(categoryId)
+        ? prev.filter((id) => id !== categoryId)
+        : [...prev, categoryId]
+    );
   };
+
+  const handleToggleSize = (size: string) => {
+    clearSizeWarning();
+    setSelectedSizes((prev) =>
+      prev.includes(size) ? prev.filter((s) => s !== size) : [...prev, size]
+    );
+  };
+
+  const handlePriceChange = (nextMin: number, nextMax: number) => {
+    clearSizeWarning();
+    setPriceRangeState(clampPriceRange(nextMin, nextMax, priceBounds));
+  };
+
+  const resetFilters = () => {
+    clearSizeWarning();
+    setSelectedCategories([]);
+    setInStockOnly(false);
+    setSelectedSizes([]);
+    setPriceRangeState({ min: priceBounds.min, max: priceBounds.max });
+    setSearchQuery('');
+    onExternalSearchQueryChange?.('');
+  };
+
+  const handleRemoveChip = (chip: ActiveFilterChip) => {
+    clearSizeWarning();
+    if (chip.kind === 'category') {
+      setSelectedCategories((prev) => prev.filter((id) => id !== chip.value));
+    } else if (chip.kind === 'inStock') {
+      setInStockOnly(false);
+    } else if (chip.kind === 'size') {
+      setSelectedSizes((prev) => prev.filter((s) => s !== chip.value));
+    } else if (chip.kind === 'price') {
+      setPriceRangeState({ min: priceBounds.min, max: priceBounds.max });
+    } else if (chip.kind === 'search') {
+      setSearchQuery('');
+      onExternalSearchQueryChange?.('');
+    }
+  };
+
+  const openMobileFilterDrawer = () => {
+    setMobileDraft({ ...filterState });
+    setMobileFilterOpen(true);
+  };
+
+  const closeMobileFilterDrawer = () => {
+    setMobileFilterOpen(false);
+    setMobileDraft(null);
+  };
+
+  const applyMobileDraft = () => {
+    if (mobileDraft) {
+      clearSizeWarning();
+      setSelectedCategories(mobileDraft.categories);
+      setInStockOnly(mobileDraft.inStockOnly);
+      setSelectedSizes(mobileDraft.sizes);
+      setPriceRangeState(
+        clampPriceRange(mobileDraft.priceMin, mobileDraft.priceMax, priceBounds)
+      );
+      scrollTo(0, { immediate: true });
+    }
+    closeMobileFilterDrawer();
+  };
+
+  const clearMobileDraft = () => {
+    setMobileDraft((prev) =>
+      prev
+        ? {
+            ...prev,
+            categories: [],
+            inStockOnly: false,
+            sizes: [],
+            priceMin: priceBounds.min,
+            priceMax: priceBounds.max,
+            searchQuery: '',
+          }
+        : null
+    );
+  };
+
+  useEffect(() => {
+    if (!mobileFilterOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeMobileFilterDrawer();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileFilterOpen]);
+
   const { scrollY } = useScroll();
   const scrollVelocity = useVelocity(scrollY);
   const smoothVelocity = useSpring(scrollVelocity, {
@@ -512,18 +660,17 @@ export function ShopPage({
     onClearInitialProduct?.();
   }, [initialProductId, shopProducts, onClearInitialProduct]);
 
-  const dynamicPriceFilters = buildDynamicPriceFilters(shopProducts);
-  const activePriceFilter =
-    dynamicPriceFilters.find((pf) => pf.id === priceRange) ?? dynamicPriceFilters[0];
+  const visibleProducts = useMemo(
+    () => applyShopFilters(shopProducts, filterState, priceBounds),
+    [shopProducts, filterState, priceBounds]
+  );
 
-  const visibleProducts = queryProducts(shopProducts, {
-    category: activeCategory,
-    priceRange: activePriceFilter,
-    sortBy,
-    query: searchQuery,
-  });
+  const activeChips = useMemo(
+    () => buildActiveFilterChips(filterState, priceBounds, shopCategories),
+    [filterState, priceBounds, shopCategories]
+  );
 
-  const isGlobalPriceSorted = sortBy === 'price-asc' || sortBy === 'price-desc';
+  const activeFilterCount = countActiveFilters(filterState, priceBounds);
 
   const getActiveVariant = (product: ShopProduct) => {
     const picked = selectedVariants[product.id];
@@ -538,12 +685,19 @@ export function ShopPage({
 
   const handleSelectVariant = (productId: string, variant: string) => {
     setSelectedVariants((prev) => ({ ...prev, [productId]: variant }));
-    if (activeSizeWarningId === productId || (quickViewProduct?.id === productId && quickViewSizeError)) {
+    if (
+      activeSizeWarningId === productId ||
+      (quickViewProduct?.id === productId && quickViewSizeError)
+    ) {
       clearSizeWarning();
     }
   };
 
-  const handleQuickAdd = (product: ShopProduct, quantity = 1, explicitVariant?: string): boolean => {
+  const handleQuickAdd = (
+    product: ShopProduct,
+    quantity = 1,
+    explicitVariant?: string
+  ): boolean => {
     if (!isProductInStock(product)) return false;
     const variant = explicitVariant ?? getActiveVariant(product);
     if (requiresExplicitSizeSelection(product) && !variant) {
@@ -571,14 +725,6 @@ export function ShopPage({
     return true;
   };
 
-  const resetFilters = () => {
-    clearSizeWarning();
-    setActiveCategory('all');
-    setPriceRange('all');
-    setSortBy('featured');
-    setSearchQuery('');
-  };
-
   useEffect(() => {
     if (!quickViewProduct) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -588,162 +734,102 @@ export function ShopPage({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [quickViewProduct]);
 
-  const categoriesToDisplay =
-    activeCategory === 'all'
-      ? shopCategories
-      : shopCategories.filter((cat) => cat.id === activeCategory);
+  const resultSummaryText = `Showing ${visibleProducts.length} of ${shopProducts.length} product${
+    shopProducts.length === 1 ? '' : 's'
+  }`;
 
   return (
-    <main className="w-full bg-[#F5F4F0] text-[#0A0A0A] pt-20 md:pt-28 pb-24">
-      <div className="max-w-[1240px] mx-auto px-5 sm:px-8 lg:px-10">
-        {/* Storefront Title Header Row (SRIFUL Showcase Architecture, PADELON Font Preserved) */}
-        <motion.div
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-          className="flex flex-col sm:flex-row sm:items-end justify-between gap-4"
-        >
-          <div className="flex flex-wrap items-baseline gap-3.5">
-            <h1 className="text-[44px] sm:text-[56px] lg:text-[68px] font-medium leading-[0.98] tracking-[-0.03em] text-[#0A0A0A]">
-              {shopTitle}
-            </h1>
-            <span
-              data-testid="product-count-badge"
-              className="inline-flex items-center px-2.5 py-1 rounded-md bg-[#FFFE54] text-[#0A0A0A] text-[12px] font-semibold tracking-[0.04em] uppercase tabular-nums"
-            >
-              {visibleProducts.length} OF {shopProducts.length}
-            </span>
-          </div>
-
-          <button
-            type="button"
-            data-testid="open-cart-button"
-            onClick={onOpenCart}
-            className="inline-flex items-center self-start sm:self-auto gap-2.5 h-11 px-5 rounded-full bg-[#0A0A0A] hover:bg-[#01233E] text-white text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums"
+    <main className="w-full bg-[#F5F4F0] text-[#0A0A0A] pt-20 md:pt-[108px] pb-24">
+      <div className="max-w-[1280px] mx-auto px-4 sm:px-8 lg:px-10">
+        {/* Shopify-Style Two-Column Layout: Sticky Left Sidebar + Product Grid */}
+        <div className="flex flex-col lg:flex-row lg:items-start gap-7 lg:gap-9">
+          {/* Desktop Sticky Left Filter Sidebar (248px) — Minimal Dawn Style */}
+          <aside
+            aria-label="Product filters"
+            data-testid="shop-filter-sidebar"
+            className="hidden lg:block w-[248px] shrink-0 lg:sticky lg:top-24 self-start"
           >
-            <ShoppingBag className="w-4 h-4 text-[#FFFE54]" />
-            <span>Bag ({cartCount})</span>
-          </button>
-        </motion.div>
-
-        {/* Structured White Filter Box Card */}
-        <motion.section
-          aria-label="Product filters"
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.04, ease: [0.16, 1, 0.3, 1] }}
-          className="mt-5 rounded-2xl bg-white border border-black/8 p-5 sm:p-6 shadow-[0_2px_14px_rgba(0,0,0,0.03)] space-y-5"
-        >
-          {/* Row 1: Collection Tabs & Search */}
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
-            <div>
-              <span className="block text-[12px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A]/75 mb-2.5">
-                Collection
-              </span>
-              <div
-                role="tablist"
-                aria-label="Product categories"
-                className="flex flex-wrap items-center gap-2"
+            <div className="pb-4 border-b border-black/12">
+              <nav
+                aria-label="Breadcrumb"
+                className="flex items-center gap-1.5 text-[12.5px] text-[#595959]"
               >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeCategory === 'all'}
-                  onClick={() => handleCategoryTabClick('all')}
-                  className={`h-9 px-4 rounded-full text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    activeCategory === 'all'
-                      ? 'bg-[#FFFE54] text-[#0A0A0A] border border-transparent'
-                      : 'bg-white text-[#0A0A0A]/85 border border-black/20 hover:border-black/45'
-                  }`}
+                <a
+                  href="/"
+                  onClick={(e) => {
+                    if (onGoHome) {
+                      e.preventDefault();
+                      onGoHome();
+                    }
+                  }}
+                  className="hover:text-[#0A0A0A] transition-colors"
                 >
-                  All
-                </button>
-                {shopCategories.map((cat) => {
-                  const isSelected = activeCategory === cat.id;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={isSelected}
-                      onClick={() => handleCategoryTabClick(cat.id)}
-                      className={`h-9 px-4 rounded-full text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                        isSelected
-                          ? 'bg-[#FFFE54] text-[#0A0A0A] border border-transparent'
-                          : 'bg-white text-[#0A0A0A]/85 border border-black/20 hover:border-black/45'
-                      }`}
-                    >
-                      {cat.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="w-full lg:w-[270px]">
-              <label
-                htmlFor="shop-search-input"
-                className="block text-[12px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A]/75 mb-2.5"
+                  Home
+                </a>
+                <span aria-hidden="true" className="text-[#767676]">
+                  &gt;
+                </span>
+                <span className="text-[#333333]">Shop</span>
+              </nav>
+              <p
+                data-testid="sidebar-product-count"
+                className="mt-1.5 text-[13px] text-[#595959] tabular-nums"
               >
-                Search
-              </label>
-              <div className="relative">
-                <Search className="w-4 h-4 text-[#0A0A0A]/65 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id="shop-search-input"
-                  type="search"
-                  aria-label="Search sports products"
-                  placeholder="Search products..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full h-9 pl-9 pr-4 rounded-full bg-[#F8F8F6] text-[13.5px] text-[#0A0A0A] placeholder:text-[#0A0A0A]/60 border border-black/15 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Row 2: Dynamic Price Brackets & Sort Selector */}
-          <div className="pt-4 border-t border-black/6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div>
-              <span className="block text-[12px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A]/75 mb-2.5">
-                Price
-              </span>
-              <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Price filter">
-                {dynamicPriceFilters.map((pf) => {
-                  const isActive = activePriceFilter.id === pf.id;
-                  return (
-                    <button
-                      key={pf.id}
-                      type="button"
-                      data-testid={`price-filter-${pf.id}`}
-                      aria-pressed={isActive}
-                      onClick={() => setPriceRange(pf.id)}
-                      className={`h-9 px-4 rounded-full text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                        isActive
-                          ? 'bg-[#FFFE54] text-[#0A0A0A] border border-transparent'
-                          : 'bg-white text-[#0A0A0A]/85 border border-black/20 hover:border-black/45'
-                      }`}
-                    >
-                      {pf.label}
-                    </button>
-                  );
-                })}
-              </div>
+                {visibleProducts.length}{' '}
+                {visibleProducts.length === 1 ? 'product' : 'products'}
+              </p>
             </div>
 
-            <div className="sm:min-w-[200px]">
-              <label
-                htmlFor="shop-sort-select"
-                className="block text-[12px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A]/75 mb-2.5"
+            <ShopFilterControls
+              idPrefix="sidebar"
+              collections={collectionOptions}
+              sizeOptions={sizeOptions}
+              bounds={priceBounds}
+              state={filterState}
+              showClearButton={true}
+              onToggleCategory={handleToggleCategory}
+              onToggleInStockOnly={(checked) => {
+                clearSizeWarning();
+                setInStockOnly(checked);
+              }}
+              onToggleSize={handleToggleSize}
+              onPriceChange={handlePriceChange}
+              onClearAll={resetFilters}
+            />
+          </aside>
+
+          {/* Right Column: Toolbar + Active Filter Chips + Product Grid */}
+          <section id="shop-catalog" className="flex-1 min-w-0">
+            {/* Mobile Filter + Sort Single Row */}
+            <div className="flex lg:hidden items-center justify-between gap-3">
+              <button
+                type="button"
+                data-testid="mobile-filter-open-btn"
+                onClick={openMobileFilterDrawer}
+                className="flex-1 h-10 px-4 rounded-xl bg-white border border-black/15 hover:border-[#01233E] text-[13.5px] font-medium text-[#0A0A0A] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
-                Sort
-              </label>
-              <div className="relative">
+                <SlidersHorizontal className="w-4 h-4 text-[#01233E]" />
+                <span>Filter</span>
+                {activeFilterCount > 0 && (
+                  <span
+                    data-testid="mobile-filter-count-badge"
+                    className="inline-flex items-center justify-center min-w-[19px] h-[19px] px-1 rounded-full bg-[#FFFE54] text-[#0A0A0A] text-[11px] font-bold tabular-nums"
+                  >
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+
+              <div className="relative flex-1">
+                <label htmlFor="mobile-shop-sort-select" className="sr-only">
+                  Sort products
+                </label>
                 <select
-                  id="shop-sort-select"
+                  id="mobile-shop-sort-select"
+                  data-testid="mobile-shop-sort-select"
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as SortOption)}
-                  className="w-full h-9 pl-4 pr-9 rounded-full bg-white text-[13px] font-medium text-[#0A0A0A] border border-black/20 hover:border-black/45 appearance-none focus:outline-none focus:ring-2 focus:ring-[#01233E] cursor-pointer"
+                  className="w-full h-10 pl-3.5 pr-9 rounded-xl bg-white text-[13.5px] font-medium text-[#0A0A0A] border border-black/15 hover:border-[#01233E] appearance-none focus:outline-none focus:ring-2 focus:ring-[#01233E]/25 cursor-pointer"
                 >
                   {SORT_OPTIONS.map((opt) => (
                     <option key={opt.id} value={opt.id}>
@@ -751,197 +837,274 @@ export function ShopPage({
                     </option>
                   ))}
                 </select>
-                <ChevronDown className="w-4 h-4 text-[#0A0A0A]/75 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
+                <ChevronDown className="w-4 h-4 text-[#0A0A0A]/75 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
               </div>
             </div>
-          </div>
-        </motion.section>
 
-        {/* Separated Category Product Showcase Sections */}
-        <section id="shop-catalog" className="mt-8 md:mt-9">
-          {visibleProducts.length === 0 ? (
-            <div className="rounded-3xl bg-white border border-black/8 py-20 px-6 text-center">
-              <h3 className="text-[24px] font-medium tracking-[-0.02em]">
-                No matching products found
-              </h3>
-              <p className="mt-2 text-[14px] text-[#0A0A0A]/60">
-                Try adjusting your price range, search query, or switching to All collections.
+            {/* Desktop Result Count + Sort Row */}
+            <div className="hidden lg:flex items-center justify-between gap-4">
+              <p
+                data-testid="product-count-badge"
+                className="text-[14px] font-medium text-[#0A0A0A]/75 tabular-nums"
+              >
+                {resultSummaryText}
               </p>
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="mt-6 h-10 px-6 rounded-full bg-[#FFFE54] hover:bg-[#FFFE54] text-[#0A0A0A] text-[13px] font-medium transition-colors cursor-pointer"
-              >
-                Reset All Filters
-              </button>
-            </div>
-          ) : (
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={`${activeCategory}-${priceRange}-${sortBy}-${searchQuery.trim()}`}
-                initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={prefersReducedMotion ? undefined : { opacity: 0, y: -6 }}
-                transition={
-                  prefersReducedMotion
-                    ? { duration: 0 }
-                    : { duration: 0.24, ease: [0.16, 1, 0.3, 1] }
-                }
-                className="space-y-14 md:space-y-18"
-              >
-                {isGlobalPriceSorted ? (
-                  <section
-                    aria-label="Sorted products"
-                    data-testid="shop-sorted-grid"
+
+              <div className="flex items-center gap-2.5">
+                <label
+                  htmlFor="shop-sort-select"
+                  className="text-[13px] font-medium text-[#0A0A0A]/70 whitespace-nowrap"
+                >
+                  Sort by
+                </label>
+                <div className="relative min-w-[196px]">
+                  <select
+                    id="shop-sort-select"
+                    data-testid="shop-sort-select"
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as SortOption)}
+                    className="w-full h-9.5 pl-3.5 pr-9 rounded-xl bg-white text-[13.5px] font-medium text-[#0A0A0A] border border-black/15 hover:border-[#01233E] appearance-none focus:outline-none focus:ring-2 focus:ring-[#01233E]/25 cursor-pointer"
                   >
-                    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-black/10">
-                      <div className="flex items-baseline gap-3">
-                        <h2 className="text-[26px] sm:text-[32px] font-medium leading-[1.1] tracking-[-0.025em] text-[#0A0A0A]">
-                          {activeCategory === 'all'
-                            ? 'All Products'
-                            : shopCategories.find((c) => c.id === activeCategory)?.label ?? 'Products'}
-                        </h2>
-                        <span className="text-[13px] font-medium text-[#0A0A0A]/70 tabular-nums">
-                          {visibleProducts.length} item{visibleProducts.length === 1 ? '' : 's'}
-                        </span>
-                      </div>
-                      <p className="text-[14px] text-[#0A0A0A]/75">
-                        Sorted by price: {sortBy === 'price-asc' ? 'low to high' : 'high to low'}
-                      </p>
-                    </div>
+                    {SORT_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-[#0A0A0A]/75 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+                </div>
+              </div>
+            </div>
 
-                    <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-7 gap-y-10">
-                      {visibleProducts.map((product, index) => {
-                        const categoryLabel =
-                          shopCategories.find((c) => c.id === product.category)?.label ??
-                          product.category;
-                        return (
-                          <ShopProductCard
-                            key={product.id}
-                            product={product}
-                            categoryLabel={categoryLabel}
-                            cardIndex={index}
-                            isTopPriorityRow={index < 3}
-                            activeVariant={getActiveVariant(product)}
-                            sizeError={activeSizeWarningId === product.id}
-                            isHovered={hoveredProductId === product.id}
-                            isJustAdded={recentlyAddedId === product.id}
-                            smoothVelocity={smoothVelocity}
-                            reducedMotion={prefersReducedMotion}
-                            promotions={content.promotions}
-                            onHoverChange={(hovered) => {
-                              if (hovered) {
-                                setHoveredProductId(product.id);
-                                if (activeSizeWarningId && activeSizeWarningId !== product.id) {
-                                  clearSizeWarning();
-                                }
-                              } else {
-                                setHoveredProductId((curr) =>
-                                  curr === product.id ? null : curr
-                                );
-                                if (activeSizeWarningId === product.id) {
-                                  clearSizeWarning();
-                                }
-                              }
-                            }}
-                            onSelectVariant={(variant) =>
-                              handleSelectVariant(product.id, variant)
-                            }
-                            onQuickAdd={(variant) =>
-                              handleQuickAdd(product, 1, variant)
-                            }
-                            onOpenQuickView={() => {
-                              clearSizeWarning();
-                              setQuickViewQuantity(1);
-                              setQuickViewProduct(product);
-                            }}
-                          />
-                        );
-                      })}
-                    </div>
-                  </section>
-                ) : (
-                  categoriesToDisplay.map((category, catIndex) => {
-                    const items = visibleProducts.filter((p) => p.category === category.id);
-                    if (items.length === 0) return null;
+            {/* Mobile Result Count */}
+            <p
+              data-testid="mobile-product-count"
+              className="mt-3 lg:hidden text-[13px] font-medium text-[#0A0A0A]/70 tabular-nums"
+            >
+              {resultSummaryText}
+            </p>
 
-                    return (
-                      <section
-                        key={category.id}
-                        aria-labelledby={`cat-heading-${category.id}`}
-                        data-testid={`shop-section-${category.id}`}
-                      >
-                        {/* Clean Separated Category Header */}
-                        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-black/10">
-                          <div className="flex items-baseline gap-3">
-                            <span className="text-[13px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A]/70 tabular-nums">
-                              {category.number}
-                            </span>
-                            <h2
-                              id={`cat-heading-${category.id}`}
-                              className="text-[26px] sm:text-[32px] font-medium leading-[1.1] tracking-[-0.025em] text-[#0A0A0A]"
-                            >
-                              {category.label}
-                            </h2>
-                          </div>
-                          <p className="text-[14px] text-[#0A0A0A]/75 max-w-[420px]">
-                            {category.description}
-                          </p>
-                        </div>
-
-                        {/* 3-Column Portrait Showcase Grid */}
-                        <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-7 gap-y-10">
-                          {items.map((product, index) => (
-                            <ShopProductCard
-                              key={product.id}
-                              product={product}
-                              categoryLabel={category.label}
-                              cardIndex={index}
-                              isTopPriorityRow={catIndex === 0 && index < 3}
-                              activeVariant={getActiveVariant(product)}
-                              sizeError={activeSizeWarningId === product.id}
-                              isHovered={hoveredProductId === product.id}
-                              isJustAdded={recentlyAddedId === product.id}
-                              smoothVelocity={smoothVelocity}
-                              reducedMotion={prefersReducedMotion}
-                              promotions={content.promotions}
-                              onHoverChange={(hovered) => {
-                                if (hovered) {
-                                  setHoveredProductId(product.id);
-                                  if (activeSizeWarningId && activeSizeWarningId !== product.id) {
-                                    clearSizeWarning();
-                                  }
-                                } else {
-                                  setHoveredProductId((curr) =>
-                                    curr === product.id ? null : curr
-                                  );
-                                  if (activeSizeWarningId === product.id) {
-                                    clearSizeWarning();
-                                  }
-                                }
-                              }}
-                              onSelectVariant={(variant) =>
-                                handleSelectVariant(product.id, variant)
-                              }
-                              onQuickAdd={(variant) =>
-                                handleQuickAdd(product, 1, variant)
-                              }
-                              onOpenQuickView={() => {
-                                clearSizeWarning();
-                                setQuickViewQuantity(1);
-                                setQuickViewProduct(product);
-                              }}
-                            />
-                          ))}
-                        </div>
-                      </section>
-                    );
-                  })
+            {/* Removable Active Filter Chips */}
+            {activeChips.length > 0 && (
+              <div
+                data-testid="active-filter-chips"
+                className="mt-3.5 flex flex-wrap items-center gap-2"
+              >
+                {activeChips.map((chip) => (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    data-testid={`filter-chip-${chip.key}`}
+                    onClick={() => handleRemoveChip(chip)}
+                    aria-label={`Remove filter ${chip.label}`}
+                    className="inline-flex items-center gap-1.5 h-7.5 pl-3 pr-2 rounded-full bg-white border border-black/15 hover:border-[#01233E] hover:bg-[#01233E] hover:text-white text-[12px] font-medium text-[#0A0A0A] transition-colors cursor-pointer"
+                  >
+                    <span>{chip.label}</span>
+                    <X className="w-3.5 h-3.5 shrink-0 opacity-75" aria-hidden="true" />
+                  </button>
+                ))}
+                {activeChips.length > 1 && (
+                  <button
+                    type="button"
+                    data-testid="chips-clear-all"
+                    onClick={resetFilters}
+                    className="text-[12px] font-medium text-[#01233E] hover:underline px-1.5 cursor-pointer"
+                  >
+                    Clear all
+                  </button>
                 )}
-              </motion.div>
-            </AnimatePresence>
+              </div>
+            )}
+
+            {/* Unified Product Grid (2 cols mobile, 3 cols desktop) */}
+            <div className="mt-5">
+              {visibleProducts.length === 0 ? (
+                <div
+                  data-testid="shop-empty-state"
+                  className="rounded-3xl bg-white border border-black/8 py-20 px-6 text-center"
+                >
+                  <h3 className="text-[22px] sm:text-[24px] font-medium tracking-[-0.02em]">
+                    No matching products found
+                  </h3>
+                  <p className="mt-2 text-[14px] text-[#0A0A0A]/65">
+                    Try adjusting your collection, size, availability, or price range filters.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="mt-6 h-10 px-6 rounded-full bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A] text-[13px] font-medium transition-colors cursor-pointer"
+                  >
+                    Clear all filters
+                  </button>
+                </div>
+              ) : (
+                <div
+                  data-testid="shop-product-grid"
+                  className="grid grid-cols-2 lg:grid-cols-3 gap-x-3.5 sm:gap-x-6 gap-y-7 sm:gap-y-10"
+                >
+                  {visibleProducts.map((product, index) => {
+                    const categoryLabel =
+                      shopCategories.find((c) => c.id === product.category)?.label ??
+                      product.category;
+                    return (
+                      <ShopProductCard
+                        key={product.id}
+                        product={product}
+                        categoryLabel={categoryLabel}
+                        cardIndex={index}
+                        isTopPriorityRow={index < 3}
+                        activeVariant={getActiveVariant(product)}
+                        sizeError={activeSizeWarningId === product.id}
+                        isHovered={hoveredProductId === product.id}
+                        isJustAdded={recentlyAddedId === product.id}
+                        smoothVelocity={smoothVelocity}
+                        reducedMotion={prefersReducedMotion}
+                        promotions={content.promotions}
+                        onHoverChange={(hovered) => {
+                          if (hovered) {
+                            setHoveredProductId(product.id);
+                            if (activeSizeWarningId && activeSizeWarningId !== product.id) {
+                              clearSizeWarning();
+                            }
+                          } else {
+                            setHoveredProductId((curr) =>
+                              curr === product.id ? null : curr
+                            );
+                            if (activeSizeWarningId === product.id) {
+                              clearSizeWarning();
+                            }
+                          }
+                        }}
+                        onSelectVariant={(variant) =>
+                          handleSelectVariant(product.id, variant)
+                        }
+                        onQuickAdd={(variant) =>
+                          handleQuickAdd(product, 1, variant)
+                        }
+                        onOpenQuickView={() => {
+                          clearSizeWarning();
+                          setQuickViewQuantity(1);
+                          setQuickViewProduct(product);
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+
+        {/* Mobile Slide-In Filter Drawer */}
+        {typeof document !== 'undefined' &&
+          createPortal(
+            <AnimatePresence>
+              {mobileFilterOpen && mobileDraft && (
+                <div
+                  className="fixed inset-0 z-[70] flex lg:hidden"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Filter products"
+                  data-testid="mobile-filter-drawer"
+                >
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.2 }}
+                    onClick={closeMobileFilterDrawer}
+                    className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+                  />
+
+                  <motion.div
+                    initial={{ x: '-100%' }}
+                    animate={{ x: 0 }}
+                    exit={{ x: '-100%' }}
+                    transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                    className="relative z-10 w-[86%] max-w-[340px] h-full bg-white text-[#0A0A0A] shadow-2xl flex flex-col"
+                  >
+                    <div className="px-5 py-4 border-b border-black/10 flex items-center justify-between">
+                      <h2 className="text-[17px] font-semibold tracking-[-0.02em]">
+                        Filters
+                      </h2>
+                      <button
+                        type="button"
+                        aria-label="Close filters"
+                        onClick={closeMobileFilterDrawer}
+                        className="w-9 h-9 rounded-full bg-[#F4F6F8] hover:bg-black/10 flex items-center justify-center cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto px-5 py-2">
+                      <ShopFilterControls
+                        idPrefix="drawer"
+                        collections={collectionOptions}
+                        sizeOptions={sizeOptions}
+                        bounds={priceBounds}
+                        state={mobileDraft}
+                        showClearButton={false}
+                        onToggleCategory={(catId) => {
+                          setMobileDraft((prev) => {
+                            if (!prev) return prev;
+                            if (catId === 'all') return { ...prev, categories: [] };
+                            const next = prev.categories.includes(catId)
+                              ? prev.categories.filter((id) => id !== catId)
+                              : [...prev.categories, catId];
+                            return { ...prev, categories: next };
+                          });
+                        }}
+                        onToggleInStockOnly={(checked) => {
+                          setMobileDraft((prev) =>
+                            prev ? { ...prev, inStockOnly: checked } : prev
+                          );
+                        }}
+                        onToggleSize={(size) => {
+                          setMobileDraft((prev) => {
+                            if (!prev) return prev;
+                            const next = prev.sizes.includes(size)
+                              ? prev.sizes.filter((s) => s !== size)
+                              : [...prev.sizes, size];
+                            return { ...prev, sizes: next };
+                          });
+                        }}
+                        onPriceChange={(nextMin, nextMax) => {
+                          const clamped = clampPriceRange(nextMin, nextMax, priceBounds);
+                          setMobileDraft((prev) =>
+                            prev
+                              ? { ...prev, priceMin: clamped.min, priceMax: clamped.max }
+                              : prev
+                          );
+                        }}
+                        onClearAll={clearMobileDraft}
+                      />
+                    </div>
+
+                    <div className="px-5 py-4 border-t border-black/10 bg-[#FAF9F6] flex items-center gap-3">
+                      <button
+                        type="button"
+                        data-testid="mobile-filter-clear-btn"
+                        onClick={clearMobileDraft}
+                        className="flex-1 h-11 rounded-xl border border-black/15 bg-white text-[13.5px] font-medium text-[#0A0A0A] hover:border-[#01233E] transition-colors cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="mobile-filter-apply-btn"
+                        onClick={applyMobileDraft}
+                        className="flex-1 h-11 rounded-xl bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A] text-[13.5px] font-semibold transition-colors cursor-pointer tabular-nums"
+                      >
+                        Apply ({applyShopFilters(shopProducts, mobileDraft, priceBounds).length})
+                      </button>
+                    </div>
+                  </motion.div>
+                </div>
+              )}
+            </AnimatePresence>,
+            document.body
           )}
-        </section>
 
         {onAddBundleToCart && (content.promotions?.bundles?.length ?? 0) > 0 && (
           <StorefrontBundlesSection
