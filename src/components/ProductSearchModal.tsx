@@ -14,6 +14,39 @@ import {
 import type { CartItem } from '../data/shopData';
 import { resolveEffectiveProductPricing } from '../data/promotionsLogic';
 import { buildProductImageAlt } from '../data/pageSeo';
+import { requiresExplicitSizeSelection } from '../data/productReviewsLogic';
+
+const SIZE_VARIANT_ORDER = [
+  'xxs',
+  'xs',
+  's',
+  'm',
+  'l',
+  'xl',
+  'xxl',
+  'xxxl',
+  '2xl',
+  '3xl',
+  '4xl',
+  'small',
+  'medium',
+  'large',
+];
+
+function getSmallestVariant(variants: readonly string[]): string | undefined {
+  if (variants.length === 0) return undefined;
+  let best = variants[0];
+  let bestRank = SIZE_VARIANT_ORDER.indexOf(best.trim().toLowerCase());
+  for (let i = 1; i < variants.length; i += 1) {
+    const candidate = variants[i];
+    const rank = SIZE_VARIANT_ORDER.indexOf(candidate.trim().toLowerCase());
+    if (rank !== -1 && (bestRank === -1 || rank < bestRank)) {
+      best = candidate;
+      bestRank = rank;
+    }
+  }
+  return best;
+}
 
 interface ProductSearchModalProps {
   isOpen: boolean;
@@ -44,13 +77,37 @@ export function ProductSearchModal({
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<ShopCategoryId | 'all'>('all');
   const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
+  const [activeSizeWarningId, setActiveSizeWarningId] = useState<string | null>(null);
+  const sizeWarningTimerRef = useRef<number | null>(null);
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   const inputRef = useRef<HTMLInputElement | null>(null);
 
+  const clearSizeWarning = () => {
+    if (sizeWarningTimerRef.current !== null) {
+      window.clearTimeout(sizeWarningTimerRef.current);
+      sizeWarningTimerRef.current = null;
+    }
+    setActiveSizeWarningId(null);
+  };
+
+  const showSizeWarning = (productId: string) => {
+    if (sizeWarningTimerRef.current !== null) {
+      window.clearTimeout(sizeWarningTimerRef.current);
+    }
+    setActiveSizeWarningId(productId);
+    sizeWarningTimerRef.current = window.setTimeout(() => {
+      sizeWarningTimerRef.current = null;
+      setActiveSizeWarningId(null);
+    }, 4000);
+  };
+
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      clearSizeWarning();
+      return;
+    }
     const focusTimer = setTimeout(() => {
       inputRef.current?.focus();
     }, 60);
@@ -67,15 +124,35 @@ export function ProductSearchModal({
     };
   }, [isOpen, onClose]);
 
+  useEffect(() => {
+    return () => {
+      if (sizeWarningTimerRef.current !== null) {
+        window.clearTimeout(sizeWarningTimerRef.current);
+        sizeWarningTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const results = filterProducts(products, category, query);
   const totals = calculateCartTotals(cart);
 
-  const getActiveVariant = (product: ShopProduct) =>
-    selectedVariants[product.id] ?? product.variants[0] ?? 'Standard';
+  const getSelectedVariant = (product: ShopProduct): string => {
+    const picked = selectedVariants[product.id];
+    if (picked && product.variants.includes(picked)) {
+      return picked;
+    }
+    return '';
+  };
 
   const handleAdd = (product: ShopProduct) => {
     if (!isProductInStock(product)) return;
-    const variant = getActiveVariant(product);
+    const picked = getSelectedVariant(product);
+    if (requiresExplicitSizeSelection(product) && !picked) {
+      showSizeWarning(product.id);
+      return;
+    }
+    clearSizeWarning();
+    const variant = picked || (product.variants[0] ?? 'Standard');
     const pricing = resolveEffectiveProductPricing(product, variant, content.promotions);
     onAddToCart(
       product,
@@ -243,10 +320,12 @@ export function ProductSearchModal({
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {results.map((product) => {
-                    const activeVariant = getActiveVariant(product);
+                    const selectedVariant = getSelectedVariant(product);
+                    const defaultPriceVariant = getSmallestVariant(product.variants);
+                    const sizeError = activeSizeWarningId === product.id;
                     const pricing = resolveEffectiveProductPricing(
                       product,
-                      activeVariant,
+                      selectedVariant || defaultPriceVariant,
                       content.promotions
                     );
                     const inStock = isProductInStock(product);
@@ -334,23 +413,33 @@ export function ProductSearchModal({
                           </div>
 
                           {/* Variant Options */}
-                          <div className="flex flex-wrap gap-1">
+                          <div
+                            className={`flex flex-wrap gap-1 rounded-lg transition-all ${
+                              sizeError ? 'ring-2 ring-red-500 bg-red-50/90 p-1 -m-1' : ''
+                            }`}
+                          >
                             {product.variants.map((variant) => {
-                              const selected = activeVariant === variant;
+                              const selected = selectedVariant === variant;
                               return (
                                 <button
                                   key={variant}
                                   type="button"
-                                  onClick={() =>
+                                  aria-pressed={selected}
+                                  onClick={() => {
                                     setSelectedVariants((prev) => ({
                                       ...prev,
                                       [product.id]: variant,
-                                    }))
-                                  }
+                                    }));
+                                    if (activeSizeWarningId === product.id) {
+                                      clearSizeWarning();
+                                    }
+                                  }}
                                   className={`px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                                     selected
                                       ? 'bg-[#01233E] text-white border-[#01233E]'
-                                      : 'bg-white text-[#0A0A0A]/75 border-black/15 hover:border-black/40'
+                                      : sizeError
+                                      ? 'bg-white text-[#0A0A0A] border-red-400 hover:border-[#01233E]'
+                                      : 'bg-white text-[#0A0A0A]/85 border-black/15 hover:border-[#01233E]'
                                   }`}
                                 >
                                   {variant}
@@ -358,6 +447,16 @@ export function ProductSearchModal({
                               );
                             })}
                           </div>
+
+                          {sizeError && (
+                            <p
+                              role="alert"
+                              data-testid={`search-size-error-${product.id}`}
+                              className="text-[11.5px] font-medium text-red-600"
+                            >
+                              Please select a size first.
+                            </p>
+                          )}
 
                           <div className="pt-1 flex items-center justify-between gap-2">
                             <button
