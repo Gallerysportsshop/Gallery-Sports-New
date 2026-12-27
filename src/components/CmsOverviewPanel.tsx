@@ -37,6 +37,7 @@ interface CmsOverviewPanelProps {
   adminProfile: AdminProfileOption;
   adminToken?: string;
   products: ShopProduct[];
+  categories?: { id: string; label: string }[];
   hubs?: HubLocation[];
   onChangeTimeframe: (next: TimeframeFilter) => void;
   onOpenOrders: () => void;
@@ -50,6 +51,7 @@ export function CmsOverviewPanel({
   adminProfile,
   adminToken,
   products,
+  categories,
   hubs,
   onChangeTimeframe,
   onOpenOrders,
@@ -118,6 +120,7 @@ export function CmsOverviewPanel({
       <CmsAnalyticsPanel
         adminToken={adminToken}
         products={products}
+        categories={categories}
         hubs={activeHubs}
         timeframe={timeframe}
         onChangeTimeframe={onChangeTimeframe}

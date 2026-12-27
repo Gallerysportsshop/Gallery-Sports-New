@@ -40,6 +40,7 @@ export interface CoreOrderConfirmation {
   email: string;
   phone?: string;
   address: string;
+  area?: string;
   city: string;
   paymentMethod: 'card' | 'cod';
   items: CoreOrderItem[];
@@ -142,7 +143,6 @@ export type OrderDeliveryMethod =
 
 export type ShippingCarrierName =
   | 'Pathao Parcel'
-  | 'Steadfast Standard'
   | 'RedX Standard';
 
 export type ShippingLabelStatus =

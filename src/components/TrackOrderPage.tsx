@@ -31,6 +31,43 @@ export function TrackOrderPage({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [trackedOrder, setTrackedOrder] = useState<CustomerOrderRecord | null>(null);
+  const [courierStatus, setCourierStatus] = useState<{
+    pathaoWebhookActive: boolean;
+    redxWebhookActive: boolean;
+  }>({
+    pathaoWebhookActive: true,
+    redxWebhookActive: false,
+  });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch('/api/logistics/public-status', {
+      signal: controller.signal,
+      cache: 'no-store',
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          pathaoWebhookActive?: boolean;
+          redxWebhookActive?: boolean;
+        };
+        setCourierStatus({
+          pathaoWebhookActive: Boolean(data.pathaoWebhookActive),
+          redxWebhookActive: Boolean(data.redxWebhookActive),
+        });
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+
+  const trackingDescription =
+    courierStatus.pathaoWebhookActive && courierStatus.redxWebhookActive
+      ? 'Enter your Order ID from checkout to check live fulfillment stages and Pathao or RedX delivery updates.'
+      : courierStatus.pathaoWebhookActive
+      ? 'Enter your Order ID from checkout to check fulfillment stages and live Pathao tracking updates. RedX live tracking is coming soon.'
+      : courierStatus.redxWebhookActive
+      ? 'Enter your Order ID from checkout to check fulfillment stages and live RedX tracking updates.'
+      : 'Enter your Order ID from checkout to check your current order fulfillment stage and delivery updates.';
 
   const runLookup = async (rawId: string, updateUrl = true) => {
     const cleaned = normalizeOrderId(rawId);
@@ -90,13 +127,21 @@ export function TrackOrderPage({
         >
           <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-white border border-black/10 text-[12px] font-medium text-[#0A0A0A]/80">
             <Truck className="w-3.5 h-3.5 text-[#01233E]" />
-            <span>Live Courier Updates</span>
+            <span>
+              {courierStatus.pathaoWebhookActive && courierStatus.redxWebhookActive
+                ? 'Live Courier Updates'
+                : courierStatus.pathaoWebhookActive
+                ? 'Live Pathao Tracking'
+                : courierStatus.redxWebhookActive
+                ? 'Live RedX Tracking'
+                : 'Order Status Tracking'}
+            </span>
           </span>
           <h1 className="mt-4 text-[36px] sm:text-[46px] font-medium leading-[1.08] tracking-[-0.03em] text-[#0A0A0A]">
             Track Your Order
           </h1>
           <p className="mt-3 text-[15px] leading-[1.55] text-[#0A0A0A]/65">
-            Enter your Order ID from checkout to check live fulfillment stages and Pathao or RedX delivery updates.
+            {trackingDescription}
           </p>
         </motion.div>
 

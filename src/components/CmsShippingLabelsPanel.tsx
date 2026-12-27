@@ -262,7 +262,7 @@ export function CmsShippingLabelsPanel({
             <CmsMetricCounter value={kpis.created30dCount} />
           </p>
           <p className="text-[11.5px] text-[#616161]">
-            Across Pathao, Steadfast &amp; RedX partners
+            Across Pathao &amp; RedX partners
           </p>
         </motion.div>
 
@@ -299,7 +299,11 @@ export function CmsShippingLabelsPanel({
           <p className="text-[22px] font-semibold text-[#1A1A1A] tabular-nums">
             <CmsMetricCounter value={kpis.readyToPrintCount} />
           </p>
-          <p className="text-[11.5px] text-[#616161]">Merul Badda batch awaiting pickup</p>
+          <p className="text-[11.5px] text-[#616161]">
+            {kpis.readyToPrintCount === 0
+              ? 'No labels queued yet'
+              : `${kpis.readyToPrintCount} queued for hub pickup`}
+          </p>
         </motion.div>
 
         <motion.div
@@ -396,10 +400,10 @@ export function CmsShippingLabelsPanel({
           <div className="py-14 text-center space-y-2">
             <Truck className="w-8 h-8 text-[#8A8A8A] mx-auto" />
             <p className="text-[14px] font-medium text-[#1A1A1A]">
-              No shipping labels in this view
+              {allLabels.length === 0 ? 'No labels queued yet' : 'No shipping labels in this view'}
             </p>
             <p className="text-[12px] text-[#616161]">
-              Dispatch orders to Pathao or RedX, or click "Create labels in bulk" above.
+              Dispatch orders to Pathao or RedX, or click &quot;Create labels in bulk&quot; above.
             </p>
           </div>
         ) : (

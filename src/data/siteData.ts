@@ -220,7 +220,7 @@ export const SITE_DATA: SiteContent = {
     {
       "id": "fast-cod-delivery",
       "title": "Nationwide COD",
-      "description": "Cash on Delivery across all 64 districts via Pathao & RedX with live order tracking inside your browser.",
+      "description": "Cash on Delivery across all 64 districts via Pathao & RedX with live order tracking for Pathao parcels.",
       "image": "/src/assets/images/padel_action_blur_1796308796512.jpg",
       "objectPosition": "center top"
     },
@@ -261,7 +261,7 @@ export const SITE_DATA: SiteContent = {
     {
       "number": "04",
       "title": "Track live to your door",
-      "description": "Follow every dispatch update via Pathao or RedX on our Track Order page until your parcel arrives.",
+      "description": "Follow live dispatch updates for Pathao parcels on our Track Order page. RedX live tracking coming soon.",
       "image": "/src/assets/images/padel_female_player_1796308797166.jpg",
       "objectPosition": "center center"
     }
@@ -853,7 +853,7 @@ export const SITE_DATA: SiteContent = {
         "id": "jatrabari-hub",
         "name": "Jatrabari Hub",
         "city": "Dhaka",
-        "address": "Jatrabi"
+        "address": "Jatrabari"
       },
       {
         "id": "merul-badda-hub",
@@ -1012,7 +1012,7 @@ export const SITE_DATA: SiteContent = {
         {
           "id": "cust-slide-3",
           "headline": "Fast Checkout.\nLive Tracking.\nDoorstep COD.",
-          "description": "Enjoy smooth delivery tracking with Pathao & RedX straight from our store to your door.",
+          "description": "Enjoy delivery via Pathao & RedX with live tracking for Pathao parcels straight to your door.",
           "image": "",
           "active": true
         }
@@ -1034,7 +1034,7 @@ export const SITE_DATA: SiteContent = {
         {
           "id": "admin-slide-2",
           "headline": "Pathao & RedX.\nUnified Logistics.\nLive Status.",
-          "description": "Monitor consignments, delivery exceptions, and webhook updates in real time across Bangladesh.",
+          "description": "Monitor consignments, delivery exceptions, and live Pathao webhook updates across Bangladesh.",
           "image": "",
           "active": true
         },

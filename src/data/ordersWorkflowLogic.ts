@@ -31,7 +31,7 @@ export interface OrdersKpiSummary {
   avgItemsPerOrder: string;
   unfulfilledCount: number;
   delivered7dCount: number;
-  deliveredSlaPercent: number;
+  deliveredSlaPercent: number | null;
 }
 
 export type DraftOrderStatus = 'Open' | 'Invoice sent' | 'Completed';
@@ -136,7 +136,6 @@ export const ORDER_CHANNELS: readonly OrderChannel[] = [
 
 export const SHIPPING_CARRIERS: readonly ShippingCarrierName[] = [
   'Pathao Parcel',
-  'Steadfast Standard',
   'RedX Standard',
 ] as const;
 
@@ -432,7 +431,7 @@ export function computeOrdersKpiSummary(
 
   const denominator = activeRecentCount > 0 ? activeRecentCount : orders.length;
   const deliveredSlaPercent =
-    denominator > 0 ? Math.min(100, Math.round((delivered7dCount / denominator) * 1000) / 10) : 100;
+    denominator > 0 ? Math.min(100, Math.round((delivered7dCount / denominator) * 1000) / 10) : null;
 
   return {
     ordersTodayCount,
@@ -987,7 +986,7 @@ export function buildBulkLabelInfoForOrder(
   const cleanId = normalizeOrderId(order.orderId);
   const isDhaka = order.city.trim().toLowerCase().includes('dhaka');
   const cost = isDhaka ? settings.insideDhakaRate : settings.outsideDhakaRate;
-  const prefix = carrier === 'Pathao Parcel' ? 'PTH' : carrier === 'Steadfast Standard' ? 'STF' : 'RDX';
+  const prefix = carrier === 'Pathao Parcel' ? 'PTH' : 'RDX';
   const digits = cleanId.replace(/[^0-9]/g, '') || String(4090 + seqIdx);
 
   return {

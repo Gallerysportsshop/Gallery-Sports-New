@@ -1651,6 +1651,19 @@ export function registerApiRoutes(
     });
   });
 
+  // Public read-only courier status flags (no credentials, secrets, or internal URLs)
+  app.get('/api/logistics/public-status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const pathao = logisticsConfigStore.getCarrierStatus('pathao');
+    const redx = logisticsConfigStore.getCarrierStatus('redx');
+    res.json({
+      pathaoActive: Boolean(pathao.active),
+      redxActive: Boolean(redx.active),
+      pathaoWebhookActive: Boolean(pathao.active && pathao.webhookConfigured),
+      redxWebhookActive: Boolean(redx.active && redx.webhookConfigured),
+    });
+  });
+
   // Protected Admin Portal -> Courier Logistics Configuration, Testing & Webhook Logs
   app.get('/api/admin/logistics/status', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');

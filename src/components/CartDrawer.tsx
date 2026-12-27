@@ -87,11 +87,27 @@ export function CartDrawer({
     email: initialContact?.email ?? '',
     phone: initialContact?.phone ?? '',
     address: initialContact?.address ?? '',
+    area: '',
     city: normalizeDistrictName(initialContact?.city ?? ''),
+    notes: '',
     paymentMethod: 'cod',
   });
   const [errors, setErrors] = useState<CheckoutFormErrors>({});
+  const [touchedFields, setTouchedFields] = useState<Partial<Record<keyof CheckoutFormErrors, boolean>>>({});
+  const [hasSubmitted, setHasSubmitted] = useState(false);
   const [stockError, setStockError] = useState<string | null>(null);
+
+  const resetValidationState = () => {
+    setErrors({});
+    setTouchedFields({});
+    setHasSubmitted(false);
+    setStockError(null);
+  };
+
+  const getVisibleError = (field: keyof CheckoutFormErrors): string | undefined => {
+    if (!touchedFields[field] && !hasSubmitted) return undefined;
+    return errors[field];
+  };
   const [couponInput, setCouponInput] = useState('');
   const [appliedCouponCode, setAppliedCouponCode] = useState('');
   const [couponServerUsage, setCouponServerUsage] = useState<{
@@ -114,7 +130,7 @@ export function CartDrawer({
     appliedCouponCode: appliedCouponCode || undefined,
     customerEmail: formValues.email,
     customerPhone: formValues.phone,
-    shippingFeeOverride: zoneShipping.fee,
+    shippingFeeOverride: zoneShipping.hasSelectedDistrict ? zoneShipping.fee : 0,
     existingOrders,
     serverUsageOverride: couponServerUsage,
   });
@@ -133,6 +149,7 @@ export function CartDrawer({
 
   useEffect(() => {
     if (!isOpen) {
+      resetValidationState();
       // Reset back to cart step if reopening after confirmation
       if (step === 'confirmed') {
         const t = setTimeout(() => {
@@ -258,22 +275,25 @@ export function CartDrawer({
 
   const handleFieldChange = (field: keyof CheckoutFormValues, value: string) => {
     setFormValues((prev) => ({ ...prev, [field]: value }));
-    setErrors((prev) => {
-      if (!prev[field as keyof CheckoutFormErrors]) return prev;
-      return {
+    const errorKey = field as keyof CheckoutFormErrors;
+    if (touchedFields[errorKey] || hasSubmitted) {
+      setErrors((prev) => ({
         ...prev,
-        [field]: validateCheckoutField(field, value),
-      };
-    });
+        [errorKey]: validateCheckoutField(field, value),
+      }));
+    }
   };
 
   const handleFieldBlur = (field: keyof CheckoutFormValues) => {
-    const fieldError = validateCheckoutField(field, formValues[field]);
-    setErrors((prev) => ({ ...prev, [field]: fieldError }));
+    const errorKey = field as keyof CheckoutFormErrors;
+    setTouchedFields((prev) => ({ ...prev, [errorKey]: true }));
+    const fieldError = validateCheckoutField(field, formValues[field] ?? '');
+    setErrors((prev) => ({ ...prev, [errorKey]: fieldError }));
   };
 
   const handlePlaceOrder = (e: React.FormEvent) => {
     e.preventDefault();
+    setHasSubmitted(true);
     const validation = validateCheckoutForm(formValues);
     if (!validation.isValid) {
       setErrors(validation.errors);
@@ -306,8 +326,10 @@ export function CartDrawer({
       email: formValues.email.trim(),
       phone: formValues.phone.trim(),
       address: formValues.address.trim(),
+      ...(formValues.area?.trim() ? { area: formValues.area.trim() } : {}),
       city: formValues.city.trim(),
-      paymentMethod: formValues.paymentMethod,
+      ...(formValues.notes?.trim() ? { notes: formValues.notes.trim() } : {}),
+      paymentMethod: 'cod',
       items: [...items],
       subtotal: summary.subtotal,
       shipping: summary.shipping,
@@ -328,7 +350,7 @@ export function CartDrawer({
     };
     setConfirmation(nextConfirmation);
     onOrderComplete?.(nextConfirmation);
-    setErrors({});
+    resetValidationState();
     handleRemoveCoupon();
     onClearCart();
     setStep('confirmed');
@@ -521,7 +543,9 @@ export function CartDrawer({
                   >
                     <p className="text-[13px] text-[#0A0A0A]/80 tabular-nums">
                       {!summary.freeShippingEnabled
-                        ? `Standard delivery fee: ${formatTakaPrice(summary.shipping)}`
+                        ? zoneShipping.hasSelectedDistrict
+                          ? `Delivery fee (${zoneShipping.zoneLabel}): ${formatTakaPrice(summary.shipping)}`
+                          : `Inside Dhaka: ${formatTakaPrice(effectiveShippingSettings.insideDhakaRate)} · Outside Dhaka: ${formatTakaPrice(effectiveShippingSettings.outsideDhakaRate)}`
                         : summary.isFreeShippingUnlocked
                         ? `Free Delivery unlocked (${formatTakaPrice(0)})!`
                         : `Add ${formatTakaPrice(summary.freeShippingRemaining)} more to unlock Free Delivery!`}
@@ -735,11 +759,15 @@ export function CartDrawer({
                       value={formValues.fullName}
                       onChange={(e) => handleFieldChange('fullName', e.target.value)}
                       onBlur={() => handleFieldBlur('fullName')}
-                      aria-invalid={Boolean(errors.fullName)}
-                      className="w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border border-black/5 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
+                      aria-invalid={getVisibleError('fullName') ? true : undefined}
+                      className={`w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border focus:outline-none focus:ring-2 ${
+                        getVisibleError('fullName')
+                          ? 'border-red-500 focus:ring-red-500'
+                          : 'border-black/5 focus:ring-[#01233E]'
+                      }`}
                     />
-                    {errors.fullName && (
-                      <p className="mt-1 text-[12px] text-red-600">{errors.fullName}</p>
+                    {getVisibleError('fullName') && (
+                      <p className="mt-1 text-[12px] text-red-600">{getVisibleError('fullName')}</p>
                     )}
                   </div>
 
@@ -755,12 +783,16 @@ export function CartDrawer({
                         value={formValues.email}
                         onChange={(e) => handleFieldChange('email', e.target.value)}
                         onBlur={() => handleFieldBlur('email')}
-                        aria-invalid={Boolean(errors.email)}
-                        className="w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border border-black/5 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
+                        aria-invalid={getVisibleError('email') ? true : undefined}
+                        className={`w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border focus:outline-none focus:ring-2 ${
+                          getVisibleError('email')
+                            ? 'border-red-500 focus:ring-red-500'
+                            : 'border-black/5 focus:ring-[#01233E]'
+                        }`}
                       />
-                      {errors.email && (
+                      {getVisibleError('email') && (
                         <p data-testid="checkout-email-error" className="mt-1 text-[12px] text-red-600">
-                          {errors.email}
+                          {getVisibleError('email')}
                         </p>
                       )}
                     </div>
@@ -777,12 +809,16 @@ export function CartDrawer({
                         value={formValues.phone}
                         onChange={(e) => handleFieldChange('phone', e.target.value)}
                         onBlur={() => handleFieldBlur('phone')}
-                        aria-invalid={Boolean(errors.phone)}
-                        className="w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border border-black/5 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
+                        aria-invalid={getVisibleError('phone') ? true : undefined}
+                        className={`w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border focus:outline-none focus:ring-2 ${
+                          getVisibleError('phone')
+                            ? 'border-red-500 focus:ring-red-500'
+                            : 'border-black/5 focus:ring-[#01233E]'
+                        }`}
                       />
-                      {errors.phone && (
+                      {getVisibleError('phone') && (
                         <p data-testid="checkout-phone-error" className="mt-1 text-[12px] text-red-600">
-                          {errors.phone}
+                          {getVisibleError('phone')}
                         </p>
                       )}
                     </div>
@@ -790,86 +826,110 @@ export function CartDrawer({
 
                   <div>
                     <label htmlFor="checkout-address" className="block text-[13px] font-medium mb-1.5">
-                      Delivery Address
+                      Full Street Address
                     </label>
                     <input
                       id="checkout-address"
                       type="text"
-                      placeholder="Street, apartment or club locker"
+                      placeholder="House, road, flat, or landmark"
                       value={formValues.address}
                       onChange={(e) => handleFieldChange('address', e.target.value)}
                       onBlur={() => handleFieldBlur('address')}
-                      aria-invalid={Boolean(errors.address)}
-                      className="w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border border-black/5 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
+                      aria-invalid={getVisibleError('address') ? true : undefined}
+                      className={`w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border focus:outline-none focus:ring-2 ${
+                        getVisibleError('address')
+                          ? 'border-red-500 focus:ring-red-500'
+                          : 'border-black/5 focus:ring-[#01233E]'
+                      }`}
                     />
-                    {errors.address && (
-                      <p className="mt-1 text-[12px] text-red-600">{errors.address}</p>
+                    {getVisibleError('address') && (
+                      <p className="mt-1 text-[12px] text-red-600">{getVisibleError('address')}</p>
                     )}
                   </div>
 
-                  <div>
-                    <label htmlFor="checkout-city" className="block text-[13px] font-medium mb-1.5">
-                      District
-                    </label>
-                    <select
-                      id="checkout-city"
-                      data-testid="checkout-district-select"
-                      value={formValues.city}
-                      onChange={(e) => handleFieldChange('city', e.target.value)}
-                      onBlur={() => handleFieldBlur('city')}
-                      aria-invalid={Boolean(errors.city)}
-                      className="w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border border-black/5 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
-                    >
-                      <option value="">Select your district</option>
-                      {districtOptions.map((district) => {
-                        const feeInfo = resolveZoneShippingFee(district, effectiveShippingSettings);
-                        return (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <label htmlFor="checkout-city" className="block text-[13px] font-medium mb-1.5">
+                        District / City
+                      </label>
+                      <select
+                        id="checkout-city"
+                        data-testid="checkout-district-select"
+                        value={formValues.city}
+                        onChange={(e) => handleFieldChange('city', e.target.value)}
+                        onBlur={() => handleFieldBlur('city')}
+                        aria-invalid={getVisibleError('city') ? true : undefined}
+                        className={`w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border focus:outline-none focus:ring-2 ${
+                          getVisibleError('city')
+                            ? 'border-red-500 focus:ring-red-500'
+                            : 'border-black/5 focus:ring-[#01233E]'
+                        }`}
+                      >
+                        <option value="">Select your district</option>
+                        {districtOptions.map((district) => (
                           <option key={district} value={district}>
-                            {district} ({feeInfo.zoneLabel} · {formatTakaPrice(feeInfo.fee)})
+                            {district}
                           </option>
-                        );
-                      })}
-                    </select>
-                    <p className="mt-1 text-[12px] text-[#0A0A0A]/70 tabular-nums">
-                      {zoneShipping.hasSelectedDistrict
-                        ? summary.isFreeShippingUnlocked
-                          ? `${zoneShipping.zoneLabel} zone · Free delivery unlocked (${formatTakaPrice(0)})`
-                          : `${zoneShipping.zoneLabel} delivery charge: ${formatTakaPrice(zoneShipping.fee)}`
-                        : `Inside Dhaka: ${formatTakaPrice(effectiveShippingSettings.insideDhakaRate)} · Outside Dhaka: ${formatTakaPrice(effectiveShippingSettings.outsideDhakaRate)}`}
-                    </p>
-                    {errors.city && (
-                      <p className="mt-1 text-[12px] text-red-600">{errors.city}</p>
-                    )}
+                        ))}
+                      </select>
+                      {getVisibleError('city') && (
+                        <p className="mt-1 text-[12px] text-red-600">{getVisibleError('city')}</p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label htmlFor="checkout-area" className="block text-[13px] font-medium mb-1.5">
+                        Zone / Area / Thana
+                      </label>
+                      <input
+                        id="checkout-area"
+                        data-testid="checkout-area-input"
+                        type="text"
+                        placeholder="e.g. Mirpur 10, Banani, Dhanmondi"
+                        value={formValues.area ?? ''}
+                        onChange={(e) => handleFieldChange('area', e.target.value)}
+                        onBlur={() => handleFieldBlur('area')}
+                        aria-invalid={getVisibleError('area') ? true : undefined}
+                        className={`w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border focus:outline-none focus:ring-2 ${
+                          getVisibleError('area')
+                            ? 'border-red-500 focus:ring-red-500'
+                            : 'border-black/5 focus:ring-[#01233E]'
+                        }`}
+                      />
+                      {getVisibleError('area') && (
+                        <p data-testid="checkout-area-error" className="mt-1 text-[12px] text-red-600">
+                          {getVisibleError('area')}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor="checkout-notes" className="block text-[13px] font-medium mb-1.5">
+                      Delivery Instruction / Note <span className="text-[#0A0A0A]/50 font-normal">(Optional)</span>
+                    </label>
+                    <input
+                      id="checkout-notes"
+                      data-testid="checkout-notes-input"
+                      type="text"
+                      placeholder="e.g. Call before arriving, leave at reception"
+                      value={formValues.notes ?? ''}
+                      onChange={(e) => handleFieldChange('notes', e.target.value)}
+                      className="w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border border-black/5 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
+                    />
                   </div>
 
                   <div>
                     <span className="block text-[13px] font-medium mb-2">Payment Method</span>
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 gap-2.5">
                       <button
                         type="button"
                         data-testid="payment-method-cod"
-                        aria-pressed={formValues.paymentMethod === 'cod'}
+                        aria-pressed={true}
                         onClick={() => handleFieldChange('paymentMethod', 'cod')}
-                        className={`h-11 rounded-xl text-[13px] font-medium border transition-colors cursor-pointer ${
-                          formValues.paymentMethod === 'cod'
-                            ? 'bg-[#01233E] text-white border-[#01233E]'
-                            : 'bg-[#F4F6F8] text-[#0A0A0A] border-black/10 hover:bg-black/5'
-                        }`}
+                        className="h-11 rounded-xl text-[13px] font-medium border bg-[#01233E] text-white border-[#01233E] cursor-pointer"
                       >
                         Cash on Delivery
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="payment-method-card"
-                        aria-pressed={formValues.paymentMethod === 'card'}
-                        onClick={() => handleFieldChange('paymentMethod', 'card')}
-                        className={`h-11 rounded-xl text-[13px] font-medium border transition-colors cursor-pointer ${
-                          formValues.paymentMethod === 'card'
-                            ? 'bg-[#01233E] text-white border-[#01233E]'
-                            : 'bg-[#F4F6F8] text-[#0A0A0A] border-black/10 hover:bg-black/5'
-                        }`}
-                      >
-                        Online Card
                       </button>
                     </div>
                   </div>
@@ -905,7 +965,7 @@ export function CartDrawer({
                         id="cart-coupon-input"
                         data-testid="coupon-code-input"
                         type="text"
-                        placeholder="Enter promo code (e.g. SAVE15)"
+                        placeholder="Promo code"
                         value={couponInput}
                         onChange={(e) => {
                           setCouponInput(e.target.value.toUpperCase());
@@ -980,7 +1040,9 @@ export function CartDrawer({
                           : 'Delivery'}
                       </span>
                       <span data-testid="cart-shipping-value">
-                        {summary.shipping === 0
+                        {!zoneShipping.hasSelectedDistrict && !summary.isFreeShippingUnlocked
+                          ? 'Select district'
+                          : summary.shipping === 0
                           ? `FREE (${formatTakaPrice(0)})`
                           : formatTakaPrice(summary.shipping)}
                       </span>
@@ -993,8 +1055,14 @@ export function CartDrawer({
 
                   {step === 'cart' ? (
                     <button
+                      key="proceed-to-checkout-btn"
                       type="button"
-                      onClick={() => setStep('checkout')}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        resetValidationState();
+                        setStep('checkout');
+                      }}
                       className="group w-full h-[52px] pl-5 pr-1.5 rounded-full bg-[#FFFE54] hover:bg-[#FFFE54] text-[#0A0A0A] text-[14px] font-medium flex items-center justify-between transition-colors cursor-pointer"
                     >
                       <span>Proceed to Checkout</span>
@@ -1004,11 +1072,16 @@ export function CartDrawer({
                     </button>
                   ) : (
                     <button
+                      key="complete-order-btn"
                       type="submit"
                       form="shop-checkout-form"
                       className="group w-full h-[52px] pl-5 pr-1.5 rounded-full bg-[#FFFE54] hover:bg-[#FFFE54] text-[#0A0A0A] text-[14px] font-medium flex items-center justify-between transition-colors cursor-pointer"
                     >
-                      <span>Complete Order · {formatTakaPrice(summary.total)}</span>
+                      <span>
+                        {zoneShipping.hasSelectedDistrict || summary.isFreeShippingUnlocked
+                          ? `Complete Order · ${formatTakaPrice(summary.total)}`
+                          : 'Complete Order'}
+                      </span>
                       <span className="w-10 h-10 rounded-full bg-[#0A0A0A] text-white flex items-center justify-center transition-transform duration-200 group-hover:translate-x-0.5">
                         <ArrowRight className="w-4 h-4" />
                       </span>

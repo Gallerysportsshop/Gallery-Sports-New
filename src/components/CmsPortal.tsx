@@ -2990,7 +2990,16 @@ export function CmsPortal({
                 className="w-full h-9 rounded-lg border border-black/[0.1] bg-[#FAFAFB] px-2.5 text-[13px] text-[#111111]"
               >
                 {!hasKnownCategory && (
-                  <option value={product.category}>{product.category}</option>
+                  <option value={product.category}>
+                    {content.shopPage.categories.find((c) => c.id === product.category)?.label ||
+                      (product.category === 'outdoor'
+                        ? 'Indoor Games'
+                        : product.category === 'indoor'
+                        ? 'Outdoor Games'
+                        : product.category === 'jersey'
+                        ? 'Clothing'
+                        : product.category)}
+                  </option>
                 )}
                 {content.shopPage.categories.map((cat) => (
                   <option key={cat.id} value={cat.id}>
@@ -4116,7 +4125,7 @@ export function CmsPortal({
         id: 'nav-team-roles',
         scope: 'customers',
         title: 'Team & Roles',
-        subtitle: 'Store owner & Co-owner Manager permission matrix',
+        subtitle: 'Store owner & Manager permission matrix',
         module: 'commerce',
         subtab: 'team-roles',
       },
@@ -4597,7 +4606,7 @@ export function CmsPortal({
             </div>
           )}
 
-          {/* Store / Admin Role Switcher Pill (Shoikot Store Owner vs Co-owner Manager) */}
+          {/* Store / Admin Role Switcher Pill */}
           <div className="relative">
             <button
               type="button"
@@ -4610,7 +4619,7 @@ export function CmsPortal({
             >
               <span className="hidden md:inline text-[12.5px] font-medium text-white truncate max-w-[140px]">
                 {activeRole === 'manager'
-                  ? sessionName?.trim() || peopleConfig.coOwner.name.trim() || 'Manager'
+                  ? sessionName?.trim() || 'Manager'
                   : `${safeBrandLabel}®`}
               </span>
               <span
@@ -4627,7 +4636,6 @@ export function CmsPortal({
                   : adminProfile.initials}
               </span>
             </button>
-
             <AnimatePresence>
               {profileMenuOpen && (
                 <motion.div
@@ -4641,7 +4649,6 @@ export function CmsPortal({
                   <p className="px-2.5 py-1.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#8A8A8A]">
                     {isRealOwner ? 'Active Admin Role' : 'Signed In As'}
                   </p>
-
                   {/* Store Owner (Only visible to real Owner sessions) */}
                   {isRealOwner && (
                     <button
@@ -4670,37 +4677,32 @@ export function CmsPortal({
                       )}
                     </button>
                   )}
-
-                  {/* Co-owner (Manager) / Signed-in Team Member */}
-                  <button
-                    type="button"
-                    data-testid="admin-role-option-manager"
-                    onClick={() => handleSwitchActiveRole('manager')}
-                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] text-left transition-colors cursor-pointer ${
-                      activeRole === 'manager' ? 'bg-[#F5F5F5]' : 'hover:bg-[#FAFAFA]'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-7 h-7 rounded-[7px] bg-[#E8F2FF] text-[#005BD3] text-[10.5px] font-bold flex items-center justify-center shrink-0">
-                        {sessionRole === 'viewer' ? 'VW' : 'MG'}
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block text-[12.5px] font-medium text-[#1A1A1A] truncate">
-                          {isRealOwner
-                            ? peopleConfig.coOwner.name.trim() || 'Co-owner'
-                            : sessionName?.trim() || adminEmail || 'Manager'}
+                  {/* Signed-in invited Manager / Viewer */}
+                  {!isRealOwner && (
+                    <button
+                      type="button"
+                      data-testid="admin-role-option-manager"
+                      onClick={() => handleSwitchActiveRole('manager')}
+                      className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] text-left transition-colors cursor-pointer bg-[#F5F5F5]"
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-7 h-7 rounded-[7px] bg-[#E8F2FF] text-[#005BD3] text-[10.5px] font-bold flex items-center justify-center shrink-0">
+                          {sessionRole === 'viewer' ? 'VW' : 'MG'}
                         </span>
-                        <span className="block text-[10.5px] text-[#616161] truncate">
-                          {sessionRole === 'viewer'
-                            ? 'Read-only Manager · View only'
-                            : 'Manager · Custom access'}
+                        <span className="min-w-0">
+                          <span className="block text-[12.5px] font-medium text-[#1A1A1A] truncate">
+                            {sessionName?.trim() || adminEmail || 'Manager'}
+                          </span>
+                          <span className="block text-[10.5px] text-[#616161] truncate">
+                            {sessionRole === 'viewer'
+                              ? 'Read-only Manager · View only'
+                              : 'Manager · Custom access'}
+                          </span>
                         </span>
                       </span>
-                    </span>
-                    {activeRole === 'manager' && (
                       <Check className="w-3.5 h-3.5 text-[#008060] shrink-0" />
-                    )}
-                  </button>
+                    </button>
+                  )}
 
                   <div className="my-1 border-t border-[#EAEAEA]" />
 
@@ -5555,7 +5557,7 @@ export function CmsPortal({
                   {isRealOwner ? 'Previewing as ' : 'Signed in as '}
                   <strong>
                     {isRealOwner
-                      ? peopleConfig.coOwner.name.trim() || 'Co-owner'
+                      ? 'Manager'
                       : sessionName?.trim() || adminEmail || 'Manager'}
                   </strong>{' '}
                   ({isReadOnlyAccess ? 'read-only access in this area' : 'edit access enabled'}).
@@ -5727,6 +5729,7 @@ export function CmsPortal({
               adminProfile={adminProfile}
               adminToken={adminToken}
               products={content.shopPage.products}
+              categories={content.shopPage.categories}
               hubs={content.shopPage.hubs}
               onChangeTimeframe={setTimeframe}
               onOpenOrders={() => navigateTo('commerce', 'orders')}
@@ -5819,6 +5822,7 @@ export function CmsPortal({
             <CmsHubsPanel
               hubs={content.shopPage.hubs}
               products={content.shopPage.products}
+              categories={content.shopPage.categories}
               transfers={content.shopPage.inventoryTransfers ?? []}
               onChangeHubsAndProducts={(nextHubs, nextProducts) =>
                 safeUpdateContent((prev) => ({

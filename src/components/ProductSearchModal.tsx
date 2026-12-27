@@ -395,7 +395,7 @@ export function ProductSearchModal({
                               )}
                             </div>
                             <div className="mt-0.5 flex items-baseline justify-between gap-2">
-                              <h3 className="text-[15px] font-medium text-[#0A0A0A] leading-snug truncate">
+                              <h3 className="text-[15px] font-medium text-[#0A0A0A] leading-snug">
                                 {product.name}
                               </h3>
                               <span
@@ -413,40 +413,45 @@ export function ProductSearchModal({
                           </div>
 
                           {/* Variant Options */}
-                          <div
-                            className={`flex flex-wrap gap-1 rounded-lg transition-all ${
-                              sizeError ? 'ring-2 ring-red-500 bg-red-50/90 p-1 -m-1' : ''
-                            }`}
-                          >
-                            {product.variants.map((variant) => {
-                              const selected = selectedVariant === variant;
-                              return (
-                                <button
-                                  key={variant}
-                                  type="button"
-                                  aria-pressed={selected}
-                                  onClick={() => {
-                                    setSelectedVariants((prev) => ({
-                                      ...prev,
-                                      [product.id]: variant,
-                                    }));
-                                    if (activeSizeWarningId === product.id) {
-                                      clearSizeWarning();
-                                    }
-                                  }}
-                                  className={`px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                                    selected
-                                      ? 'bg-[#01233E] text-white border-[#01233E]'
-                                      : sizeError
-                                      ? 'bg-white text-[#0A0A0A] border-red-400 hover:border-[#01233E]'
-                                      : 'bg-white text-[#0A0A0A]/85 border-black/15 hover:border-[#01233E]'
-                                  }`}
-                                >
-                                  {variant}
-                                </button>
-                              );
-                            })}
-                          </div>
+                          {!(
+                            product.variants.length === 1 &&
+                            product.variants[0].trim().toLowerCase() === 'standard'
+                          ) && (
+                            <div
+                              className={`flex flex-wrap gap-1 rounded-lg transition-all ${
+                                sizeError ? 'ring-2 ring-red-500 bg-red-50/90 p-1 -m-1' : ''
+                              }`}
+                            >
+                              {product.variants.map((variant) => {
+                                const selected = selectedVariant === variant;
+                                return (
+                                  <button
+                                    key={variant}
+                                    type="button"
+                                    aria-pressed={selected}
+                                    onClick={() => {
+                                      setSelectedVariants((prev) => ({
+                                        ...prev,
+                                        [product.id]: variant,
+                                      }));
+                                      if (activeSizeWarningId === product.id) {
+                                        clearSizeWarning();
+                                      }
+                                    }}
+                                    className={`px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                                      selected
+                                        ? 'bg-[#01233E] text-white border-[#01233E]'
+                                        : sizeError
+                                        ? 'bg-white text-[#0A0A0A] border-red-400 hover:border-[#01233E]'
+                                        : 'bg-white text-[#0A0A0A]/85 border-black/15 hover:border-[#01233E]'
+                                    }`}
+                                  >
+                                    {variant}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
 
                           {sizeError && (
                             <p
@@ -473,7 +478,7 @@ export function ProductSearchModal({
                               }`}
                             >
                               {!inStock ? (
-                                <span>Stock Out</span>
+                                <span>Out of stock</span>
                               ) : isAdded ? (
                                 <>
                                   <Check className="w-3.5 h-3.5" />
@@ -503,9 +508,9 @@ export function ProductSearchModal({
                               <span className={inStock ? 'text-emerald-700' : 'text-red-600'}>
                                 {inStock
                                   ? typeof stockCount === 'number'
-                                    ? `In Stock (${stockCount})`
-                                    : 'In Stock'
-                                  : 'Stock Out'}
+                                    ? `In stock (${stockCount})`
+                                    : 'In stock'
+                                  : 'Out of stock'}
                               </span>
                             </span>
                           </div>

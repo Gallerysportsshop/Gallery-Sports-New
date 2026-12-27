@@ -493,6 +493,24 @@ export function ProductDetailPage({
                 })}
               </div>
 
+              {(() => {
+                const activeDimension =
+                  (activeVariant &&
+                    (product.variantDimensions?.[activeVariant] ||
+                      product.variantDimensions?.[activeVariant.trim()])) ||
+                  product.dimensions;
+                if (!activeDimension || !activeDimension.trim()) return null;
+                return (
+                  <p
+                    data-testid="pdp-dimensions"
+                    className="mt-2.5 text-[13px] text-[#0A0A0A]/75"
+                  >
+                    <span className="font-semibold text-[#0A0A0A]">Dimensions:</span>{' '}
+                    {activeDimension.trim()}
+                  </p>
+                );
+              })()}
+
               {sizeError && (
                 <p
                   role="alert"

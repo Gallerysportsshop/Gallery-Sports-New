@@ -431,8 +431,16 @@ export function createPathaoCourierClient(
         }
 
         if (zones && zones.length > 0) {
-          const cleanAddress = `${order.address} ${order.city}`.toLowerCase();
+          const cleanArea = (order.area ?? '').trim().toLowerCase();
+          const cleanAddress = `${order.area ?? ''} ${order.address} ${order.city}`.toLowerCase();
           const matchedZone =
+            (cleanArea
+              ? zones.find((z) => z.zone_name.trim().toLowerCase() === cleanArea) ||
+                zones.find((z) => {
+                  const zn = z.zone_name.trim().toLowerCase();
+                  return zn.includes(cleanArea) || cleanArea.includes(zn);
+                })
+              : undefined) ||
             zones.find((z) => cleanAddress.includes(z.zone_name.trim().toLowerCase())) ||
             zones[0];
           selectedZoneId = matchedZone.zone_id;
@@ -487,7 +495,10 @@ export function createPathaoCourierClient(
       return tokenResult;
     }
 
-    const baseAddress = [order.address, order.city].filter(Boolean).join(', ').trim();
+    const baseAddress = [order.address, order.area, order.city]
+      .filter((part) => typeof part === 'string' && part.trim().length > 0)
+      .join(', ')
+      .trim();
     const safeAddress =
       baseAddress.length >= 10
         ? baseAddress.slice(0, 220)
@@ -535,6 +546,9 @@ export function createPathaoCourierClient(
       item_weight: safeWeight,
       amount_to_collect: amountToCollect,
       item_description: itemDescription || 'Sports Goods Parcel',
+      ...(order.notes && order.notes.trim()
+        ? { special_instruction: sanitizePlainText(order.notes, 200) }
+        : {}),
     });
 
     const sendOrderRequest = async (bearerToken: string) =>

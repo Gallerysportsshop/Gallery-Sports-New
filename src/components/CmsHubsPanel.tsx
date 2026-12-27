@@ -34,6 +34,7 @@ type StockHealthFilter = 'all' | 'low' | 'out';
 interface CmsHubsPanelProps {
   hubs?: HubLocation[];
   products: ShopProduct[];
+  categories?: { id: string; label: string }[];
   transfers?: InventoryTransferRecord[];
   onChangeHubsAndProducts: (nextHubs: HubLocation[], nextProducts: ShopProduct[]) => void;
   onAssignProductHub: (productId: string, nextHubId: string | undefined) => void;
@@ -43,6 +44,7 @@ interface CmsHubsPanelProps {
 export function CmsHubsPanel({
   hubs,
   products,
+  categories = [],
   transfers = [],
   onChangeHubsAndProducts,
   onAssignProductHub,
@@ -53,6 +55,15 @@ export function CmsHubsPanel({
     () => (Array.isArray(hubs) && hubs.length > 0 ? hubs : DEFAULT_HUBS),
     [hubs]
   );
+
+  const resolveCategoryLabel = (categoryId: string) => {
+    const matched = categories.find((c) => c.id === categoryId)?.label;
+    if (matched) return matched;
+    if (categoryId === 'outdoor') return 'Indoor Games';
+    if (categoryId === 'indoor') return 'Outdoor Games';
+    if (categoryId === 'jersey') return 'Clothing';
+    return categoryId;
+  };
 
   const [activeTab, setActiveTab] = useState<InventoryTabId>('main');
   const [stockFilter, setStockFilter] = useState<StockHealthFilter>('all');
@@ -111,10 +122,11 @@ export function CmsHubsPanel({
           row.product.name.toLowerCase().includes(q) ||
           row.sku.toLowerCase().includes(q) ||
           row.product.category.toLowerCase().includes(q) ||
+          resolveCategoryLabel(row.product.category).toLowerCase().includes(q) ||
           row.product.edition.toLowerCase().includes(q)
         );
       });
-  }, [products, activeHubs, pendingReservedMap, stockFilter, mainSearchQuery]);
+  }, [products, activeHubs, pendingReservedMap, stockFilter, mainSearchQuery, categories]);
 
   const filteredHubProducts = useMemo(() => {
     const q = hubSearchQuery.trim().toLowerCase();
@@ -143,10 +155,11 @@ export function CmsHubsPanel({
         product.name.toLowerCase().includes(q) ||
         sku.toLowerCase().includes(q) ||
         product.category.toLowerCase().includes(q) ||
+        resolveCategoryLabel(product.category).toLowerCase().includes(q) ||
         matchingHub
       );
     });
-  }, [products, activeHubs, selectedHubFilter, hubSearchQuery]);
+  }, [products, activeHubs, selectedHubFilter, hubSearchQuery, categories]);
 
   const handleUpdateMainStock = (productId: string, nextUnits: number) => {
     const nextProducts = products.map((product) =>
@@ -749,7 +762,7 @@ export function CmsHubsPanel({
                                   <p className="font-medium text-[#1A1A1A]">{product.name}</p>
                                 )}
                                 <p className="text-[11.5px] text-[#616161]">
-                                  {product.category} · ৳{product.price}
+                                  {resolveCategoryLabel(product.category)} · ৳{product.price}
                                 </p>
                               </div>
                             </div>

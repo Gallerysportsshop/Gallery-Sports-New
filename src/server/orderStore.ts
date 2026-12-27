@@ -232,9 +232,7 @@ function sanitizeLabelInfoInput(raw: unknown): OrderLabelInfo | undefined {
   if (!labelId || !trackingNumber) return undefined;
 
   const carrier: ShippingCarrierName =
-    obj.carrier === 'Steadfast Standard' || obj.carrier === 'RedX Standard'
-      ? obj.carrier
-      : 'Pathao Parcel';
+    obj.carrier === 'RedX Standard' ? 'RedX Standard' : 'Pathao Parcel';
   const status: ShippingLabelStatus =
     obj.status === 'In transit' || obj.status === 'Delivered' || obj.status === 'Voided'
       ? obj.status
@@ -262,6 +260,7 @@ export interface OrderDetailsPatch {
   deliveryMethod?: OrderDeliveryMethod;
   channel?: OrderChannel;
   address?: string;
+  area?: string;
   city?: string;
   phone?: string;
   notes?: string;
@@ -286,6 +285,10 @@ export function sanitizeNewOrderPayload(
   const email = typeof payload.email === 'string' ? payload.email.trim().slice(0, 160) : '';
   const phone = typeof payload.phone === 'string' ? payload.phone.trim().slice(0, 40) : '';
   const address = typeof payload.address === 'string' ? payload.address.trim().slice(0, 240) : '';
+  const area =
+    typeof payload.area === 'string' && payload.area.trim()
+      ? payload.area.trim().slice(0, 100)
+      : undefined;
   const city = typeof payload.city === 'string' ? payload.city.trim().slice(0, 80) : '';
   const paymentMethod = payload.paymentMethod === 'card' ? 'card' : 'cod';
   const placedAt =
@@ -395,6 +398,7 @@ export function sanitizeNewOrderPayload(
     email,
     phone,
     address,
+    ...(area ? { area } : {}),
     city,
     paymentMethod,
     items,

@@ -28,6 +28,7 @@ import {
   resolveProductVariantStockEntries,
 } from '../data/shopData';
 import { getTotalUnitsForProduct, resolveProductSku } from '../data/inventoryWorkflowLogic';
+import { getCanonicalProductSlug } from '../data/productSlugs';
 
 const PRESET_SIZE_OPTIONS = [
   'S',
@@ -236,7 +237,28 @@ export function ShopifyProductEditor({
       patch.variantStock = nextVariantStock;
       patch.stock = sumVariantStockMap(nextVariants, nextVariantStock);
     }
+    if (product.variantDimensions && oldLabel && nextLabel && oldLabel !== nextLabel && oldLabel in product.variantDimensions) {
+      const nextDims: Record<string, string> = { ...product.variantDimensions };
+      const oldDim = nextDims[oldLabel];
+      delete nextDims[oldLabel];
+      nextDims[nextLabel] = oldDim;
+      patch.variantDimensions = nextDims;
+    }
     onPatchProduct(patch);
+  };
+
+  const handleVariantDimensionChange = (idx: number, nextDim: string) => {
+    const variantLabel = product.variants[idx];
+    if (!variantLabel) return;
+    const nextDims: Record<string, string> = { ...(product.variantDimensions ?? {}) };
+    if (nextDim.trim()) {
+      nextDims[variantLabel] = nextDim;
+    } else {
+      delete nextDims[variantLabel];
+    }
+    onPatchProduct({
+      variantDimensions: Object.keys(nextDims).length > 0 ? nextDims : undefined,
+    });
   };
 
   const handleVariantPriceChange = (idx: number, nextPriceVal: number) => {
@@ -373,6 +395,11 @@ export function ShopifyProductEditor({
         patch.variantStock = undefined;
       }
     }
+    if (product.variantDimensions && removedLabel && removedLabel in product.variantDimensions) {
+      const nextDims: Record<string, string> = { ...product.variantDimensions };
+      delete nextDims[removedLabel];
+      patch.variantDimensions = Object.keys(nextDims).length > 0 ? nextDims : undefined;
+    }
     onPatchProduct(patch);
   };
 
@@ -391,7 +418,13 @@ export function ShopifyProductEditor({
 
   const categoryLabel =
     content.shopPage.categories.find((c) => c.id === product.category)?.label ??
-    product.category;
+    (product.category === 'outdoor'
+      ? 'Indoor Games'
+      : product.category === 'indoor'
+      ? 'Outdoor Games'
+      : product.category === 'jersey'
+      ? 'Clothing'
+      : product.category);
 
   return (
     <div
@@ -1021,10 +1054,31 @@ export function ShopifyProductEditor({
                     </select>
                   </div>
                 </div>
-                <p className="self-end pb-1 text-[11.5px] text-[#616161]">
-                  Used for future courier parcel weight calculations. Leave blank if not measured yet.
-                </p>
+                <div>
+                  <label
+                    htmlFor={`shopify-dimensions-${product.id}`}
+                    className="block text-[12px] font-medium text-[#303030] mb-1"
+                  >
+                    Dimensions <span className="font-normal text-[#616161]">(optional)</span>
+                  </label>
+                  <input
+                    id={`shopify-dimensions-${product.id}`}
+                    data-testid="cms-product-dimensions"
+                    type="text"
+                    value={product.dimensions ?? ''}
+                    onChange={(e) =>
+                      onPatchProduct({
+                        dimensions: e.target.value.trim() ? e.target.value : undefined,
+                      })
+                    }
+                    placeholder="e.g. 25 × 25 cm (leave blank if unmeasured)"
+                    className="w-full h-9 px-3 rounded-[8px] border border-[#8A8A8A]/60 bg-white text-[13px] text-[#303030] placeholder:text-[#8A8A8A] focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
+                  />
+                </div>
               </div>
+              <p className="text-[11.5px] text-[#616161]">
+                Used for courier parcel weight and storefront specifications. Leave blank if not measured yet.
+              </p>
               <p className="text-[11.5px] text-[#616161]">
                 Set quantity to 0 to mark the item as Stock Out on the public shop storefront.
               </p>
@@ -1093,8 +1147,9 @@ export function ShopifyProductEditor({
             <div className="space-y-2 pt-1 border-t border-[#F0F0F0]">
               <div className="hidden sm:flex items-center gap-2 text-[11.5px] font-medium text-[#616161] pt-2">
                 <span className="flex-1">Size / Option</span>
-                <span className="w-28 shrink-0">Price (৳)</span>
-                <span className="w-24 shrink-0">Stock</span>
+                <span className="w-24 shrink-0">Price (৳)</span>
+                <span className="w-20 shrink-0">Stock</span>
+                <span className="w-28 shrink-0">Dimensions</span>
                 <span className="w-9 shrink-0" />
               </div>
               {product.variants.map((variant, idx) => {
@@ -1107,6 +1162,10 @@ export function ShopifyProductEditor({
                   rawOptionStock >= 0
                     ? Math.floor(rawOptionStock)
                     : '';
+                const optionDimensionVal =
+                  product.variantDimensions?.[variant] ??
+                  product.variantDimensions?.[variant.trim()] ??
+                  '';
                 return (
                   <div
                     key={idx}
@@ -1119,9 +1178,9 @@ export function ShopifyProductEditor({
                       placeholder="Size / Pack (e.g. M, 6-Pack)"
                       value={variant}
                       onChange={(e) => handleVariantLabelChange(idx, e.target.value)}
-                      className="flex-1 min-w-[120px] h-9 rounded-[8px] border border-[#8A8A8A]/60 bg-white px-3 text-[13px] text-[#303030] focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
+                      className="flex-1 min-w-[110px] h-9 rounded-[8px] border border-[#8A8A8A]/60 bg-white px-3 text-[13px] text-[#303030] focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
                     />
-                    <div className="relative w-28 shrink-0">
+                    <div className="relative w-24 shrink-0">
                       <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[12.5px] text-[#616161] pointer-events-none">
                         ৳
                       </span>
@@ -1132,7 +1191,7 @@ export function ShopifyProductEditor({
                         aria-label={`Option ${idx + 1} price`}
                         value={optionPrice}
                         onChange={(e) => handleVariantPriceChange(idx, Number(e.target.value))}
-                        className="w-full h-9 rounded-[8px] border border-[#8A8A8A]/60 bg-white pl-6 pr-2.5 text-[13px] text-[#303030] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
+                        className="w-full h-9 rounded-[8px] border border-[#8A8A8A]/60 bg-white pl-6 pr-2 text-[13px] text-[#303030] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
                       />
                     </div>
                     <input
@@ -1144,7 +1203,16 @@ export function ShopifyProductEditor({
                       placeholder="Qty"
                       value={optionStockVal}
                       onChange={(e) => handleVariantStockChange(idx, e.target.value)}
-                      className="w-24 shrink-0 h-9 rounded-[8px] border border-[#8A8A8A]/60 bg-white px-2.5 text-[13px] text-[#303030] placeholder:text-[#8A8A8A] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
+                      className="w-20 shrink-0 h-9 rounded-[8px] border border-[#8A8A8A]/60 bg-white px-2.5 text-[13px] text-[#303030] placeholder:text-[#8A8A8A] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
+                    />
+                    <input
+                      type="text"
+                      aria-label={`Option ${idx + 1} dimensions`}
+                      data-testid={`cms-variant-dimension-${idx}`}
+                      placeholder="e.g. 25×25 cm"
+                      value={optionDimensionVal}
+                      onChange={(e) => handleVariantDimensionChange(idx, e.target.value)}
+                      className="w-28 shrink-0 h-9 rounded-[8px] border border-[#8A8A8A]/60 bg-white px-2.5 text-[12.5px] text-[#303030] placeholder:text-[#8A8A8A] focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
                     />
                     <button
                       type="button"
@@ -1161,7 +1229,8 @@ export function ShopifyProductEditor({
               <p className="text-[11.5px] text-[#616161] pt-0.5">
                 {hasPerSizeStock
                   ? `Total stock (${currentStock}) is calculated automatically from the per-size quantities above.`
-                  : 'Leave Stock blank to track one total quantity in Inventory, or enter per-size quantities to auto-calculate total stock.'}
+                  : 'Leave Stock blank to track one total quantity in Inventory, or enter per-size quantities to auto-calculate total stock.'}{' '}
+                Leave Dimensions blank unless you want to display exact measurements on the product page.
               </p>
             </div>
           </section>
@@ -1229,7 +1298,7 @@ export function ShopifyProductEditor({
               </div>
               <div className="rounded-[8px] bg-[#FAFAFA] border border-[#E3E3E3] p-3 space-y-0.5">
                 <p className="text-[11.5px] text-[#4A4A4A] truncate">
-                  {brandName} › Shop › {categoryLabel} › {product.id}
+                  {brandName} › shop › {getCanonicalProductSlug(product.id, product.name)}
                 </p>
                 <p className="text-[14.5px] font-medium text-[#1A0DAB] truncate">
                   {product.seoTitle?.trim() || `${product.name || 'Untitled Product'} — ${brandName}`}
@@ -1388,7 +1457,7 @@ export function ShopifyProductEditor({
                 className="w-full h-9 px-2.5 rounded-[8px] border border-[#8A8A8A]/60 bg-white text-[13px] text-[#303030] cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
               >
                 {!hasKnownCategory && (
-                  <option value={product.category}>{product.category}</option>
+                  <option value={product.category}>{categoryLabel}</option>
                 )}
                 {content.shopPage.categories.map((cat) => (
                   <option key={cat.id} value={cat.id}>

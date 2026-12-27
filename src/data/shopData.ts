@@ -54,6 +54,8 @@ export interface ShopProduct {
   discountPercent?: number;
   weight?: number;
   weightUnit?: 'g' | 'kg';
+  dimensions?: string;
+  variantDimensions?: Record<string, string>;
   seoTitle?: string;
   seoDescription?: string;
   variantPrices?: Record<string, number>;
@@ -100,7 +102,9 @@ export interface CheckoutFormValues {
   email: string;
   phone: string;
   address: string;
+  area?: string;
   city: string;
+  notes?: string;
   paymentMethod: 'card' | 'cod';
 }
 
@@ -109,6 +113,7 @@ export interface CheckoutFormErrors {
   email?: string;
   phone?: string;
   address?: string;
+  area?: string;
   city?: string;
 }
 
@@ -118,7 +123,9 @@ export interface OrderConfirmation {
   email: string;
   phone?: string;
   address: string;
+  area?: string;
   city: string;
+  notes?: string;
   paymentMethod: 'card' | 'cod';
   items: CartItem[];
   subtotal: number;
@@ -1068,7 +1075,7 @@ export function isValidBangladeshMobile(raw: string): boolean {
   // Reject letters, '+', or unexpected punctuation; allow only digits with optional spaces/hyphens
   if (!/^[\d\s-]+$/.test(trimmed)) return false;
   const digits = trimmed.replace(/[\s-]+/g, '');
-  return /^01\d{9}$/.test(digits);
+  return /^01[3-9]\d{8}$/.test(digits);
 }
 
 export function validateCheckoutField(
@@ -1086,11 +1093,15 @@ export function validateCheckoutField(
         : undefined;
     case 'phone':
       return !isValidBangladeshMobile(value)
-        ? 'Enter a valid 11-digit Bangladesh mobile number starting with 01 (e.g. 01711223344).'
+        ? 'Enter a valid 11-digit Bangladesh mobile number (e.g. 01711223344).'
         : undefined;
     case 'address':
       return !value.trim() || value.trim().length < 5
-        ? 'Please enter your street delivery address.'
+        ? 'Please enter your full street delivery address.'
+        : undefined;
+    case 'area':
+      return !value.trim() || value.trim().length < 2
+        ? 'Please enter your zone, thana, or area.'
         : undefined;
     case 'city':
       return !value.trim() || value.trim().length < 2
@@ -1118,6 +1129,11 @@ export function validateCheckoutForm(values: CheckoutFormValues): {
 
   const addressErr = validateCheckoutField('address', values.address);
   if (addressErr) errors.address = addressErr;
+
+  if (values.area !== undefined) {
+    const areaErr = validateCheckoutField('area', values.area);
+    if (areaErr) errors.area = areaErr;
+  }
 
   const cityErr = validateCheckoutField('city', values.city);
   if (cityErr) errors.city = cityErr;

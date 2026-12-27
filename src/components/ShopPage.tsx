@@ -321,7 +321,7 @@ function ShopProductCard({
                   ? typeof stockCount === 'number'
                     ? `In stock (${stockCount})`
                     : 'In stock'
-                  : 'Stock out'}
+                  : 'Out of stock'}
               </span>
             </div>
           </div>
@@ -389,7 +389,7 @@ function ShopProductCard({
               }`}
             >
               {!inStock ? (
-                <span>Stock Out</span>
+                <span>Out of stock</span>
               ) : isJustAdded ? (
                 <>
                   <Check className="w-3.5 h-3.5" />
@@ -1350,11 +1350,12 @@ export function ShopPage({
                       </span>
                       {inStock ? (
                         <span className="text-emerald-700">
-                          In Stock
-                          {typeof stockCount === 'number' ? ` (${stockCount} units available)` : ''}
+                          {typeof stockCount === 'number'
+                            ? `In stock (${stockCount})`
+                            : 'In stock'}
                         </span>
                       ) : (
-                        <span className="text-red-600">Stock Out</span>
+                        <span className="text-red-600">Out of stock</span>
                       )}
                     </div>
 
@@ -1428,7 +1429,7 @@ export function ShopPage({
                     >
                       {inStock
                         ? `Add to Bag · ${formatTakaPrice(activeQuickPrice * effectiveQty)}`
-                        : 'Stock Out'}
+                        : 'Out of stock'}
                     </button>
                   </div>
 

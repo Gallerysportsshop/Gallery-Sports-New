@@ -33,6 +33,7 @@ import { CmsMetricCounter, SELVO_EASE } from './CmsMotionPrimitives';
 interface CmsAnalyticsPanelProps {
   adminToken?: string;
   products: ShopProduct[];
+  categories?: { id: string; label: string }[];
   hubs?: HubLocation[];
   timeframe?: TimeframeFilter;
   onChangeTimeframe?: (next: TimeframeFilter) => void;
@@ -69,11 +70,20 @@ const METRICS_LIBRARY_GROUPS: {
 export function CmsAnalyticsPanel({
   adminToken,
   products,
+  categories = [],
   hubs,
   timeframe = '30d',
   onChangeTimeframe,
 }: CmsAnalyticsPanelProps) {
   const prefersReducedMotion = Boolean(useReducedMotion());
+  const resolveCategoryLabel = (categoryId: string) => {
+    const matched = categories.find((c) => c.id === categoryId)?.label;
+    if (matched) return matched;
+    if (categoryId === 'outdoor') return 'Indoor Games';
+    if (categoryId === 'indoor') return 'Outdoor Games';
+    if (categoryId === 'jersey') return 'Clothing';
+    return categoryId;
+  };
   const [orders, setOrders] = useState<CustomerOrderRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -678,7 +688,7 @@ export function CmsAnalyticsPanel({
                             {item.name}
                           </td>
                           <td className="py-2.5 px-4 text-[#4A4A4A] text-[12px]">
-                            {item.category}
+                            {resolveCategoryLabel(item.category)}
                           </td>
                           <td className="py-2.5 px-4 text-[#4A4A4A] text-[12px]">
                             {item.hubName}

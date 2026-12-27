@@ -693,7 +693,7 @@ export function CmsOrdersPanel({
             <span className="text-[12.5px] font-medium text-[#4A4A4A]">Delivered (7d)</span>
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#D1F7C4] text-[#008060] text-[11px] font-medium">
               <span className="w-1.5 h-1.5 rounded-full bg-[#008060]" />
-              {kpis.deliveredSlaPercent}%
+              {kpis.deliveredSlaPercent === null ? '—' : `${kpis.deliveredSlaPercent}%`}
             </span>
           </div>
           <p className="text-[22px] font-semibold tracking-[-0.02em] text-[#1A1A1A] tabular-nums">
