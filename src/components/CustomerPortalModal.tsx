@@ -198,7 +198,7 @@ export function CustomerPortalModal({
     e.preventDefault();
     const cleaned = normalizeOrderId(trackOrderInput);
     if (!cleaned) {
-      setTrackError('Please enter your Order ID (for example: GS-8K4P2).');
+      setTrackError('Please enter your Order ID (for example: GS-XXXXX).');
       return;
     }
 
@@ -926,7 +926,7 @@ export function CustomerPortalModal({
                           <input
                             type="text"
                             data-testid="track-order-id-input"
-                            placeholder="Enter Order ID (e.g. GS-8K4P2)"
+                            placeholder="GS-XXXXX"
                             value={trackOrderInput}
                             onChange={(e) => {
                               setTrackOrderInput(e.target.value);

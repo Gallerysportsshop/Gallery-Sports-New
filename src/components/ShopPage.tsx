@@ -26,6 +26,7 @@ import {
   resolveProductStock,
 } from '../data/shopData';
 import { resolveEffectiveProductPricing } from '../data/promotionsLogic';
+import { buildProductImageAlt, stripMarkdownText } from '../data/pageSeo';
 import { requiresExplicitSizeSelection } from '../data/productReviewsLogic';
 import {
   HangingPriceTag,
@@ -52,6 +53,7 @@ interface ShopPageProps {
     product: ShopProduct,
     initialSelection?: { variant?: string; quantity?: number }
   ) => void;
+  onActiveCategoryChange?: (categoryLabel: string | null) => void;
 }
 
 const SORT_OPTIONS: { id: SortOption; label: string }[] = [
@@ -221,7 +223,7 @@ function ShopProductCard({
           <div className="w-full h-full transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.06]">
             <img
               src={product.image}
-              alt={product.name}
+              alt={buildProductImageAlt(product, categoryLabel)}
               referrerPolicy="no-referrer"
               style={
                 isContainFit
@@ -411,6 +413,7 @@ export function ShopPage({
   onAddBundleToCart,
   onOpenCart,
   onOpenProductPage,
+  onActiveCategoryChange,
 }: ShopPageProps) {
   const { content } = useCms();
   const { title: shopTitle, categories: shopCategories, products: shopProducts } = content.shopPage;
@@ -462,6 +465,21 @@ export function ShopPage({
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!onActiveCategoryChange) return;
+    if (activeCategory === 'all') {
+      onActiveCategoryChange(null);
+      return;
+    }
+    const matched = shopCategories.find((c) => c.id === activeCategory);
+    onActiveCategoryChange(matched?.label ?? null);
+  }, [activeCategory, shopCategories, onActiveCategoryChange]);
+
+  useEffect(() => {
+    if (!onActiveCategoryChange) return;
+    return () => onActiveCategoryChange(null);
+  }, [onActiveCategoryChange]);
 
   const prefersReducedMotion = Boolean(useReducedMotion());
   const { triggerTransition } = usePageTransition();
@@ -983,7 +1001,13 @@ export function ShopPage({
                 typeof stockCount === 'number' && stockCount > 0 ? stockCount : 99;
               const effectiveQty = inStock ? Math.min(quickViewQuantity, maxSelectableQty) : 1;
               const isQuickContain = activeProduct.imageFit === 'contain';
-              const visibleSpecs = activeProduct.specs.filter((s) => s.trim().length > 0);
+              const visibleSpecs = activeProduct.specs
+                .map((s) => stripMarkdownText(s))
+                .filter((s) => s.length > 0);
+              const quickCategoryLabel = shopCategories.find(
+                (c) => c.id === activeProduct.category
+              )?.label;
+              const cleanQuickDescription = stripMarkdownText(activeProduct.description);
 
               return (
                 <div
@@ -1019,7 +1043,7 @@ export function ShopPage({
                     <div className="md:col-span-6 bg-[#ECEAE2] h-[250px] sm:h-[300px] md:h-auto md:min-h-[380px] overflow-hidden relative shrink-0">
                   <img
                     src={activeProduct.image}
-                    alt={activeProduct.name}
+                    alt={buildProductImageAlt(activeProduct, quickCategoryLabel)}
                     referrerPolicy="no-referrer"
                     style={
                       isQuickContain
@@ -1069,7 +1093,7 @@ export function ShopPage({
                       )}
                     </div>
                     <p className="mt-3 text-[14.5px] leading-[1.6] text-[#0A0A0A]/80">
-                      {activeProduct.description}
+                      {cleanQuickDescription}
                     </p>
 
                     {visibleSpecs.length > 0 && (

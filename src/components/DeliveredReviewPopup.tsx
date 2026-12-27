@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { BadgeCheck, Star, X } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { CustomerOrderRecord } from '../data/orderStatusCore';
+import { buildProductImageAlt } from '../data/pageSeo';
 
 interface PendingInviteItem {
   productId: string;
@@ -135,7 +136,7 @@ export function DeliveredReviewPopup({
           <div className="flex items-center gap-3 rounded-2xl bg-white/8 p-3">
             <img
               src={unreviewedItems[0].image}
-              alt={unreviewedItems[0].name}
+              alt={buildProductImageAlt(unreviewedItems[0])}
               className="w-12 h-12 rounded-xl object-cover bg-white shrink-0"
             />
             <div className="min-w-0">

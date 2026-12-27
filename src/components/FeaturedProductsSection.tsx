@@ -18,6 +18,7 @@ import {
   resolveEffectiveProductPricing,
   type PromotionsConfig,
 } from '../data/promotionsLogic';
+import { buildProductImageAlt } from '../data/pageSeo';
 import {
   HangingPriceTag,
   type HangingPriceTagHandle,
@@ -84,7 +85,7 @@ function FeaturedProductCard({
       >
         <img
           src={product.image}
-          alt={product.name}
+          alt={buildProductImageAlt(product)}
           referrerPolicy="no-referrer"
           style={
             isContain

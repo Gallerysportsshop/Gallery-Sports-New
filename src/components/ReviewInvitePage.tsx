@@ -18,6 +18,7 @@ import {
   shouldShowApparelSizeGuide,
   validateProductReviewInput,
 } from '../data/productReviewsLogic';
+import { buildProductImageAlt } from '../data/pageSeo';
 
 interface ReviewInviteItem {
   productId: string;
@@ -342,7 +343,7 @@ export function ReviewInvitePage({
                       >
                         <img
                           src={item.image}
-                          alt={item.name}
+                          alt={buildProductImageAlt(item)}
                           className="w-12 h-12 rounded-xl object-cover bg-[#F5F4F0] shrink-0"
                         />
                         <div className="min-w-0 flex-1">
@@ -367,7 +368,7 @@ export function ReviewInvitePage({
               <div className="flex items-center gap-4 p-4 rounded-2xl bg-[#F5F4F0]">
                 <img
                   src={activeItem.image}
-                  alt={activeItem.name}
+                  alt={buildProductImageAlt(activeItem)}
                   className="w-16 h-16 rounded-xl object-cover bg-white border border-black/8 shrink-0"
                 />
                 <div className="min-w-0">

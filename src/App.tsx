@@ -35,9 +35,10 @@ import { WhyUsSection } from './components/WhyUsSection';
 import { CmsProvider, useCms } from './context/CmsContext';
 import {
   resolveBrowserFaviconUrl,
-  resolveBrowserTabTitle,
   shouldTriggerAdminShortcut,
 } from './data/cmsData';
+import { type CartDrawerSeoStep, resolvePageSeo } from './data/pageSeo';
+import { DEFAULT_POLICIES, normalizePoliciesList } from './data/policyData';
 import {
   buildProductPath,
   parseProductIdFromPath,
@@ -134,6 +135,8 @@ function AppShell() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [customerPortalOpen, setCustomerPortalOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
+  const [activeShopCategoryLabel, setActiveShopCategoryLabel] = useState<string | null>(null);
+  const [cartDrawerSeoStep, setCartDrawerSeoStep] = useState<CartDrawerSeoStep>('closed');
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
       const saved = window.localStorage.getItem(CART_STORAGE_KEY);
@@ -220,14 +223,46 @@ function AppShell() {
   }, [route]);
 
   useEffect(() => {
-    const resolvedTitle = resolveBrowserTabTitle(content.global);
-    const resolvedFavicon = resolveBrowserFaviconUrl(content.global);
-    document.title = resolvedTitle;
+    const activeProduct =
+      route === 'product-detail' && activeProductId
+        ? resolveProductFromSlugOrId(activeProductId, content.shopPage.products)?.product ?? null
+        : null;
 
-    const ogTitle = document.querySelector<HTMLMetaElement>('meta[property="og:title"]');
-    if (ogTitle) {
-      ogTitle.content = resolvedTitle;
-    }
+    const policies = normalizePoliciesList(content.policies, DEFAULT_POLICIES);
+    const activePolicy =
+      route === 'privacy-policy' ||
+      route === 'delivery-policy' ||
+      route === 'return-policy'
+        ? policies.find((p) => p.id === route) ?? null
+        : null;
+
+    const seo = resolvePageSeo({
+      route,
+      brandName: content.global.brandName,
+      product: activeProduct,
+      categoryLabel: route === 'shop' ? activeShopCategoryLabel : null,
+      drawerStep: cartOpen ? cartDrawerSeoStep : 'closed',
+      policyTitle: activePolicy?.title ?? null,
+      policyDescription: activePolicy?.summary ?? null,
+    });
+
+    const resolvedFavicon = resolveBrowserFaviconUrl(content.global);
+    document.title = seo.title;
+
+    const ensureMetaTag = (selector: string, attrs: { name?: string; property?: string }, contentValue: string) => {
+      let tag = document.querySelector<HTMLMetaElement>(selector);
+      if (!tag) {
+        tag = document.createElement('meta');
+        if (attrs.name) tag.name = attrs.name;
+        if (attrs.property) tag.setAttribute('property', attrs.property);
+        document.head.appendChild(tag);
+      }
+      tag.content = contentValue;
+    };
+
+    ensureMetaTag('meta[name="description"]', { name: 'description' }, seo.description);
+    ensureMetaTag('meta[property="og:title"]', { property: 'og:title' }, seo.title);
+    ensureMetaTag('meta[property="og:description"]', { property: 'og:description' }, seo.description);
 
     const ensureIconLink = (id: string, rel: string) => {
       let link = document.getElementById(id) as HTMLLinkElement | null;
@@ -245,7 +280,17 @@ function AppShell() {
 
     ensureIconLink('site-favicon', 'icon');
     ensureIconLink('site-apple-touch-icon', 'apple-touch-icon');
-  }, [content.global.siteTitle, content.global.brandName, content.global.faviconUrl]);
+  }, [
+    route,
+    activeProductId,
+    activeShopCategoryLabel,
+    cartOpen,
+    cartDrawerSeoStep,
+    content.global.brandName,
+    content.global.faviconUrl,
+    content.shopPage.products,
+    content.policies,
+  ]);
 
   const applyNavigation = (nextRoute: AppRoute, hash?: string, plan?: string) => {
     setSelectedPlan(plan);
@@ -698,6 +743,7 @@ function AppShell() {
               onAddBundleToCart={handleAddBundleToCart}
               onOpenCart={() => setCartOpen(true)}
               onOpenProductPage={openProductDetail}
+              onActiveCategoryChange={setActiveShopCategoryLabel}
             />
             <BottomCtaAndFooter
               showCtaBanner={false}
@@ -812,6 +858,7 @@ function AppShell() {
         }}
         onOpenSearch={() => setSearchOpen(true)}
         onOpenCustomerPortal={() => setCustomerPortalOpen(true)}
+        onDrawerStepChange={setCartDrawerSeoStep}
       />
 
       <DeliveredReviewPopup

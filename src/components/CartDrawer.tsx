@@ -39,6 +39,7 @@ import {
   resolveCartSummaryWithPromotions,
   validateAndApplyCoupon,
 } from '../data/promotionsLogic';
+import { type CartDrawerSeoStep, buildProductImageAlt } from '../data/pageSeo';
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -56,6 +57,7 @@ interface CartDrawerProps {
   onBrowseShop?: () => void;
   onOpenSearch?: () => void;
   onOpenCustomerPortal?: () => void;
+  onDrawerStepChange?: (step: CartDrawerSeoStep) => void;
 }
 
 type DrawerStep = 'cart' | 'checkout' | 'confirmed';
@@ -76,6 +78,7 @@ export function CartDrawer({
   onBrowseShop,
   onOpenSearch,
   onOpenCustomerPortal,
+  onDrawerStepChange,
 }: CartDrawerProps) {
   const [step, setStep] = useState<DrawerStep>('cart');
   const [confirmation, setConfirmation] = useState<OrderConfirmation | null>(null);
@@ -146,6 +149,16 @@ export function CartDrawer({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, step, onClose]);
+
+  useEffect(() => {
+    if (!onDrawerStepChange) return;
+    onDrawerStepChange(isOpen ? step : 'closed');
+  }, [isOpen, step, onDrawerStepChange]);
+
+  useEffect(() => {
+    if (!onDrawerStepChange) return;
+    return () => onDrawerStepChange('closed');
+  }, [onDrawerStepChange]);
 
   useEffect(() => {
     if (!appliedCouponCode) return;
@@ -403,7 +416,10 @@ export function CartDrawer({
                           <div className="w-11 h-11 rounded-lg bg-white overflow-hidden shrink-0 border border-black/5">
                             <img
                               src={item.image}
-                              alt={item.name}
+                              alt={buildProductImageAlt({
+                                name: item.name,
+                                variant: item.variant,
+                              })}
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
                             />
@@ -540,7 +556,10 @@ export function CartDrawer({
                           <div className="w-20 h-20 rounded-xl bg-[#F4F6F8] overflow-hidden shrink-0">
                             <img
                               src={item.image}
-                              alt={item.name}
+                              alt={buildProductImageAlt({
+                                name: item.name,
+                                variant: item.variant,
+                              })}
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
                             />
@@ -665,7 +684,10 @@ export function CartDrawer({
                           <div className="w-12 h-12 rounded-xl bg-white overflow-hidden shrink-0 border border-black/5">
                             <img
                               src={item.image}
-                              alt={item.name}
+                              alt={buildProductImageAlt({
+                                name: item.name,
+                                variant: item.variant,
+                              })}
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
                             />

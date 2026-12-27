@@ -26,6 +26,7 @@ import {
   requiresExplicitSizeSelection,
   shouldShowApparelSizeGuide,
 } from '../data/productReviewsLogic';
+import { buildProductImageAlt, stripMarkdownText } from '../data/pageSeo';
 import { resolveProductFromSlugOrId } from '../data/productSlugs';
 import { NotFoundPage } from './NotFoundPage';
 import {
@@ -132,7 +133,10 @@ export function ProductDetailPage({
   // Verified-buyer customer reviews fetched from server
   const [productReviews, setProductReviews] = useState<ProductReviewItem[]>([]);
   const [reviewsLoading, setReviewsLoading] = useState(false);
-  const [lightboxPhoto, setLightboxPhoto] = useState<string | null>(null);
+  const [lightboxPhoto, setLightboxPhoto] = useState<{
+    url: string;
+    authorName: string;
+  } | null>(null);
 
   useEffect(() => {
     setSelectedVariant(resolveInitialVariant(product, initialSelection?.variant));
@@ -207,7 +211,10 @@ export function ProductDetailPage({
       : 20;
   const effectiveQty = inStock ? Math.min(quantity, maxSelectableQty) : 1;
   const isContain = product.imageFit === 'contain';
-  const visibleSpecs = product.specs.filter((s) => s.trim().length > 0);
+  const visibleSpecs = product.specs
+    .map((s) => stripMarkdownText(s))
+    .filter((s) => s.length > 0);
+  const cleanDescription = stripMarkdownText(product.description);
   const showSizeGuide = shouldShowApparelSizeGuide(product);
 
   const shippingRates = content.shopPage.shippingSettings ?? DEFAULT_SHIPPING_SETTINGS;
@@ -336,7 +343,7 @@ export function ProductDetailPage({
             <div className="relative aspect-[4/5] w-full rounded-3xl overflow-hidden bg-[#ECEAE2] border border-black/6 shadow-sm">
               <img
                 src={product.image}
-                alt={product.name}
+                alt={buildProductImageAlt(product, categoryMeta?.label)}
                 referrerPolicy="no-referrer"
                 style={
                   isContain
@@ -416,7 +423,7 @@ export function ProductDetailPage({
               </div>
 
               <p className="mt-4 text-[14.5px] leading-[1.6] text-[#0A0A0A]/75">
-                {product.description}
+                {cleanDescription}
               </p>
             </div>
 
@@ -767,7 +774,14 @@ export function ProductDetailPage({
                       {review.photoUrl && (
                         <button
                           type="button"
-                          onClick={() => setLightboxPhoto(review.photoUrl ?? null)}
+                          onClick={() =>
+                            review.photoUrl
+                              ? setLightboxPhoto({
+                                  url: review.photoUrl,
+                                  authorName: review.authorName,
+                                })
+                              : undefined
+                          }
                           className="inline-block rounded-xl overflow-hidden border border-black/10 hover:opacity-90 transition-opacity cursor-pointer"
                         >
                           <img
@@ -823,8 +837,8 @@ export function ProductDetailPage({
                 <X className="w-5 h-5" />
               </button>
               <img
-                src={lightboxPhoto}
-                alt="Verified buyer review photo"
+                src={lightboxPhoto.url}
+                alt={`Review photo of ${product.name} by ${lightboxPhoto.authorName}`}
                 onClick={(e) => e.stopPropagation()}
                 className="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl"
               />
@@ -866,7 +880,10 @@ export function ProductDetailPage({
                     <div className="relative aspect-[4/5] rounded-2xl overflow-hidden bg-[#ECEAE2]">
                       <img
                         src={item.image}
-                        alt={item.name}
+                        alt={buildProductImageAlt(
+                          item,
+                          categories.find((c) => c.id === item.category)?.label
+                        )}
                         referrerPolicy="no-referrer"
                         className={`w-full h-full transition-transform duration-500 group-hover:scale-105 ${
                           itemContain ? 'object-contain p-5' : 'object-cover'

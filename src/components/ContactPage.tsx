@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { ArrowRight, CheckCircle2, Loader2, Mail } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Loader2, Mail, MapPin, Phone } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useCms } from '../context/CmsContext';
+import { resolveBusinessContact } from '../data/businessContact';
 import {
   ContactFormErrors,
   ContactFormValues,
@@ -17,6 +18,7 @@ export function ContactPage({ selectedPlan, onBackHome }: ContactPageProps) {
   const { content } = useCms();
   const { contactPage, global } = content;
   const brandName = global.brandName?.trim() || 'Gallery Sports';
+  const businessContact = resolveBusinessContact(global, content.shopPage?.shippingSettings);
   const [values, setValues] = useState<ContactFormValues>({
     fullName: '',
     email: '',
@@ -118,6 +120,52 @@ export function ContactPage({ selectedPlan, onBackHome }: ContactPageProps) {
               style={{ objectPosition: 'center 15%' }}
               className="w-full h-full object-cover"
             />
+          </div>
+
+          <div
+            data-testid="contact-business-details"
+            className="mt-5 w-full max-w-[460px] rounded-2xl bg-[#F4F6F8] border border-black/5 p-5 space-y-3 text-[14px] text-[#0A0A0A]"
+          >
+            <a
+              href={businessContact.phoneHref}
+              data-testid="contact-phone-link"
+              className="flex items-start gap-3 hover:text-[#01233E] transition-colors"
+            >
+              <Phone className="w-4 h-4 text-[#01233E] shrink-0 mt-0.5" strokeWidth={1.9} aria-hidden="true" />
+              <div>
+                <p className="text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[#0A0A0A]/60">
+                  Phone / WhatsApp
+                </p>
+                <p className="font-medium tabular-nums">{businessContact.phoneDisplay}</p>
+              </div>
+            </a>
+            <a
+              href={businessContact.emailHref}
+              data-testid="contact-email-link"
+              className="flex items-start gap-3 hover:text-[#01233E] transition-colors"
+            >
+              <Mail className="w-4 h-4 text-[#01233E] shrink-0 mt-0.5" strokeWidth={1.9} aria-hidden="true" />
+              <div>
+                <p className="text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[#0A0A0A]/60">
+                  Email
+                </p>
+                <p className="font-medium break-all">{businessContact.email}</p>
+              </div>
+            </a>
+            <div
+              data-testid="contact-address-block"
+              className="flex items-start gap-3"
+            >
+              <MapPin className="w-4 h-4 text-[#01233E] shrink-0 mt-0.5" strokeWidth={1.9} aria-hidden="true" />
+              <div>
+                <p className="text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[#0A0A0A]/60">
+                  Address
+                </p>
+                <p className="font-medium text-[#0A0A0A]/85 leading-[1.45]">
+                  {businessContact.address}
+                </p>
+              </div>
+            </div>
           </div>
         </motion.div>
 

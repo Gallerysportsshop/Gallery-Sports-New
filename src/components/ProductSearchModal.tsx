@@ -13,6 +13,7 @@ import {
 } from '../data/shopData';
 import type { CartItem } from '../data/shopData';
 import { resolveEffectiveProductPricing } from '../data/promotionsLogic';
+import { buildProductImageAlt } from '../data/pageSeo';
 
 interface ProductSearchModalProps {
   isOpen: boolean;
@@ -262,7 +263,7 @@ export function ProductSearchModal({
                           ) : (
                             <img
                               src={product.image}
-                              alt={product.name}
+                              alt={buildProductImageAlt(product, categoryLabel)}
                               referrerPolicy="no-referrer"
                               onError={() =>
                                 setBrokenImages((prev) => ({

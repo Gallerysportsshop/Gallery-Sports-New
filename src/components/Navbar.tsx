@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Search, ShoppingBag, User, Zap } from 'lucide-react';
+import { MapPin, Phone, Search, ShoppingBag, User, Zap } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCms } from '../context/CmsContext';
+import { resolveBusinessContact } from '../data/businessContact';
 import {
   buildAnnouncementRepeatItems,
   shouldShowTopOfferMarquee,
@@ -47,6 +48,7 @@ export function Navbar({
 }: NavbarProps) {
   const { content } = useCms();
   const { global } = content;
+  const businessContact = resolveBusinessContact(global, content.shopPage?.shippingSettings);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -418,6 +420,20 @@ export function Navbar({
                     </a>
                   );
                 })}
+
+                <div className="mt-2 pt-4 border-t border-white/15 space-y-2.5 text-[13px] text-white/80">
+                  <a
+                    href={businessContact.phoneHref}
+                    className="flex items-center gap-2.5 hover:text-[#FFFE54] transition-colors"
+                  >
+                    <Phone className="w-4 h-4 text-[#FFFE54] shrink-0" aria-hidden="true" />
+                    <span className="tabular-nums">{businessContact.phoneDisplay}</span>
+                  </a>
+                  <p className="flex items-start gap-2.5 text-white/75">
+                    <MapPin className="w-4 h-4 text-[#FFFE54] shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>{businessContact.address}</span>
+                  </p>
+                </div>
               </div>
             </motion.div>
           )}

@@ -10,6 +10,7 @@ import {
   type ProductBundleCombo,
   resolveBundleDetails,
 } from '../data/promotionsLogic';
+import { buildProductImageAlt } from '../data/pageSeo';
 import { ScrollReveal, StaggerGroup, StaggerItem } from './ScrollReveal';
 
 export interface AddBundlePayload {
@@ -158,7 +159,7 @@ export function StorefrontBundlesSection({
                         <div className="flex items-center gap-2 min-w-0">
                           <img
                             src={product.image}
-                            alt={product.name}
+                            alt={buildProductImageAlt(product)}
                             referrerPolicy="no-referrer"
                             className="w-8 h-8 rounded-lg object-cover bg-[#ECEAE2] shrink-0"
                           />
@@ -318,7 +319,7 @@ export function StorefrontBundlesSection({
                           )}
                           <img
                             src={product.image}
-                            alt={product.name}
+                            alt={buildProductImageAlt(product)}
                             referrerPolicy="no-referrer"
                             className="w-12 h-12 rounded-lg object-cover bg-[#ECEAE2] shrink-0"
                           />

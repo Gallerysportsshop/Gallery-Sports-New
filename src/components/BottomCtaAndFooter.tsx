@@ -1,5 +1,6 @@
-import { ArrowRight, Globe, Mail } from 'lucide-react';
+import { ArrowRight, Globe, Mail, MapPin, Phone } from 'lucide-react';
 import { useCms } from '../context/CmsContext';
+import { resolveBusinessContact } from '../data/businessContact';
 import { DEFAULT_POLICIES, normalizePoliciesList } from '../data/policyData';
 import { ScrollReveal, StaggerGroup, StaggerItem } from './ScrollReveal';
 
@@ -107,7 +108,8 @@ export function BottomCtaAndFooter({
   const { content } = useCms();
   const { global } = content;
 
-  const footerEmail = global.footerEmail?.trim() || 'gallerysportsshop@gmail.com';
+  const businessContact = resolveBusinessContact(global, content.shopPage?.shippingSettings);
+  const footerEmail = businessContact.email;
   const hasDedicatedFooterLogo = Boolean(global.footerLogoUrl && global.footerLogoUrl.trim());
   const hasHeaderLogo = Boolean(global.brandLogoUrl && global.brandLogoUrl.trim());
   const policies = normalizePoliciesList(content.policies, DEFAULT_POLICIES);
@@ -251,14 +253,31 @@ export function BottomCtaAndFooter({
                 {global.footerDescription}
               </p>
 
-              <a
-                href={`mailto:${footerEmail}`}
-                data-testid="footer-email-link"
-                className="mt-6 inline-flex items-center gap-2.5 text-[14px] font-medium text-[#0A0A0A]/80 hover:text-[#0A0A0A] transition-colors"
-              >
-                <Mail className="w-4 h-4 shrink-0" strokeWidth={1.85} aria-hidden="true" />
-                <span>{footerEmail}</span>
-              </a>
+              <div className="mt-6 flex flex-col items-start gap-2.5 text-[14px] text-[#0A0A0A]/80">
+                <a
+                  href={businessContact.phoneHref}
+                  data-testid="footer-phone-link"
+                  className="inline-flex items-center gap-2.5 font-medium text-[#0A0A0A]/80 hover:text-[#0A0A0A] transition-colors"
+                >
+                  <Phone className="w-4 h-4 shrink-0" strokeWidth={1.85} aria-hidden="true" />
+                  <span>Phone / WhatsApp: {businessContact.phoneDisplay}</span>
+                </a>
+                <a
+                  href={businessContact.emailHref}
+                  data-testid="footer-email-link"
+                  className="inline-flex items-center gap-2.5 font-medium text-[#0A0A0A]/80 hover:text-[#0A0A0A] transition-colors"
+                >
+                  <Mail className="w-4 h-4 shrink-0" strokeWidth={1.85} aria-hidden="true" />
+                  <span>{footerEmail}</span>
+                </a>
+                <p
+                  data-testid="footer-address-text"
+                  className="inline-flex items-start gap-2.5 text-[13.5px] leading-[1.45] text-[#0A0A0A]/75 max-w-[330px]"
+                >
+                  <MapPin className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.85} aria-hidden="true" />
+                  <span>{businessContact.address}</span>
+                </p>
+              </div>
             </StaggerItem>
 
             {/* Second Column: Tracked Navigation List */}
