@@ -84,6 +84,10 @@ If you would like to update, export, or remove your saved customer profile detai
     articleContent: `## Dispatch & Processing Time
 All in-stock orders placed before 4:00 PM BST are packed at our assigned fulfillment hub and handed over to our delivery partners the same business day.
 
+## Delivery Charges
+- Inside Dhaka: ৳80
+- Outside Dhaka (All other districts): ৳150
+
 ## Estimated Delivery Windows
 - Inside Dhaka Metro: 24 to 48 hours from order confirmation.
 - Outside Dhaka (All over Bangladesh): 48 to 72 hours via nationwide express courier.

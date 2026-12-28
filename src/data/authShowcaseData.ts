@@ -50,7 +50,7 @@ export const DEFAULT_CUSTOMER_AUTH_SHOWCASE: AuthPortalShowcaseConfig = {
       id: 'cust-slide-3',
       headline: 'Fast Checkout.\nLive Tracking.\nDoorstep COD.',
       description:
-        'Enjoy smooth delivery tracking with Pathao & RedX straight from our store to your door.',
+        'Enjoy delivery via Pathao with live order tracking straight to your door. RedX coming soon.',
       image: '',
       active: true,
     },
@@ -73,9 +73,9 @@ export const DEFAULT_ADMIN_AUTH_SHOWCASE: AuthPortalShowcaseConfig = {
     },
     {
       id: 'admin-slide-2',
-      headline: 'Pathao & RedX.\nUnified Logistics.\nLive Status.',
+      headline: 'Pathao Logistics.\nLive Status.\nRedX Coming Soon.',
       description:
-        'Monitor consignments, delivery exceptions, and webhook updates in real time across Bangladesh.',
+        'Monitor consignments, delivery exceptions, and live Pathao webhook updates across Bangladesh.',
       image: '',
       active: true,
     },

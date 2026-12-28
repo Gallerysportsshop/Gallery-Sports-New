@@ -220,7 +220,7 @@ export const SITE_DATA: SiteContent = {
     {
       "id": "fast-cod-delivery",
       "title": "Nationwide COD",
-      "description": "Cash on Delivery across all 64 districts via Pathao & RedX with live order tracking for Pathao parcels.",
+      "description": "Cash on Delivery across all 64 districts via Pathao, and RedX coming soon.",
       "image": "/src/assets/images/padel_action_blur_1796308796512.jpg",
       "objectPosition": "center top"
     },
@@ -460,7 +460,7 @@ export const SITE_DATA: SiteContent = {
     {
       "id": "cash-on-delivery",
       "question": "Do you offer Cash on Delivery across Bangladesh?",
-      "answer": "Yes. We support Cash on Delivery across all 64 districts via trusted couriers including Pathao and RedX, with fast delivery inside Dhaka and nationwide within 72 hours."
+      "answer": "Yes. We support Cash on Delivery across all 64 districts via Pathao (RedX coming soon), with fast delivery inside Dhaka and nationwide within 72 hours."
     },
     {
       "id": "track-order",
@@ -907,7 +907,7 @@ export const SITE_DATA: SiteContent = {
       "title": "Delivery Policy",
       "lastUpdated": "10 December 2026",
       "summary": "Learn how Gallery Sports® dispatches authentic sports gear, jerseys, and custom team kits across Dhaka and all 64 districts of Bangladesh.",
-      "articleContent": "## Dispatch & Processing Time\nAll in-stock orders placed before 4:00 PM BST are packed at our assigned fulfillment hub and handed over to our delivery partners the same business day.\n\n## Estimated Delivery Windows\n- Inside Dhaka Metro: 24 to 48 hours from order confirmation.\n- Outside Dhaka (All over Bangladesh): 48 to 72 hours via nationwide express courier.\n- Custom Team Kits & Bulk Club Orders: Delivery timeline is confirmed with your team captain on WhatsApp Business after artwork and sizing sign-off.\n\n## Cash on Delivery & Inspection\n- Cash on Delivery (COD) is available nationwide across Bangladesh.\n- Customers may inspect the outer package seal and verify size/item matching before completing payment with the rider.\n- Free nationwide shipping applies automatically on orders qualifying above our current cart threshold.\n\n## Order Tracking & Notifications\nOnce an admin confirms your order from our hub, an Order Received confirmation is dispatched with your unique Order ID so you can track live fulfillment stages directly inside the Customer Portal.",
+      "articleContent": "## Dispatch & Processing Time\nAll in-stock orders placed before 4:00 PM BST are packed at our assigned fulfillment hub and handed over to our delivery partners the same business day.\n\n## Delivery Charges\n- Inside Dhaka: ৳80\n- Outside Dhaka (All other districts): ৳150\n\n## Estimated Delivery Windows\n- Inside Dhaka Metro: 24 to 48 hours from order confirmation.\n- Outside Dhaka (All over Bangladesh): 48 to 72 hours via nationwide express courier.\n- Custom Team Kits & Bulk Club Orders: Delivery timeline is confirmed with your team captain on WhatsApp Business after artwork and sizing sign-off.\n\n## Cash on Delivery & Inspection\n- Cash on Delivery (COD) is available nationwide across Bangladesh.\n- Customers may inspect the outer package seal and verify size/item matching before completing payment with the rider.\n- Free nationwide shipping applies automatically on orders qualifying above our current cart threshold.\n\n## Order Tracking & Notifications\nOnce an admin confirms your order from our hub, an Order Received confirmation is dispatched with your unique Order ID so you can track live fulfillment stages directly inside the Customer Portal.",
       "attachments": [
         {
           "id": "att-delivery-pdf",
@@ -1012,7 +1012,7 @@ export const SITE_DATA: SiteContent = {
         {
           "id": "cust-slide-3",
           "headline": "Fast Checkout.\nLive Tracking.\nDoorstep COD.",
-          "description": "Enjoy delivery via Pathao & RedX with live tracking for Pathao parcels straight to your door.",
+          "description": "Enjoy delivery via Pathao with live order tracking straight to your door. RedX coming soon.",
           "image": "",
           "active": true
         }
@@ -1033,7 +1033,7 @@ export const SITE_DATA: SiteContent = {
         },
         {
           "id": "admin-slide-2",
-          "headline": "Pathao & RedX.\nUnified Logistics.\nLive Status.",
+          "headline": "Pathao Logistics.\nLive Status.\nRedX Coming Soon.",
           "description": "Monitor consignments, delivery exceptions, and live Pathao webhook updates across Bangladesh.",
           "image": "",
           "active": true
