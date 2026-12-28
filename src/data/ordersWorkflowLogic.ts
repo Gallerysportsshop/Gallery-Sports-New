@@ -894,9 +894,9 @@ export function deriveShippingLabelsFromOrders(
         ? order.redx.deliveryFee
         : typeof order.pathao?.deliveryFee === 'number'
         ? order.pathao.deliveryFee
-        : order.city.toLowerCase().includes('dhaka')
-        ? 60
-        : 120;
+        : isInsideDhakaDistrict(order.city)
+        ? DEFAULT_SHIPPING_SETTINGS.insideDhakaRate
+        : DEFAULT_SHIPPING_SETTINGS.outsideDhakaRate;
     const isPaid = resolveOrderPaymentStatus(order) === 'Paid';
     const codAmount = isPaid ? 0 : Math.max(0, Math.round(Number(order.total) || 0));
     const itemsSummary = order.items

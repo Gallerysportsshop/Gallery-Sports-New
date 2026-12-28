@@ -40,6 +40,18 @@ const VALID_SHOP_CATEGORIES: readonly ShopCategoryId[] = [
   'bundle',
 ];
 
+const DEFAULT_INSIDE_DHAKA_DELIVERY_FEE = 80;
+const DEFAULT_OUTSIDE_DHAKA_DELIVERY_FEE = 150;
+
+function resolveDefaultDeliveryFee(city?: string): number {
+  const lower = (city ?? '').trim().toLowerCase();
+  if (!lower) return DEFAULT_INSIDE_DHAKA_DELIVERY_FEE;
+  if (lower.includes('outside dhaka')) return DEFAULT_OUTSIDE_DHAKA_DELIVERY_FEE;
+  return lower.includes('dhaka')
+    ? DEFAULT_INSIDE_DHAKA_DELIVERY_FEE
+    : DEFAULT_OUTSIDE_DHAKA_DELIVERY_FEE;
+}
+
 function sanitizeShopCategory(raw: unknown): ShopCategoryId {
   return typeof raw === 'string' &&
     (VALID_SHOP_CATEGORIES as readonly string[]).includes(raw)
@@ -678,7 +690,7 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
       cost:
         typeof dispatch.deliveryFee === 'number' && Number.isFinite(dispatch.deliveryFee)
           ? dispatch.deliveryFee
-          : 60,
+          : resolveDefaultDeliveryFee(existing.city),
       createdAt: nowIso,
     };
 
@@ -1012,7 +1024,7 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
       cost:
         typeof dispatch.deliveryFee === 'number' && Number.isFinite(dispatch.deliveryFee)
           ? dispatch.deliveryFee
-          : 60,
+          : resolveDefaultDeliveryFee(existing.city),
       createdAt: nowIso,
     };
 
