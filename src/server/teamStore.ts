@@ -78,6 +78,20 @@ export interface PublicTeamMember {
   updatedAt: string;
 }
 
+export interface PrimaryOwnerSummary {
+  id: string;
+  name: string;
+  email: string;
+  role: 'owner';
+  roleLabel: 'Admin';
+  ownerLabel: 'Primary owner';
+  accessLabel: 'Full access';
+  status: 'active' | 'password_not_set';
+  statusLabel: string;
+  lastActiveLabel: string;
+  passwordSet: boolean;
+}
+
 interface TeamStoreFileSchema {
   members: StoredTeamMember[];
   managerPermissions: ManagerPermissionMap;

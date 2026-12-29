@@ -4130,7 +4130,7 @@ export function CmsPortal({
         id: 'nav-team-roles',
         scope: 'customers',
         title: 'Team & Roles',
-        subtitle: 'Store owner & Manager permission matrix',
+        subtitle: 'Admin & Manager permission matrix',
         module: 'commerce',
         subtab: 'team-roles',
       },
@@ -4666,14 +4666,14 @@ export function CmsPortal({
                     >
                       <span className="flex items-center gap-2.5 min-w-0">
                         <span className="w-7 h-7 rounded-[7px] bg-[#28E074] text-[#052E16] text-[10.5px] font-bold flex items-center justify-center shrink-0">
-                          WS
+                          {adminProfile.initials}
                         </span>
                         <span className="min-w-0">
                           <span className="block text-[12.5px] font-medium text-[#1A1A1A] truncate">
-                            Shoikot
+                            Admin
                           </span>
                           <span className="block text-[10.5px] text-[#616161] truncate">
-                            Store owner · Full access
+                            Primary owner · Full access
                           </span>
                         </span>
                       </span>
@@ -5575,7 +5575,7 @@ export function CmsPortal({
                   onClick={() => handleSwitchActiveRole('owner')}
                   className="h-7 px-3 rounded-[7px] bg-[#1A1A1A] hover:bg-[#303030] text-white text-[11.5px] font-medium whitespace-nowrap cursor-pointer"
                 >
-                  Switch back to Shoikot
+                  Switch back to Admin
                 </button>
               )}
             </div>
@@ -5676,7 +5676,7 @@ export function CmsPortal({
                   onClick={() => handleSwitchActiveRole('owner')}
                   className="h-9 px-4 rounded-[8px] bg-[#1A1A1A] hover:bg-[#303030] text-white text-[12.5px] font-medium cursor-pointer"
                 >
-                  Switch back to Shoikot
+                  Switch back to Admin
                 </button>
               )}
             </div>

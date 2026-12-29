@@ -25,7 +25,59 @@ import {
   type PermissionLevel,
   resolveVisibleManagerPreviewItems,
 } from '../data/peopleRoleLogic';
-import type { PublicTeamMember, TeamMemberRole } from '../server/teamStore';
+import type {
+  PrimaryOwnerSummary,
+  PublicTeamMember,
+  TeamMemberRole,
+} from '../server/teamStore';
+
+const FALLBACK_PRIMARY_OWNERS: readonly PrimaryOwnerSummary[] = [
+  {
+    id: 'owner_shoikotzaman_gmail_com',
+    name: 'Whaheduzzaman Shoikot',
+    email: 'shoikotzaman@gmail.com',
+    role: 'owner',
+    roleLabel: 'Admin',
+    ownerLabel: 'Primary owner',
+    accessLabel: 'Full access',
+    status: 'active',
+    statusLabel: 'Active',
+    lastActiveLabel: 'Owner account',
+    passwordSet: true,
+  },
+  {
+    id: 'owner_iftekharalamifti2213_gmail_com',
+    name: 'Md. Iftekhar Alam',
+    email: 'iftekharalamifti2213@gmail.com',
+    role: 'owner',
+    roleLabel: 'Admin',
+    ownerLabel: 'Primary owner',
+    accessLabel: 'Full access',
+    status: 'password_not_set',
+    statusLabel: 'Invitation pending · Password not set',
+    lastActiveLabel: 'Not signed in',
+    passwordSet: false,
+  },
+];
+
+function getOwnerStatusBadgeClasses(status: PrimaryOwnerSummary['status']): {
+  bg: string;
+  text: string;
+  dot: string;
+} {
+  if (status === 'active') {
+    return {
+      bg: 'bg-[#D9FBE8]',
+      text: 'text-[#0E6245]',
+      dot: 'bg-[#0E6245]',
+    };
+  }
+  return {
+    bg: 'bg-[#FFF3CD]',
+    text: 'text-[#8A5300]',
+    dot: 'bg-[#B7791F]',
+  };
+}
 
 interface CmsTeamRolesPanelProps {
   coOwner?: CoOwnerProfile;
@@ -133,6 +185,9 @@ export function CmsTeamRolesPanel({
   const [savingPermissions, setSavingPermissions] = useState(false);
 
   // Real server-backed team member state
+  const [primaryOwners, setPrimaryOwners] = useState<PrimaryOwnerSummary[]>([
+    ...FALLBACK_PRIMARY_OWNERS,
+  ]);
   const [teamMembers, setTeamMembers] = useState<PublicTeamMember[]>([]);
   const [mailConfigured, setMailConfigured] = useState<boolean | null>(null);
   const [loadingTeam, setLoadingTeam] = useState(false);
@@ -175,6 +230,7 @@ export function CmsTeamRolesPanel({
         cache: 'no-store',
       });
       const data = (await res.json().catch(() => ({}))) as {
+        primaryOwners?: PrimaryOwnerSummary[];
         members?: PublicTeamMember[];
         mailConfigured?: boolean;
         permissions?: ManagerPermissionMap;
@@ -183,6 +239,9 @@ export function CmsTeamRolesPanel({
       if (!res.ok) {
         setTeamError(data.error || 'Unable to load team members.');
         return;
+      }
+      if (Array.isArray(data.primaryOwners) && data.primaryOwners.length > 0) {
+        setPrimaryOwners(data.primaryOwners);
       }
       setTeamMembers(Array.isArray(data.members) ? data.members : []);
       setMailConfigured(typeof data.mailConfigured === 'boolean' ? data.mailConfigured : null);
@@ -214,6 +273,11 @@ export function CmsTeamRolesPanel({
     () => resolveVisibleManagerPreviewItems(draftPermissions),
     [draftPermissions]
   );
+
+  const visibleInvitedMembers = useMemo(() => {
+    const ownerEmailSet = new Set(primaryOwners.map((owner) => owner.email.toLowerCase()));
+    return teamMembers.filter((member) => !ownerEmailSet.has(member.email.toLowerCase()));
+  }, [primaryOwners, teamMembers]);
 
   const copyText = async (value: string, key: string) => {
     try {
@@ -560,7 +624,7 @@ export function CmsTeamRolesPanel({
         >
           <UserCheck className="w-3.5 h-3.5 text-[#008060]" />
           <span>
-            {activeRole === 'manager' ? 'Switch back to Shoikot' : 'Preview as Manager'}
+            {activeRole === 'manager' ? 'Switch back to Admin' : 'Preview as Manager'}
           </span>
         </button>
       </div>
@@ -645,7 +709,7 @@ export function CmsTeamRolesPanel({
               Store team
             </h2>
             <p className="mt-0.5 text-[12px] text-[#616161]">
-              Owner has full access. Invited members set their own password and see only their assigned role.
+              Primary owners (Admin) have full access. Invited members set their own password and see only their assigned role.
             </p>
           </div>
 
@@ -769,23 +833,41 @@ export function CmsTeamRolesPanel({
 
         {/* Mobile Store team cards (< 640px) */}
         <div className="sm:hidden border-t border-[#EAEAEA] divide-y divide-[#EAEAEA]">
-          <div className="px-4 py-3.5 flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-[13.5px] font-semibold text-[#1A1A1A]">Shoikot</p>
-              <p className="text-[12px] text-[#616161] mt-0.5">
-                Founder and primary owner
-              </p>
-              <p className="text-[11.5px] text-[#4A4A4A] mt-1">
-                Store owner · Full access
-              </p>
-            </div>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#EFEFEF] text-[#4A4A4A] text-[11px] font-medium shrink-0">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#616161]" aria-hidden="true" />
-              <span>Owner only</span>
-            </span>
-          </div>
+          {primaryOwners.map((owner) => {
+            const ownerBadge = getOwnerStatusBadgeClasses(owner.status);
+            return (
+              <div
+                key={owner.id}
+                data-testid={`primary-owner-card-${owner.email}`}
+                className="px-4 py-3.5 space-y-2"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-semibold text-[#1A1A1A]">
+                      {owner.name}
+                    </p>
+                    <p className="text-[12px] text-[#616161] mt-0.5 break-all">
+                      {owner.email}
+                    </p>
+                    <p className="text-[11.5px] text-[#4A4A4A] mt-1">
+                      {owner.ownerLabel} · {owner.roleLabel} · {owner.accessLabel}
+                    </p>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${ownerBadge.bg} ${ownerBadge.text}`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${ownerBadge.dot}`}
+                      aria-hidden="true"
+                    />
+                    <span>{owner.statusLabel}</span>
+                  </span>
+                </div>
+              </div>
+            );
+          })}
 
-          {teamMembers.map((member) => {
+          {visibleInvitedMembers.map((member) => {
             const badge = getStatusBadgeMeta(member.displayStatus);
             const isBusy = busyMemberId === member.id;
             return (
@@ -877,38 +959,54 @@ export function CmsTeamRolesPanel({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EAEAEA]">
-              {/* Primary Owner Row (Locked) */}
-              <tr>
-                <td className="py-3.5 px-5">
-                  <p className="text-[13.5px] font-semibold text-[#1A1A1A]">
-                    Shoikot
-                  </p>
-                  <p className="text-[12px] text-[#616161] mt-0.5">
-                    Founder and primary owner
-                  </p>
-                </td>
-                <td className="py-3.5 px-4 font-medium text-[#1A1A1A] whitespace-nowrap">
-                  Store owner
-                </td>
-                <td className="py-3.5 px-4 whitespace-nowrap">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#EFEFEF] text-[#4A4A4A] text-[11.5px] font-medium">
-                    <span
-                      className="w-1.5 h-1.5 rounded-full bg-[#616161]"
-                      aria-hidden="true"
-                    />
-                    <span>Owner only</span>
-                  </span>
-                </td>
-                <td className="py-3.5 px-4 text-[#616161] whitespace-nowrap text-[12px]">
-                  Full access
-                </td>
-                <td className="py-3.5 px-5 text-right whitespace-nowrap text-[12px] text-[#8A8A8A]">
-                  Protected
-                </td>
-              </tr>
+              {/* Primary Owners (Protected Admin Access) */}
+              {primaryOwners.map((owner) => {
+                const ownerBadge = getOwnerStatusBadgeClasses(owner.status);
+                return (
+                  <tr
+                    key={owner.id}
+                    data-testid={`primary-owner-row-${owner.email}`}
+                  >
+                    <td className="py-3.5 px-5">
+                      <p className="text-[13.5px] font-semibold text-[#1A1A1A]">
+                        {owner.name}
+                      </p>
+                      <p className="text-[12px] text-[#616161] mt-0.5">
+                        {owner.ownerLabel} · {owner.email}
+                      </p>
+                    </td>
+                    <td className="py-3.5 px-4 whitespace-nowrap">
+                      <p className="font-medium text-[#1A1A1A]">
+                        {owner.roleLabel}
+                      </p>
+                      <p className="text-[11.5px] text-[#616161] mt-0.5">
+                        {owner.accessLabel}
+                      </p>
+                    </td>
+                    <td className="py-3.5 px-4 whitespace-nowrap">
+                      <span
+                        data-testid={`primary-owner-status-${owner.email}`}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-medium ${ownerBadge.bg} ${ownerBadge.text}`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${ownerBadge.dot}`}
+                          aria-hidden="true"
+                        />
+                        <span>{owner.statusLabel}</span>
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4 text-[#616161] whitespace-nowrap text-[12px]">
+                      {owner.lastActiveLabel}
+                    </td>
+                    <td className="py-3.5 px-5 text-right whitespace-nowrap text-[12px] text-[#8A8A8A]">
+                      Protected
+                    </td>
+                  </tr>
+                );
+              })}
 
               {/* Loading indicator */}
-              {loadingTeam && teamMembers.length === 0 && (
+              {loadingTeam && visibleInvitedMembers.length === 0 && (
                 <tr>
                   <td colSpan={5} className="py-4 px-5 text-[12.5px] text-[#616161]">
                     <span className="inline-flex items-center gap-2">
@@ -920,7 +1018,7 @@ export function CmsTeamRolesPanel({
               )}
 
               {/* Server-backed Invited & Active Team Members */}
-              {teamMembers.map((member) => {
+              {visibleInvitedMembers.map((member) => {
                 const badge = getStatusBadgeMeta(member.displayStatus);
                 const isBusy = busyMemberId === member.id;
                 const isConfirmingRemove = confirmRemoveId === member.id;
@@ -1185,7 +1283,7 @@ export function CmsTeamRolesPanel({
                 Manager permissions
               </h2>
               <p className="mt-0.5 text-[12px] text-[#616161]">
-                Only Shoikot can change and save this role. Enforced on both the menu and server APIs.
+                Only Admin can change and save this role. Enforced on both the menu and server APIs.
               </p>
             </div>
 
@@ -1326,7 +1424,7 @@ export function CmsTeamRolesPanel({
           </h2>
           <p className="mt-0.5 text-[12px] text-[#616161]">
             {hasUnsavedPermissionChanges
-              ? 'Example access before Shoikot saves.'
+              ? 'Example access before Admin saves.'
               : 'Active access after Manager signs in.'}
           </p>
 

@@ -19,6 +19,7 @@ import { createContactMailer } from './contactMailer.ts';
 import { createCustomerStore } from './customerStore.ts';
 import { createTeamMailer } from './teamMailer.ts';
 import {
+  type PrimaryOwnerSummary,
   createTeamStore,
   getTeamRoleLabel,
   isValidTeamRole,
@@ -710,8 +711,43 @@ export function registerApiRoutes(
   app.get('/api/admin/team', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     if (!requireOwner(req, res)) return;
+    const authStatus = authService.getStatus();
+    const ownerEmails = getAllowedAdminEmails(process.env);
+    const knownOwnerMeta: Record<string, { name: string; isBootstrapOwner: boolean }> = {
+      'shoikotzaman@gmail.com': { name: 'Whaheduzzaman Shoikot', isBootstrapOwner: true },
+      'iftekharalamifti2213@gmail.com': { name: 'Md. Iftekhar Alam', isBootstrapOwner: false },
+    };
+    const primaryOwners: PrimaryOwnerSummary[] = ownerEmails.map((rawEmail, index) => {
+      const email = rawEmail.trim().toLowerCase();
+      const meta = knownOwnerMeta[email];
+      const memberRecord = teamStore.findByEmail(email);
+      const isBootstrapOwner = meta ? meta.isBootstrapOwner : index === 0;
+      const hasIndividualPassword = Boolean(
+        memberRecord && memberRecord.status === 'active' && memberRecord.passwordHash
+      );
+      const isActive = isBootstrapOwner ? authStatus.configured : hasIndividualPassword;
+      return {
+        id: `owner_${email.replace(/[^a-z0-9]+/g, '_')}`,
+        name: meta?.name || memberRecord?.name || email.split('@')[0],
+        email,
+        role: 'owner',
+        roleLabel: 'Admin',
+        ownerLabel: 'Primary owner',
+        accessLabel: 'Full access',
+        status: isActive ? 'active' : 'password_not_set',
+        statusLabel: isActive
+          ? 'Active'
+          : isBootstrapOwner
+          ? 'Password not set'
+          : 'Invitation pending · Password not set',
+        lastActiveLabel: isActive ? 'Owner account' : 'Not signed in',
+        passwordSet: isActive,
+      };
+    });
     res.json({
-      ownerEmails: getAllowedAdminEmails(process.env),
+      ownerEmails,
+      primaryOwners,
+      authMode: authStatus.mode,
       members: teamStore.listMembers(),
       permissions: teamStore.getManagerPermissions(),
       permissionsUpdatedAt: teamStore.getPermissionsUpdatedAt(),
