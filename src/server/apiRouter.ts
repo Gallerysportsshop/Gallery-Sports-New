@@ -1664,6 +1664,129 @@ export function registerApiRoutes(
     });
   });
 
+  // Public cached Pathao location proxy endpoints (IDs + names only; never expose credentials or tokens)
+  const parseLocationIdParam = (raw: unknown): number | null => {
+    const str = typeof raw === 'string' ? raw.trim() : typeof raw === 'number' ? String(raw) : '';
+    if (!/^\d+$/.test(str)) return null;
+    const num = Number(str);
+    if (!Number.isInteger(num) || num <= 0 || num > 1_000_000) return null;
+    return num;
+  };
+
+  app.get('/api/pathao/cities', async (_req, res) => {
+    const pathao = logisticsConfigStore.getCarrierStatus('pathao');
+    if (!pathao.active || !pathaoCourier.isDispatchConfigured()) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(503).json({
+        ok: false,
+        fallback: true,
+        error: 'Pathao city list is currently unavailable.',
+      });
+      return;
+    }
+
+    const result = await pathaoCourier.getCities();
+    if (!result.ok) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(result.status).json({
+        ok: false,
+        fallback: true,
+        error: result.error,
+      });
+      return;
+    }
+
+    res.setHeader('Cache-Control', 'public, max-age=1800');
+    res.json({
+      ok: true,
+      cities: result.items,
+    });
+  });
+
+  app.get('/api/pathao/zones', async (req, res) => {
+    const cityId = parseLocationIdParam(req.query.cityId ?? req.query.city_id);
+    if (!cityId) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(400).json({
+        ok: false,
+        fallback: false,
+        error: 'A valid positive cityId query parameter is required.',
+      });
+      return;
+    }
+
+    const pathao = logisticsConfigStore.getCarrierStatus('pathao');
+    if (!pathao.active || !pathaoCourier.isDispatchConfigured()) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(503).json({
+        ok: false,
+        fallback: true,
+        error: 'Pathao zone list is currently unavailable.',
+      });
+      return;
+    }
+
+    const result = await pathaoCourier.getZones(cityId);
+    if (!result.ok) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(result.status).json({
+        ok: false,
+        fallback: true,
+        error: result.error,
+      });
+      return;
+    }
+
+    res.setHeader('Cache-Control', 'public, max-age=1800');
+    res.json({
+      ok: true,
+      cityId,
+      zones: result.items,
+    });
+  });
+
+  app.get('/api/pathao/areas', async (req, res) => {
+    const zoneId = parseLocationIdParam(req.query.zoneId ?? req.query.zone_id);
+    if (!zoneId) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(400).json({
+        ok: false,
+        fallback: false,
+        error: 'A valid positive zoneId query parameter is required.',
+      });
+      return;
+    }
+
+    const pathao = logisticsConfigStore.getCarrierStatus('pathao');
+    if (!pathao.active || !pathaoCourier.isDispatchConfigured()) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(503).json({
+        ok: false,
+        fallback: true,
+        error: 'Pathao area list is currently unavailable.',
+      });
+      return;
+    }
+
+    const result = await pathaoCourier.getAreas(zoneId);
+    if (!result.ok) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(result.status).json({
+        ok: false,
+        fallback: true,
+        error: result.error,
+      });
+      return;
+    }
+
+    res.setHeader('Cache-Control', 'public, max-age=1800');
+    res.json({
+      ok: true,
+      zoneId,
+      areas: result.items,
+    });
+  });
+
   // Protected Admin Portal -> Courier Logistics Configuration, Testing & Webhook Logs
   app.get('/api/admin/logistics/status', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -1783,18 +1906,19 @@ export function registerApiRoutes(
     const body = (req.body ?? {}) as {
       recipientCityId?: unknown;
       recipientZoneId?: unknown;
+      recipientAreaId?: unknown;
       itemWeight?: unknown;
     };
 
-    const cityOverride = Number(body.recipientCityId);
-    const zoneOverride = Number(body.recipientZoneId);
+    const cityOverride = parseLocationIdParam(body.recipientCityId);
+    const zoneOverride = parseLocationIdParam(body.recipientZoneId);
+    const areaOverride = parseLocationIdParam(body.recipientAreaId);
     const weightOverride = Number(body.itemWeight);
 
     const dispatchResult = await pathaoCourier.createOrderShipment(existing, {
-      recipientCityId:
-        Number.isInteger(cityOverride) && cityOverride > 0 ? cityOverride : undefined,
-      recipientZoneId:
-        Number.isInteger(zoneOverride) && zoneOverride > 0 ? zoneOverride : undefined,
+      recipientCityId: cityOverride ?? existing.pathaoCityId,
+      recipientZoneId: zoneOverride ?? existing.pathaoZoneId,
+      recipientAreaId: areaOverride ?? existing.pathaoAreaId,
       itemWeight:
         Number.isFinite(weightOverride) && weightOverride >= 0.5 && weightOverride <= 10
           ? weightOverride
@@ -1814,6 +1938,7 @@ export function registerApiRoutes(
       storeId: dispatchResult.storeId,
       recipientCity: dispatchResult.recipientCity,
       recipientZone: dispatchResult.recipientZone,
+      recipientArea: dispatchResult.recipientArea,
     });
 
     if (!attached) {

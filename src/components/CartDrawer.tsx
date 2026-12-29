@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -64,6 +64,26 @@ interface CartDrawerProps {
 
 type DrawerStep = 'cart' | 'checkout' | 'confirmed';
 
+type CheckoutLocationMode = 'loading' | 'pathao' | 'manual';
+
+interface PathaoCityOption {
+  id: number;
+  name: string;
+}
+
+interface PathaoZoneOption {
+  id: number;
+  name: string;
+}
+
+interface PathaoAreaOption {
+  id: number;
+  name: string;
+  homeDeliveryAvailable?: boolean;
+}
+
+const MANUAL_DISTRICT_OPTION_VALUE = '__manual_fallback__';
+
 export function CartDrawer({
   isOpen,
   items,
@@ -91,7 +111,11 @@ export function CartDrawer({
     phone: initialContact?.phone ?? '',
     address: initialContact?.address ?? '',
     area: '',
+    zone: '',
     city: normalizeDistrictName(initialContact?.city ?? ''),
+    cityId: undefined,
+    zoneId: undefined,
+    areaId: undefined,
     notes: '',
     paymentMethod: 'cod',
   });
@@ -99,6 +123,21 @@ export function CartDrawer({
   const [touchedFields, setTouchedFields] = useState<Partial<Record<keyof CheckoutFormErrors, boolean>>>({});
   const [hasSubmitted, setHasSubmitted] = useState(false);
   const [stockError, setStockError] = useState<string | null>(null);
+  const [locationMode, setLocationMode] = useState<CheckoutLocationMode>('loading');
+  const [pathaoCities, setPathaoCities] = useState<PathaoCityOption[]>([]);
+  const [pathaoZones, setPathaoZones] = useState<PathaoZoneOption[]>([]);
+  const [pathaoAreas, setPathaoAreas] = useState<PathaoAreaOption[]>([]);
+  const [zonesLoading, setZonesLoading] = useState(false);
+  const [areasLoading, setAreasLoading] = useState(false);
+  const [locationNotice, setLocationNotice] = useState<string | null>(null);
+  const [citiesFetchFailed, setCitiesFetchFailed] = useState(false);
+  const [manualUserOverride, setManualUserOverride] = useState(false);
+  const citiesAbortRef = useRef<AbortController | null>(null);
+  const zonesAbortRef = useRef<AbortController | null>(null);
+  const areasAbortRef = useRef<AbortController | null>(null);
+  const citiesLoadedOnceRef = useRef(false);
+  const formValuesRef = useRef(formValues);
+  formValuesRef.current = formValues;
 
   const resetValidationState = () => {
     setErrors({});
@@ -150,9 +189,228 @@ export function CartDrawer({
     }));
   }, [isOpen, initialContact]);
 
+  const switchToManualFallback = useCallback(
+    (notice: string, opts?: { fromUserChoice?: boolean; failed?: boolean }) => {
+      zonesAbortRef.current?.abort();
+      areasAbortRef.current?.abort();
+      setZonesLoading(false);
+      setAreasLoading(false);
+      setPathaoZones([]);
+      setPathaoAreas([]);
+      setLocationMode('manual');
+      setLocationNotice(notice);
+      setManualUserOverride(Boolean(opts?.fromUserChoice));
+      if (typeof opts?.failed === 'boolean') {
+        setCitiesFetchFailed(opts.failed);
+      }
+      setFormValues((prev) => ({
+        ...prev,
+        city: opts?.fromUserChoice ? '' : normalizeDistrictName(prev.city),
+        cityId: undefined,
+        zone: '',
+        zoneId: undefined,
+        areaId: undefined,
+      }));
+      setErrors((prev) => {
+        const next = { ...prev };
+        delete next.zone;
+        delete next.area;
+        if (opts?.fromUserChoice) delete next.city;
+        return next;
+      });
+      setTouchedFields((prev) => {
+        const next = { ...prev };
+        delete next.zone;
+        delete next.area;
+        if (opts?.fromUserChoice) delete next.city;
+        return next;
+      });
+    },
+    []
+  );
+
+  const loadPathaoZones = useCallback(
+    async (cityId: number) => {
+      zonesAbortRef.current?.abort();
+      areasAbortRef.current?.abort();
+      const controller = new AbortController();
+      zonesAbortRef.current = controller;
+      setZonesLoading(true);
+      setAreasLoading(false);
+      setPathaoZones([]);
+      setPathaoAreas([]);
+
+      try {
+        const res = await fetch(`/api/pathao/zones?cityId=${encodeURIComponent(String(cityId))}`, {
+          signal: controller.signal,
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          zones?: PathaoZoneOption[];
+        };
+        if (controller.signal.aborted) return;
+        const list = Array.isArray(data.zones)
+          ? data.zones.filter((z) => typeof z?.id === 'number' && typeof z?.name === 'string' && z.name.trim())
+          : [];
+        if (!res.ok || !data.ok || list.length === 0) {
+          switchToManualFallback(
+            'Could not load zones for this city. Enter your district and area below to complete your COD order.',
+            { failed: true }
+          );
+          return;
+        }
+        setPathaoZones(list);
+      } catch {
+        if (controller.signal.aborted) return;
+        switchToManualFallback(
+          'Could not load zones right now. Enter your district and area below to complete your COD order.',
+          { failed: true }
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setZonesLoading(false);
+        }
+      }
+    },
+    [switchToManualFallback]
+  );
+
+  const loadPathaoAreas = useCallback(async (zoneId: number) => {
+    areasAbortRef.current?.abort();
+    const controller = new AbortController();
+    areasAbortRef.current = controller;
+    setAreasLoading(true);
+    setPathaoAreas([]);
+
+    try {
+      const res = await fetch(`/api/pathao/areas?zoneId=${encodeURIComponent(String(zoneId))}`, {
+        signal: controller.signal,
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        areas?: PathaoAreaOption[];
+      };
+      if (controller.signal.aborted) return;
+      const list = Array.isArray(data.areas)
+        ? data.areas.filter((a) => typeof a?.id === 'number' && typeof a?.name === 'string' && a.name.trim())
+        : [];
+      if (!res.ok || !data.ok) {
+        // Keep city/zone dropdowns working and allow manual area entry
+        setPathaoAreas([]);
+        return;
+      }
+      setPathaoAreas(list);
+    } catch {
+      if (controller.signal.aborted) return;
+      setPathaoAreas([]);
+    } finally {
+      if (!controller.signal.aborted) {
+        setAreasLoading(false);
+      }
+    }
+  }, []);
+
+  const loadPathaoCities = useCallback(
+    async (force = false) => {
+      if (!force && citiesLoadedOnceRef.current && pathaoCities.length > 0) {
+        setLocationMode('pathao');
+        setLocationNotice(null);
+        setManualUserOverride(false);
+        setCitiesFetchFailed(false);
+        return;
+      }
+
+      citiesAbortRef.current?.abort();
+      const controller = new AbortController();
+      citiesAbortRef.current = controller;
+      setLocationMode('loading');
+      setLocationNotice(null);
+      setCitiesFetchFailed(false);
+      setManualUserOverride(false);
+
+      try {
+        const res = await fetch('/api/pathao/cities', {
+          signal: controller.signal,
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          cities?: PathaoCityOption[];
+        };
+        if (controller.signal.aborted) return;
+        const list = Array.isArray(data.cities)
+          ? data.cities.filter((c) => typeof c?.id === 'number' && typeof c?.name === 'string' && c.name.trim())
+          : [];
+        if (!res.ok || !data.ok || list.length === 0) {
+          citiesLoadedOnceRef.current = false;
+          setPathaoCities([]);
+          setCitiesFetchFailed(true);
+          setLocationMode('manual');
+          setLocationNotice(
+            'Live city list is temporarily unavailable. Select your district and enter your area below to complete your COD order.'
+          );
+          return;
+        }
+        citiesLoadedOnceRef.current = true;
+        setPathaoCities(list);
+        setLocationMode('pathao');
+        setLocationNotice(null);
+        setCitiesFetchFailed(false);
+
+        const currentForm = formValuesRef.current;
+        const initialCityName = currentForm.cityId ? '' : currentForm.city.trim();
+        const matchedCity = initialCityName
+          ? list.find((c) => c.name.trim().toLowerCase() === initialCityName.toLowerCase())
+          : undefined;
+        if (matchedCity) {
+          setFormValues((prev) => ({
+            ...prev,
+            city: matchedCity.name,
+            cityId: matchedCity.id,
+            zone: '',
+            zoneId: undefined,
+            area: '',
+            areaId: undefined,
+          }));
+          void loadPathaoZones(matchedCity.id);
+        }
+      } catch {
+        if (controller.signal.aborted) return;
+        citiesLoadedOnceRef.current = false;
+        setPathaoCities([]);
+        setCitiesFetchFailed(true);
+        setLocationMode('manual');
+        setLocationNotice(
+          'Live city list is temporarily unavailable. Select your district and enter your area below to complete your COD order.'
+        );
+      }
+    },
+    [loadPathaoZones, pathaoCities.length]
+  );
+
+  useEffect(() => {
+    if (!isOpen || step !== 'checkout') return;
+    if (manualUserOverride) return;
+    if (citiesLoadedOnceRef.current && pathaoCities.length > 0 && locationMode === 'pathao') {
+      return;
+    }
+    if (locationMode === 'manual' && citiesFetchFailed) return;
+    void loadPathaoCities(false);
+  }, [
+    isOpen,
+    step,
+    manualUserOverride,
+    pathaoCities.length,
+    locationMode,
+    citiesFetchFailed,
+    loadPathaoCities,
+  ]);
+
   useEffect(() => {
     if (!isOpen) {
       resetValidationState();
+      citiesAbortRef.current?.abort();
+      zonesAbortRef.current?.abort();
+      areasAbortRef.current?.abort();
       // Reset back to cart step if reopening after confirmation
       if (step === 'confirmed') {
         const t = setTimeout(() => {
@@ -169,6 +427,14 @@ export function CartDrawer({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, step, onClose]);
+
+  useEffect(() => {
+    return () => {
+      citiesAbortRef.current?.abort();
+      zonesAbortRef.current?.abort();
+      areasAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (!onDrawerStepChange) return;
@@ -290,14 +556,130 @@ export function CartDrawer({
   const handleFieldBlur = (field: keyof CheckoutFormValues) => {
     const errorKey = field as keyof CheckoutFormErrors;
     setTouchedFields((prev) => ({ ...prev, [errorKey]: true }));
-    const fieldError = validateCheckoutField(field, formValues[field] ?? '');
+    const rawValue = formValues[field];
+    const valueStr = typeof rawValue === 'string' ? rawValue : '';
+    const fieldError =
+      field === 'area' && locationMode === 'pathao' && pathaoAreas.length === 0
+        ? undefined
+        : validateCheckoutField(field, valueStr);
     setErrors((prev) => ({ ...prev, [errorKey]: fieldError }));
+  };
+
+  const handlePathaoCityChange = (rawValue: string) => {
+    if (rawValue === MANUAL_DISTRICT_OPTION_VALUE) {
+      switchToManualFallback(
+        'Switched to manual district entry. Select your district and enter your area below.',
+        { fromUserChoice: true }
+      );
+      return;
+    }
+
+    const selectedCity = rawValue
+      ? pathaoCities.find((c) => String(c.id) === rawValue)
+      : undefined;
+
+    setFormValues((prev) => ({
+      ...prev,
+      city: selectedCity?.name ?? '',
+      cityId: selectedCity?.id,
+      zone: '',
+      zoneId: undefined,
+      area: '',
+      areaId: undefined,
+    }));
+    setPathaoZones([]);
+    setPathaoAreas([]);
+    zonesAbortRef.current?.abort();
+    areasAbortRef.current?.abort();
+
+    setErrors((prev) => {
+      const next = { ...prev };
+      delete next.zone;
+      delete next.area;
+      if (touchedFields.city || hasSubmitted) {
+        next.city = validateCheckoutField('city', selectedCity?.name ?? '');
+      }
+      return next;
+    });
+    setTouchedFields((prev) => {
+      const next = { ...prev };
+      delete next.zone;
+      delete next.area;
+      return next;
+    });
+
+    if (selectedCity) {
+      void loadPathaoZones(selectedCity.id);
+    }
+  };
+
+  const handlePathaoZoneChange = (rawValue: string) => {
+    const selectedZone = rawValue
+      ? pathaoZones.find((z) => String(z.id) === rawValue)
+      : undefined;
+
+    setFormValues((prev) => ({
+      ...prev,
+      zone: selectedZone?.name ?? '',
+      zoneId: selectedZone?.id,
+      area: '',
+      areaId: undefined,
+    }));
+    setPathaoAreas([]);
+    areasAbortRef.current?.abort();
+
+    setErrors((prev) => {
+      const next = { ...prev };
+      delete next.area;
+      if (touchedFields.zone || hasSubmitted) {
+        next.zone = validateCheckoutField('zone', selectedZone?.name ?? '');
+      }
+      return next;
+    });
+    setTouchedFields((prev) => {
+      const next = { ...prev };
+      delete next.area;
+      return next;
+    });
+
+    if (selectedZone) {
+      void loadPathaoAreas(selectedZone.id);
+    }
+  };
+
+  const handlePathaoAreaChange = (rawValue: string) => {
+    const selectedArea = rawValue
+      ? pathaoAreas.find((a) => String(a.id) === rawValue)
+      : undefined;
+
+    setFormValues((prev) => ({
+      ...prev,
+      area: selectedArea?.name ?? '',
+      areaId: selectedArea?.id,
+    }));
+
+    if (touchedFields.area || hasSubmitted) {
+      setErrors((prev) => ({
+        ...prev,
+        area: validateCheckoutField('area', selectedArea?.name ?? ''),
+      }));
+    }
   };
 
   const handlePlaceOrder = (e: React.FormEvent) => {
     e.preventDefault();
     setHasSubmitted(true);
-    const validation = validateCheckoutForm(formValues);
+    const isPathaoMode = locationMode === 'pathao';
+    const validationValues: CheckoutFormValues = {
+      ...formValues,
+      zone: isPathaoMode ? formValues.zone ?? '' : undefined,
+      area: isPathaoMode
+        ? pathaoAreas.length > 0
+          ? formValues.area ?? ''
+          : undefined
+        : formValues.area ?? '',
+    };
+    const validation = validateCheckoutForm(validationValues);
     if (!validation.isValid) {
       setErrors(validation.errors);
       return;
@@ -323,14 +705,21 @@ export function CartDrawer({
       return;
     }
 
+    const cleanCity = formValues.city.trim();
+    const cleanZone = formValues.zone?.trim() ?? '';
+    const cleanArea = formValues.area?.trim() ?? '';
     const nextConfirmation: OrderConfirmation = {
       orderId: generateRandomOrderId(),
       customerName: formValues.fullName.trim(),
       email: formValues.email.trim(),
       phone: formValues.phone.trim(),
       address: formValues.address.trim(),
-      ...(formValues.area?.trim() ? { area: formValues.area.trim() } : {}),
-      city: formValues.city.trim(),
+      ...(cleanArea ? { area: cleanArea } : {}),
+      ...(cleanZone ? { zone: cleanZone } : {}),
+      city: cleanCity,
+      ...(isPathaoMode && formValues.cityId ? { pathaoCityId: formValues.cityId } : {}),
+      ...(isPathaoMode && formValues.zoneId ? { pathaoZoneId: formValues.zoneId } : {}),
+      ...(isPathaoMode && formValues.areaId ? { pathaoAreaId: formValues.areaId } : {}),
       ...(formValues.notes?.trim() ? { notes: formValues.notes.trim() } : {}),
       paymentMethod: 'cod',
       items: [...items],
@@ -860,62 +1249,277 @@ export function CartDrawer({
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div>
-                      <label htmlFor="checkout-city" className="block text-[13px] font-medium mb-1.5">
-                        District / City
-                      </label>
-                      <select
-                        id="checkout-city"
-                        data-testid="checkout-district-select"
-                        value={formValues.city}
-                        onChange={(e) => handleFieldChange('city', e.target.value)}
-                        onBlur={() => handleFieldBlur('city')}
-                        aria-invalid={getVisibleError('city') ? true : undefined}
-                        className={`w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border focus:outline-none focus:ring-2 ${
-                          getVisibleError('city')
-                            ? 'border-red-500 focus:ring-red-500'
-                            : 'border-black/5 focus:ring-[#01233E]'
-                        }`}
-                      >
-                        <option value="">Select your district</option>
-                        {districtOptions.map((district) => (
-                          <option key={district} value={district}>
-                            {district}
-                          </option>
-                        ))}
-                      </select>
-                      {getVisibleError('city') && (
-                        <p className="mt-1 text-[12px] text-red-600">{getVisibleError('city')}</p>
-                      )}
+                  {locationMode === 'loading' ? (
+                    <div className="space-y-3.5" data-testid="checkout-location-loading">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div>
+                          <label htmlFor="checkout-city" className="block text-[13px] font-medium mb-1.5">
+                            City
+                          </label>
+                          <select
+                            id="checkout-city"
+                            data-testid="checkout-district-select"
+                            disabled
+                            value=""
+                            className="w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] text-[#0A0A0A]/55 border border-black/5 cursor-wait"
+                          >
+                            <option value="">Loading cities...</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label htmlFor="checkout-zone" className="block text-[13px] font-medium mb-1.5">
+                            Zone
+                          </label>
+                          <select
+                            id="checkout-zone"
+                            data-testid="checkout-zone-select"
+                            disabled
+                            value=""
+                            className="w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] text-[#0A0A0A]/55 border border-black/5 cursor-not-allowed"
+                          >
+                            <option value="">Select a city first</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div>
+                        <label htmlFor="checkout-area" className="block text-[13px] font-medium mb-1.5">
+                          Area
+                        </label>
+                        <select
+                          id="checkout-area"
+                          data-testid="checkout-area-select"
+                          disabled
+                          value=""
+                          className="w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] text-[#0A0A0A]/55 border border-black/5 cursor-not-allowed"
+                        >
+                          <option value="">Select a zone first</option>
+                        </select>
+                      </div>
                     </div>
+                  ) : locationMode === 'pathao' ? (
+                    <div className="space-y-3.5" data-testid="checkout-location-pathao">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div>
+                          <label htmlFor="checkout-city" className="block text-[13px] font-medium mb-1.5">
+                            City
+                          </label>
+                          <select
+                            id="checkout-city"
+                            data-testid="checkout-district-select"
+                            value={formValues.cityId ? String(formValues.cityId) : ''}
+                            onChange={(e) => handlePathaoCityChange(e.target.value)}
+                            onBlur={() => handleFieldBlur('city')}
+                            aria-invalid={getVisibleError('city') ? true : undefined}
+                            className={`w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border focus:outline-none focus:ring-2 ${
+                              getVisibleError('city')
+                                ? 'border-red-500 focus:ring-red-500'
+                                : 'border-black/5 focus:ring-[#01233E]'
+                            }`}
+                          >
+                            <option value="">Select your city</option>
+                            {pathaoCities.map((city) => (
+                              <option key={city.id} value={String(city.id)}>
+                                {city.name}
+                              </option>
+                            ))}
+                            <option value={MANUAL_DISTRICT_OPTION_VALUE}>
+                              My district is not listed
+                            </option>
+                          </select>
+                          {getVisibleError('city') && (
+                            <p className="mt-1 text-[12px] text-red-600">{getVisibleError('city')}</p>
+                          )}
+                        </div>
 
-                    <div>
-                      <label htmlFor="checkout-area" className="block text-[13px] font-medium mb-1.5">
-                        Zone / Area / Thana
-                      </label>
-                      <input
-                        id="checkout-area"
-                        data-testid="checkout-area-input"
-                        type="text"
-                        placeholder="e.g. Mirpur 10, Banani, Dhanmondi"
-                        value={formValues.area ?? ''}
-                        onChange={(e) => handleFieldChange('area', e.target.value)}
-                        onBlur={() => handleFieldBlur('area')}
-                        aria-invalid={getVisibleError('area') ? true : undefined}
-                        className={`w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border focus:outline-none focus:ring-2 ${
-                          getVisibleError('area')
-                            ? 'border-red-500 focus:ring-red-500'
-                            : 'border-black/5 focus:ring-[#01233E]'
-                        }`}
-                      />
-                      {getVisibleError('area') && (
-                        <p data-testid="checkout-area-error" className="mt-1 text-[12px] text-red-600">
-                          {getVisibleError('area')}
-                        </p>
-                      )}
+                        <div>
+                          <label htmlFor="checkout-zone" className="block text-[13px] font-medium mb-1.5">
+                            Zone
+                          </label>
+                          <select
+                            id="checkout-zone"
+                            data-testid="checkout-zone-select"
+                            disabled={!formValues.cityId || zonesLoading}
+                            value={formValues.zoneId ? String(formValues.zoneId) : ''}
+                            onChange={(e) => handlePathaoZoneChange(e.target.value)}
+                            onBlur={() => handleFieldBlur('zone')}
+                            aria-invalid={getVisibleError('zone') ? true : undefined}
+                            className={`w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border focus:outline-none focus:ring-2 disabled:opacity-65 disabled:cursor-not-allowed ${
+                              getVisibleError('zone')
+                                ? 'border-red-500 focus:ring-red-500'
+                                : 'border-black/5 focus:ring-[#01233E]'
+                            }`}
+                          >
+                            <option value="">
+                              {!formValues.cityId
+                                ? 'Select a city first'
+                                : zonesLoading
+                                ? 'Loading zones...'
+                                : 'Select your zone'}
+                            </option>
+                            {pathaoZones.map((zone) => (
+                              <option key={zone.id} value={String(zone.id)}>
+                                {zone.name}
+                              </option>
+                            ))}
+                          </select>
+                          {getVisibleError('zone') && (
+                            <p data-testid="checkout-zone-error" className="mt-1 text-[12px] text-red-600">
+                              {getVisibleError('zone')}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label htmlFor="checkout-area" className="block text-[13px] font-medium mb-1.5">
+                          Area
+                          {formValues.zoneId && !areasLoading && pathaoAreas.length === 0 && (
+                            <span className="text-[#0A0A0A]/50 font-normal"> (Optional)</span>
+                          )}
+                        </label>
+                        {formValues.zoneId && !areasLoading && pathaoAreas.length === 0 ? (
+                          <input
+                            id="checkout-area"
+                            data-testid="checkout-area-input"
+                            type="text"
+                            placeholder="Enter area or landmark (optional)"
+                            value={formValues.area ?? ''}
+                            onChange={(e) => handleFieldChange('area', e.target.value)}
+                            className="w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border border-black/5 focus:outline-none focus:ring-2 focus:ring-[#01233E]"
+                          />
+                        ) : (
+                          <select
+                            id="checkout-area"
+                            data-testid="checkout-area-select"
+                            disabled={!formValues.zoneId || areasLoading}
+                            value={formValues.areaId ? String(formValues.areaId) : ''}
+                            onChange={(e) => handlePathaoAreaChange(e.target.value)}
+                            onBlur={() => handleFieldBlur('area')}
+                            aria-invalid={getVisibleError('area') ? true : undefined}
+                            className={`w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border focus:outline-none focus:ring-2 disabled:opacity-65 disabled:cursor-not-allowed ${
+                              getVisibleError('area')
+                                ? 'border-red-500 focus:ring-red-500'
+                                : 'border-black/5 focus:ring-[#01233E]'
+                            }`}
+                          >
+                            <option value="">
+                              {!formValues.zoneId
+                                ? 'Select a zone first'
+                                : areasLoading
+                                ? 'Loading areas...'
+                                : 'Select your area'}
+                            </option>
+                            {pathaoAreas.map((area) => (
+                              <option key={area.id} value={String(area.id)}>
+                                {area.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        {getVisibleError('area') && (
+                          <p data-testid="checkout-area-error" className="mt-1 text-[12px] text-red-600">
+                            {getVisibleError('area')}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="space-y-3" data-testid="checkout-location-manual">
+                      {locationNotice && (
+                        <div
+                          data-testid="checkout-location-notice"
+                          className="rounded-xl bg-[#F4F6F8] border border-black/10 px-3.5 py-2.5 text-[12px] text-[#0A0A0A]/75 flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <span>{locationNotice}</span>
+                          {manualUserOverride && pathaoCities.length > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setManualUserOverride(false);
+                                setLocationNotice(null);
+                                setLocationMode('pathao');
+                                setFormValues((prev) => ({
+                                  ...prev,
+                                  city: '',
+                                  cityId: undefined,
+                                  zone: '',
+                                  zoneId: undefined,
+                                  areaId: undefined,
+                                }));
+                              }}
+                              className="text-[#01233E] font-medium hover:underline cursor-pointer shrink-0"
+                            >
+                              Use city list
+                            </button>
+                          ) : citiesFetchFailed ? (
+                            <button
+                              type="button"
+                              onClick={() => void loadPathaoCities(true)}
+                              className="text-[#01233E] font-medium hover:underline cursor-pointer shrink-0"
+                            >
+                              Retry city list
+                            </button>
+                          ) : null}
+                        </div>
+                      )}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div>
+                          <label htmlFor="checkout-city" className="block text-[13px] font-medium mb-1.5">
+                            District / City
+                          </label>
+                          <select
+                            id="checkout-city"
+                            data-testid="checkout-district-select"
+                            value={formValues.city}
+                            onChange={(e) => handleFieldChange('city', e.target.value)}
+                            onBlur={() => handleFieldBlur('city')}
+                            aria-invalid={getVisibleError('city') ? true : undefined}
+                            className={`w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border focus:outline-none focus:ring-2 ${
+                              getVisibleError('city')
+                                ? 'border-red-500 focus:ring-red-500'
+                                : 'border-black/5 focus:ring-[#01233E]'
+                            }`}
+                          >
+                            <option value="">Select your district</option>
+                            {districtOptions.map((district) => (
+                              <option key={district} value={district}>
+                                {district}
+                              </option>
+                            ))}
+                          </select>
+                          {getVisibleError('city') && (
+                            <p className="mt-1 text-[12px] text-red-600">{getVisibleError('city')}</p>
+                          )}
+                        </div>
+
+                        <div>
+                          <label htmlFor="checkout-area" className="block text-[13px] font-medium mb-1.5">
+                            Zone / Area / Thana
+                          </label>
+                          <input
+                            id="checkout-area"
+                            data-testid="checkout-area-input"
+                            type="text"
+                            placeholder="e.g. Mirpur 10, Banani, Dhanmondi"
+                            value={formValues.area ?? ''}
+                            onChange={(e) => handleFieldChange('area', e.target.value)}
+                            onBlur={() => handleFieldBlur('area')}
+                            aria-invalid={getVisibleError('area') ? true : undefined}
+                            className={`w-full h-11 px-4 rounded-xl bg-[#F4F6F8] text-[14px] border focus:outline-none focus:ring-2 ${
+                              getVisibleError('area')
+                                ? 'border-red-500 focus:ring-red-500'
+                                : 'border-black/5 focus:ring-[#01233E]'
+                            }`}
+                          />
+                          {getVisibleError('area') && (
+                            <p data-testid="checkout-area-error" className="mt-1 text-[12px] text-red-600">
+                              {getVisibleError('area')}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   <div>
                     <label htmlFor="checkout-notes" className="block text-[13px] font-medium mb-1.5">

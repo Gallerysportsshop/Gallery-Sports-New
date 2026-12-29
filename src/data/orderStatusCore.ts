@@ -41,7 +41,11 @@ export interface CoreOrderConfirmation {
   phone?: string;
   address: string;
   area?: string;
+  zone?: string;
   city: string;
+  pathaoCityId?: number;
+  pathaoZoneId?: number;
+  pathaoAreaId?: number;
   paymentMethod: 'card' | 'cod';
   items: CoreOrderItem[];
   subtotal: number;
@@ -79,6 +83,7 @@ export interface PathaoTrackingInfo {
   deliveryFee?: number;
   recipientCity?: string;
   recipientZone?: string;
+  recipientArea?: string;
   dispatchedAt: string;
   updatedAt: string;
   events: PathaoTrackingEvent[];

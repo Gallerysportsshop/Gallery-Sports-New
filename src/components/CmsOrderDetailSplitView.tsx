@@ -143,6 +143,8 @@ export function CmsOrderDetailSplitView({
   const [notesDraft, setNotesDraft] = useState(order.notes ?? '');
   const [editingAddress, setEditingAddress] = useState(false);
   const [addressDraft, setAddressDraft] = useState(order.address);
+  const [areaDraft, setAreaDraft] = useState(order.area ?? '');
+  const [zoneDraft, setZoneDraft] = useState(order.zone ?? '');
   const [cityDraft, setCityDraft] = useState(order.city);
   const [phoneDraft, setPhoneDraft] = useState(order.phone ?? '');
   const [tagInput, setTagInput] = useState('');
@@ -549,6 +551,19 @@ export function CmsOrderDetailSplitView({
                     : ''}
                 </span>
               </div>
+              {(order.pathao.recipientCity ||
+                order.pathao.recipientZone ||
+                order.pathao.recipientArea) && (
+                <p className="text-[12px] text-[#616161]">
+                  {[
+                    order.pathao.recipientCity,
+                    order.pathao.recipientZone,
+                    order.pathao.recipientArea,
+                  ]
+                    .filter(Boolean)
+                    .join(' → ')}
+                </p>
+              )}
             </div>
           )}
 
@@ -851,6 +866,20 @@ export function CmsOrderDetailSplitView({
                 />
                 <input
                   type="text"
+                  value={zoneDraft}
+                  onChange={(e) => setZoneDraft(e.target.value)}
+                  placeholder="Zone"
+                  className="w-full h-8 px-2.5 rounded-[7px] border border-[#D4D4D4] text-[12.5px]"
+                />
+                <input
+                  type="text"
+                  value={areaDraft}
+                  onChange={(e) => setAreaDraft(e.target.value)}
+                  placeholder="Area / Thana"
+                  className="w-full h-8 px-2.5 rounded-[7px] border border-[#D4D4D4] text-[12.5px]"
+                />
+                <input
+                  type="text"
                   value={phoneDraft}
                   onChange={(e) => setPhoneDraft(e.target.value)}
                   placeholder="Phone"
@@ -862,8 +891,17 @@ export function CmsOrderDetailSplitView({
                     void onPatchDetails(orderId, {
                       address: addressDraft,
                       city: cityDraft,
+                      zone: zoneDraft,
+                      area: areaDraft,
                       phone: phoneDraft,
-                      activityNote: `Updated shipping address to ${addressDraft}, ${cityDraft}.`,
+                      activityNote: `Updated shipping address to ${[
+                        addressDraft,
+                        areaDraft,
+                        zoneDraft,
+                        cityDraft,
+                      ]
+                        .filter((part) => part.trim())
+                        .join(', ')}.`,
                     });
                     setEditingAddress(false);
                   }}
@@ -875,7 +913,9 @@ export function CmsOrderDetailSplitView({
             ) : (
               <div className="text-[12.5px] text-[#4A4A4A] space-y-0.5">
                 <p>{order.address}</p>
-                <p>{order.city}, Bangladesh</p>
+                {order.area && <p>Area: {order.area}</p>}
+                {order.zone && <p>Zone: {order.zone}</p>}
+                <p>City: {order.city}, Bangladesh</p>
               </div>
             )}
           </div>

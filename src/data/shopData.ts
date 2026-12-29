@@ -103,7 +103,11 @@ export interface CheckoutFormValues {
   phone: string;
   address: string;
   area?: string;
+  zone?: string;
   city: string;
+  cityId?: number;
+  zoneId?: number;
+  areaId?: number;
   notes?: string;
   paymentMethod: 'card' | 'cod';
 }
@@ -114,6 +118,7 @@ export interface CheckoutFormErrors {
   phone?: string;
   address?: string;
   area?: string;
+  zone?: string;
   city?: string;
 }
 
@@ -124,7 +129,11 @@ export interface OrderConfirmation {
   phone?: string;
   address: string;
   area?: string;
+  zone?: string;
   city: string;
+  pathaoCityId?: number;
+  pathaoZoneId?: number;
+  pathaoAreaId?: number;
   notes?: string;
   paymentMethod: 'card' | 'cod';
   items: CartItem[];
@@ -1176,6 +1185,10 @@ export function validateCheckoutField(
       return !value.trim() || value.trim().length < 2
         ? 'Please enter your zone, thana, or area.'
         : undefined;
+    case 'zone':
+      return !value.trim() || value.trim().length < 2
+        ? 'Please select your delivery zone.'
+        : undefined;
     case 'city':
       return !value.trim() || value.trim().length < 2
         ? 'Please select your delivery district.'
@@ -1202,6 +1215,11 @@ export function validateCheckoutForm(values: CheckoutFormValues): {
 
   const addressErr = validateCheckoutField('address', values.address);
   if (addressErr) errors.address = addressErr;
+
+  if (values.zone !== undefined) {
+    const zoneErr = validateCheckoutField('zone', values.zone);
+    if (zoneErr) errors.zone = zoneErr;
+  }
 
   if (values.area !== undefined) {
     const areaErr = validateCheckoutField('area', values.area);

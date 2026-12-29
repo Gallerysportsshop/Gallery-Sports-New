@@ -275,7 +275,11 @@ export interface OrderDetailsPatch {
   channel?: OrderChannel;
   address?: string;
   area?: string;
+  zone?: string;
   city?: string;
+  pathaoCityId?: number;
+  pathaoZoneId?: number;
+  pathaoAreaId?: number;
   phone?: string;
   notes?: string;
   tags?: string[];
@@ -283,6 +287,17 @@ export interface OrderDetailsPatch {
   labelInfo?: OrderLabelInfo;
   activityNote?: string;
   activityActor?: string;
+}
+
+function sanitizePositiveLocationId(raw: unknown): number | undefined {
+  const num =
+    typeof raw === 'number'
+      ? raw
+      : typeof raw === 'string' && /^\d+$/.test(raw.trim())
+      ? Number(raw.trim())
+      : NaN;
+  if (!Number.isInteger(num) || num <= 0 || num > 1_000_000) return undefined;
+  return num;
 }
 
 export function sanitizeNewOrderPayload(
@@ -301,9 +316,16 @@ export function sanitizeNewOrderPayload(
   const address = typeof payload.address === 'string' ? payload.address.trim().slice(0, 240) : '';
   const area =
     typeof payload.area === 'string' && payload.area.trim()
-      ? payload.area.trim().slice(0, 100)
+      ? payload.area.trim().slice(0, 120)
+      : undefined;
+  const zone =
+    typeof payload.zone === 'string' && payload.zone.trim()
+      ? payload.zone.trim().slice(0, 120)
       : undefined;
   const city = typeof payload.city === 'string' ? payload.city.trim().slice(0, 80) : '';
+  const pathaoCityId = sanitizePositiveLocationId(payload.pathaoCityId);
+  const pathaoZoneId = sanitizePositiveLocationId(payload.pathaoZoneId);
+  const pathaoAreaId = sanitizePositiveLocationId(payload.pathaoAreaId);
   const paymentMethod = payload.paymentMethod === 'card' ? 'card' : 'cod';
   const placedAt =
     typeof payload.placedAt === 'string' && payload.placedAt.trim()
@@ -413,7 +435,11 @@ export function sanitizeNewOrderPayload(
     phone,
     address,
     ...(area ? { area } : {}),
+    ...(zone ? { zone } : {}),
     city,
+    ...(pathaoCityId ? { pathaoCityId } : {}),
+    ...(pathaoZoneId ? { pathaoZoneId } : {}),
+    ...(pathaoAreaId ? { pathaoAreaId } : {}),
     paymentMethod,
     items,
     subtotal,
@@ -635,6 +661,7 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
       storeId?: number;
       recipientCity?: string;
       recipientZone?: string;
+      recipientArea?: string;
       note?: string;
     }
   ): Promise<{
@@ -678,6 +705,7 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
           : existing.pathao?.deliveryFee,
       recipientCity: dispatch.recipientCity || existing.pathao?.recipientCity,
       recipientZone: dispatch.recipientZone || existing.pathao?.recipientZone,
+      recipientArea: dispatch.recipientArea || existing.pathao?.recipientArea,
       dispatchedAt: existing.pathao?.dispatchedAt ?? nowIso,
       updatedAt: nowIso,
       events: [nextEvent, ...existingEvents].slice(0, 30),
@@ -758,9 +786,43 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
     if (typeof rawPatch.address === 'string' && rawPatch.address.trim()) {
       nextOrder.address = rawPatch.address.trim().slice(0, 240);
     }
+    const cityChanged =
+      typeof rawPatch.city === 'string' &&
+      rawPatch.city.trim() &&
+      rawPatch.city.trim() !== existing.city;
     if (typeof rawPatch.city === 'string' && rawPatch.city.trim()) {
       nextOrder.city = rawPatch.city.trim().slice(0, 80);
     }
+    const zoneChanged =
+      typeof rawPatch.zone === 'string' &&
+      rawPatch.zone.trim() !== (existing.zone ?? '');
+    if (typeof rawPatch.zone === 'string') {
+      const cleanZone = rawPatch.zone.trim().slice(0, 120);
+      nextOrder.zone = cleanZone || undefined;
+    }
+    const areaChanged =
+      typeof rawPatch.area === 'string' &&
+      rawPatch.area.trim() !== (existing.area ?? '');
+    if (typeof rawPatch.area === 'string') {
+      const cleanArea = rawPatch.area.trim().slice(0, 120);
+      nextOrder.area = cleanArea || undefined;
+    }
+    if (cityChanged) {
+      delete nextOrder.pathaoCityId;
+      delete nextOrder.pathaoZoneId;
+      delete nextOrder.pathaoAreaId;
+    } else if (zoneChanged) {
+      delete nextOrder.pathaoZoneId;
+      delete nextOrder.pathaoAreaId;
+    } else if (areaChanged) {
+      delete nextOrder.pathaoAreaId;
+    }
+    const patchCityId = sanitizePositiveLocationId(rawPatch.pathaoCityId);
+    const patchZoneId = sanitizePositiveLocationId(rawPatch.pathaoZoneId);
+    const patchAreaId = sanitizePositiveLocationId(rawPatch.pathaoAreaId);
+    if (patchCityId) nextOrder.pathaoCityId = patchCityId;
+    if (patchZoneId) nextOrder.pathaoZoneId = patchZoneId;
+    if (patchAreaId) nextOrder.pathaoAreaId = patchAreaId;
     if (typeof rawPatch.phone === 'string') {
       nextOrder.phone = rawPatch.phone.trim().slice(0, 40);
     }

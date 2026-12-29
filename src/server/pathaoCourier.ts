@@ -20,9 +20,37 @@ export interface PathaoCourierEnv {
   [key: string]: string | undefined;
 }
 
+export interface PathaoLocationCity {
+  id: number;
+  name: string;
+}
+
+export interface PathaoLocationZone {
+  id: number;
+  name: string;
+}
+
+export interface PathaoLocationArea {
+  id: number;
+  name: string;
+  homeDeliveryAvailable?: boolean;
+}
+
+export type PathaoLocationResult<T> =
+  | {
+      ok: true;
+      items: T[];
+    }
+  | {
+      ok: false;
+      status: number;
+      error: string;
+    };
+
 export interface PathaoDispatchOverrides {
   recipientCityId?: number;
   recipientZoneId?: number;
+  recipientAreaId?: number;
   itemWeight?: number | string;
 }
 
@@ -35,6 +63,7 @@ export type PathaoCreateShipmentResult =
       deliveryFee?: number;
       recipientCity?: string;
       recipientZone?: string;
+      recipientArea?: string;
       storeId: number;
     }
   | {
@@ -171,14 +200,51 @@ interface PathaoZoneEntry {
   zone_name: string;
 }
 
+interface PathaoAreaEntry {
+  area_id: number;
+  area_name: string;
+  home_delivery_available?: boolean;
+}
+
+const LOCATION_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const LOCATION_TIMEOUT_MS = 7000;
+const DISPATCH_TIMEOUT_MS = 10000;
+
+function isValidPositiveLocationId(raw: unknown): number | null {
+  const num = typeof raw === 'number' ? raw : typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : NaN;
+  if (!Number.isInteger(num) || num <= 0 || num > 1_000_000) return null;
+  return num;
+}
+
+interface TimedCacheEntry<T> {
+  key: string;
+  expiresAtMs: number;
+  items: T[];
+}
+
 export function createPathaoCourierClient(
   envOrGetter: PathaoCourierEnv | (() => PathaoCourierEnv) = process.env,
   fetchImpl: typeof fetch = fetch
 ) {
   let cachedToken: { accessToken: string; expiresAtMs: number; key: string } | null = null;
   let inFlightTokenPromise: Promise<{ ok: true; token: string } | { ok: false; status: number; error: string }> | null = null;
-  let cachedCities: PathaoCityEntry[] | null = null;
-  const cachedZonesByCity = new Map<number, PathaoZoneEntry[]>();
+  let cachedCities: TimedCacheEntry<PathaoCityEntry> | null = null;
+  const cachedZonesByCity = new Map<number, TimedCacheEntry<PathaoZoneEntry>>();
+  const cachedAreasByZone = new Map<number, TimedCacheEntry<PathaoAreaEntry>>();
+
+  const fetchWithTimeout = async (
+    url: string,
+    init: RequestInit,
+    timeoutMs: number
+  ): Promise<Response> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetchImpl(url, { ...init, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
   const getConfig = () => {
     const env = typeof envOrGetter === 'function' ? envOrGetter() : envOrGetter;
@@ -266,20 +332,24 @@ export function createPathaoCourierClient(
 
     inFlightTokenPromise = (async () => {
       try {
-        const res = await fetchImpl(`${cfg.baseUrl}/aladdin/api/v1/issue-token`, {
-          method: 'POST',
-          headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
+        const res = await fetchWithTimeout(
+          `${cfg.baseUrl}/aladdin/api/v1/issue-token`,
+          {
+            method: 'POST',
+            headers: {
+              Accept: 'application/json',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              client_id: cfg.clientId,
+              client_secret: cfg.clientSecret,
+              grant_type: 'password',
+              username: cfg.username,
+              password: cfg.password,
+            }),
           },
-          body: JSON.stringify({
-            client_id: cfg.clientId,
-            client_secret: cfg.clientSecret,
-            grant_type: 'password',
-            username: cfg.username,
-            password: cfg.password,
-          }),
-        });
+          DISPATCH_TIMEOUT_MS
+        );
 
         const data = (await res.json().catch(() => ({}))) as {
           access_token?: string;
@@ -321,74 +391,313 @@ export function createPathaoCourierClient(
     return inFlightTokenPromise;
   };
 
+  const getLocationCacheKey = (cfg: ReturnType<typeof getConfig>) =>
+    `${cfg.baseUrl}|${cfg.storeId}`;
+
+  const fetchLocationJson = async (
+    path: string
+  ): Promise<
+    | { ok: true; rawList: unknown[]; cacheKey: string }
+    | { ok: false; status: number; error: string }
+  > => {
+    const cfg = getConfig();
+    if (!cfg.baseUrlValid) {
+      return {
+        ok: false,
+        status: 500,
+        error: 'Pathao location service is not configured.',
+      };
+    }
+    if (!cfg.dispatchConfigured) {
+      return {
+        ok: false,
+        status: 503,
+        error: 'Pathao location lookup is currently unavailable.',
+      };
+    }
+
+    let tokenResult = await issueAccessToken(false);
+    if (!tokenResult.ok) {
+      return {
+        ok: false,
+        status: tokenResult.status >= 400 ? tokenResult.status : 502,
+        error: 'Pathao location lookup is temporarily unavailable.',
+      };
+    }
+
+    const doRequest = (bearerToken: string) =>
+      fetchWithTimeout(
+        `${cfg.baseUrl}${path}`,
+        {
+          method: 'GET',
+          headers: {
+            Accept: 'application/json',
+            Authorization: `Bearer ${bearerToken}`,
+          },
+        },
+        LOCATION_TIMEOUT_MS
+      );
+
+    try {
+      let res = await doRequest(tokenResult.token);
+      if (res.status === 401) {
+        cachedToken = null;
+        tokenResult = await issueAccessToken(true);
+        if (!tokenResult.ok) {
+          return {
+            ok: false,
+            status: tokenResult.status >= 400 ? tokenResult.status : 502,
+            error: 'Pathao location lookup is temporarily unavailable.',
+          };
+        }
+        res = await doRequest(tokenResult.token);
+      }
+
+      if (!res.ok) {
+        return {
+          ok: false,
+          status: res.status >= 400 ? res.status : 502,
+          error: 'Could not load Pathao locations right now.',
+        };
+      }
+
+      const json = (await res.json().catch(() => ({}))) as {
+        data?: { data?: unknown[] } | unknown[];
+      };
+      const rawList = Array.isArray(json.data)
+        ? json.data
+        : Array.isArray(json.data?.data)
+        ? json.data.data
+        : [];
+      return { ok: true, rawList, cacheKey: getLocationCacheKey(cfg) };
+    } catch {
+      return {
+        ok: false,
+        status: 502,
+        error: 'Pathao location request timed out or failed.',
+      };
+    }
+  };
+
+  const getCityEntries = async (): Promise<
+    | { ok: true; entries: PathaoCityEntry[] }
+    | { ok: false; status: number; error: string }
+  > => {
+    const cfg = getConfig();
+    const cacheKey = getLocationCacheKey(cfg);
+    if (
+      cachedCities &&
+      cachedCities.key === cacheKey &&
+      Date.now() < cachedCities.expiresAtMs
+    ) {
+      return { ok: true, entries: cachedCities.items };
+    }
+
+    const res = await fetchLocationJson('/aladdin/api/v1/city-list');
+    if (!res.ok) return res;
+
+    const entries = res.rawList
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((item) => ({
+        city_id: isValidPositiveLocationId(item.city_id) ?? 0,
+        city_name: sanitizePlainText(item.city_name, 100),
+      }))
+      .filter((c) => c.city_id > 0 && c.city_name.length > 0);
+
+    if (entries.length > 0) {
+      cachedCities = {
+        key: res.cacheKey,
+        expiresAtMs: Date.now() + LOCATION_CACHE_TTL_MS,
+        items: entries,
+      };
+    }
+    return { ok: true, entries };
+  };
+
+  const getZoneEntries = async (
+    cityId: number
+  ): Promise<
+    | { ok: true; entries: PathaoZoneEntry[] }
+    | { ok: false; status: number; error: string }
+  > => {
+    const validCityId = isValidPositiveLocationId(cityId);
+    if (!validCityId) {
+      return { ok: false, status: 400, error: 'Invalid city ID.' };
+    }
+
+    const cfg = getConfig();
+    const cacheKey = getLocationCacheKey(cfg);
+    const cached = cachedZonesByCity.get(validCityId);
+    if (cached && cached.key === cacheKey && Date.now() < cached.expiresAtMs) {
+      return { ok: true, entries: cached.items };
+    }
+
+    const res = await fetchLocationJson(
+      `/aladdin/api/v1/cities/${encodeURIComponent(String(validCityId))}/zone-list`
+    );
+    if (!res.ok) return res;
+
+    const entries = res.rawList
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((item) => ({
+        zone_id: isValidPositiveLocationId(item.zone_id) ?? 0,
+        zone_name: sanitizePlainText(item.zone_name, 120),
+      }))
+      .filter((z) => z.zone_id > 0 && z.zone_name.length > 0);
+
+    if (entries.length > 0) {
+      cachedZonesByCity.set(validCityId, {
+        key: res.cacheKey,
+        expiresAtMs: Date.now() + LOCATION_CACHE_TTL_MS,
+        items: entries,
+      });
+    }
+    return { ok: true, entries };
+  };
+
+  const getAreaEntries = async (
+    zoneId: number
+  ): Promise<
+    | { ok: true; entries: PathaoAreaEntry[] }
+    | { ok: false; status: number; error: string }
+  > => {
+    const validZoneId = isValidPositiveLocationId(zoneId);
+    if (!validZoneId) {
+      return { ok: false, status: 400, error: 'Invalid zone ID.' };
+    }
+
+    const cfg = getConfig();
+    const cacheKey = getLocationCacheKey(cfg);
+    const cached = cachedAreasByZone.get(validZoneId);
+    if (cached && cached.key === cacheKey && Date.now() < cached.expiresAtMs) {
+      return { ok: true, entries: cached.items };
+    }
+
+    const res = await fetchLocationJson(
+      `/aladdin/api/v1/zones/${encodeURIComponent(String(validZoneId))}/area-list`
+    );
+    if (!res.ok) return res;
+
+    const entries = res.rawList
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((item) => ({
+        area_id: isValidPositiveLocationId(item.area_id) ?? 0,
+        area_name: sanitizePlainText(item.area_name, 140),
+        ...(typeof item.home_delivery_available === 'boolean'
+          ? { home_delivery_available: item.home_delivery_available }
+          : {}),
+      }))
+      .filter((a) => a.area_id > 0 && a.area_name.length > 0);
+
+    if (entries.length > 0) {
+      cachedAreasByZone.set(validZoneId, {
+        key: res.cacheKey,
+        expiresAtMs: Date.now() + LOCATION_CACHE_TTL_MS,
+        items: entries,
+      });
+    }
+    return { ok: true, entries };
+  };
+
+  const getCities = async (): Promise<PathaoLocationResult<PathaoLocationCity>> => {
+    const res = await getCityEntries();
+    if (!res.ok) return res;
+    return {
+      ok: true,
+      items: res.entries.map((c) => ({ id: c.city_id, name: c.city_name })),
+    };
+  };
+
+  const getZones = async (
+    cityId: number
+  ): Promise<PathaoLocationResult<PathaoLocationZone>> => {
+    const res = await getZoneEntries(cityId);
+    if (!res.ok) return res;
+    return {
+      ok: true,
+      items: res.entries.map((z) => ({ id: z.zone_id, name: z.zone_name })),
+    };
+  };
+
+  const getAreas = async (
+    zoneId: number
+  ): Promise<PathaoLocationResult<PathaoLocationArea>> => {
+    const res = await getAreaEntries(zoneId);
+    if (!res.ok) return res;
+    return {
+      ok: true,
+      items: res.entries.map((a) => ({
+        id: a.area_id,
+        name: a.area_name,
+        ...(typeof a.home_delivery_available === 'boolean'
+          ? { homeDeliveryAvailable: a.home_delivery_available }
+          : {}),
+      })),
+    };
+  };
+
   const resolveCityAndZone = async (
-    baseUrl: string,
-    token: string,
     order: CustomerOrderRecord,
     overrides?: PathaoDispatchOverrides
   ): Promise<{
     cityId?: number;
     zoneId?: number;
+    areaId?: number;
     cityName?: string;
     zoneName?: string;
+    areaName?: string;
   }> => {
-    if (overrides?.recipientCityId && overrides?.recipientZoneId) {
+    const preferredCityId =
+      isValidPositiveLocationId(overrides?.recipientCityId) ??
+      isValidPositiveLocationId(order.pathaoCityId) ??
+      undefined;
+    const preferredZoneId =
+      isValidPositiveLocationId(overrides?.recipientZoneId) ??
+      isValidPositiveLocationId(order.pathaoZoneId) ??
+      undefined;
+    const preferredAreaId =
+      isValidPositiveLocationId(overrides?.recipientAreaId) ??
+      isValidPositiveLocationId(order.pathaoAreaId) ??
+      undefined;
+
+    if (preferredCityId && preferredZoneId) {
       return {
-        cityId: overrides.recipientCityId,
-        zoneId: overrides.recipientZoneId,
+        cityId: preferredCityId,
+        zoneId: preferredZoneId,
+        ...(preferredAreaId ? { areaId: preferredAreaId } : {}),
         cityName: order.city,
+        zoneName: order.zone,
+        areaName: order.area,
       };
     }
 
     try {
-      if (!cachedCities) {
-        const cityRes = await fetchImpl(`${baseUrl}/aladdin/api/v1/city-list`, {
-          method: 'GET',
-          headers: {
-            Accept: 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-        });
-        if (cityRes.ok) {
-          const cityJson = (await cityRes.json().catch(() => ({}))) as {
-            data?: { data?: PathaoCityEntry[] } | PathaoCityEntry[];
-          };
-          const list = Array.isArray(cityJson.data)
-            ? cityJson.data
-            : Array.isArray(cityJson.data?.data)
-            ? cityJson.data.data
-            : [];
-          if (list.length > 0) {
-            cachedCities = list.filter(
-              (c) => typeof c.city_id === 'number' && typeof c.city_name === 'string'
-            );
-          }
-        }
-      }
-
-      let selectedCityId = overrides?.recipientCityId;
+      let selectedCityId = preferredCityId;
       let selectedCityName = order.city;
 
-      if (!selectedCityId && cachedCities && cachedCities.length > 0) {
-        const cleanOrderCity = order.city.trim().toLowerCase();
-        const exact = cachedCities.find(
-          (c) => c.city_name.trim().toLowerCase() === cleanOrderCity
-        );
-        const partial =
-          exact ||
-          cachedCities.find(
-            (c) =>
-              cleanOrderCity &&
-              (c.city_name.toLowerCase().includes(cleanOrderCity) ||
-                cleanOrderCity.includes(c.city_name.toLowerCase()))
+      if (!selectedCityId) {
+        const citiesRes = await getCityEntries();
+        if (citiesRes.ok && citiesRes.entries.length > 0) {
+          const cleanOrderCity = order.city.trim().toLowerCase();
+          const exact = citiesRes.entries.find(
+            (c) => c.city_name.trim().toLowerCase() === cleanOrderCity
           );
-        const dhakaFallback =
-          partial ||
-          cachedCities.find((c) => c.city_name.toLowerCase().includes('dhaka')) ||
-          cachedCities[0];
-        if (dhakaFallback) {
-          selectedCityId = dhakaFallback.city_id;
-          selectedCityName = dhakaFallback.city_name;
+          const partial =
+            exact ||
+            citiesRes.entries.find(
+              (c) =>
+                cleanOrderCity &&
+                (c.city_name.toLowerCase().includes(cleanOrderCity) ||
+                  cleanOrderCity.includes(c.city_name.toLowerCase()))
+            );
+          const dhakaFallback =
+            partial ||
+            citiesRes.entries.find((c) => c.city_name.toLowerCase().includes('dhaka')) ||
+            citiesRes.entries[0];
+          if (dhakaFallback) {
+            selectedCityId = dhakaFallback.city_id;
+            selectedCityName = dhakaFallback.city_name;
+          }
         }
       }
 
@@ -396,53 +705,28 @@ export function createPathaoCourierClient(
         return {};
       }
 
-      let selectedZoneId = overrides?.recipientZoneId;
-      let selectedZoneName: string | undefined;
+      let selectedZoneId = preferredZoneId;
+      let selectedZoneName: string | undefined = order.zone;
 
       if (!selectedZoneId) {
-        let zones = cachedZonesByCity.get(selectedCityId);
-        if (!zones) {
-          const zoneRes = await fetchImpl(
-            `${baseUrl}/aladdin/api/v1/cities/${encodeURIComponent(String(selectedCityId))}/zone-list`,
-            {
-              method: 'GET',
-              headers: {
-                Accept: 'application/json',
-                Authorization: `Bearer ${token}`,
-              },
-            }
-          );
-          if (zoneRes.ok) {
-            const zoneJson = (await zoneRes.json().catch(() => ({}))) as {
-              data?: { data?: PathaoZoneEntry[] } | PathaoZoneEntry[];
-            };
-            const zoneList = Array.isArray(zoneJson.data)
-              ? zoneJson.data
-              : Array.isArray(zoneJson.data?.data)
-              ? zoneJson.data.data
-              : [];
-            if (zoneList.length > 0) {
-              zones = zoneList.filter(
-                (z) => typeof z.zone_id === 'number' && typeof z.zone_name === 'string'
-              );
-              cachedZonesByCity.set(selectedCityId, zones);
-            }
-          }
-        }
-
-        if (zones && zones.length > 0) {
-          const cleanArea = (order.area ?? '').trim().toLowerCase();
-          const cleanAddress = `${order.area ?? ''} ${order.address} ${order.city}`.toLowerCase();
+        const zonesRes = await getZoneEntries(selectedCityId);
+        if (zonesRes.ok && zonesRes.entries.length > 0) {
+          const cleanZoneOrArea = (order.zone ?? order.area ?? '').trim().toLowerCase();
+          const cleanAddress = `${order.zone ?? ''} ${order.area ?? ''} ${order.address} ${order.city}`.toLowerCase();
           const matchedZone =
-            (cleanArea
-              ? zones.find((z) => z.zone_name.trim().toLowerCase() === cleanArea) ||
-                zones.find((z) => {
+            (cleanZoneOrArea
+              ? zonesRes.entries.find(
+                  (z) => z.zone_name.trim().toLowerCase() === cleanZoneOrArea
+                ) ||
+                zonesRes.entries.find((z) => {
                   const zn = z.zone_name.trim().toLowerCase();
-                  return zn.includes(cleanArea) || cleanArea.includes(zn);
+                  return zn.includes(cleanZoneOrArea) || cleanZoneOrArea.includes(zn);
                 })
               : undefined) ||
-            zones.find((z) => cleanAddress.includes(z.zone_name.trim().toLowerCase())) ||
-            zones[0];
+            zonesRes.entries.find((z) =>
+              cleanAddress.includes(z.zone_name.trim().toLowerCase())
+            ) ||
+            zonesRes.entries[0];
           selectedZoneId = matchedZone.zone_id;
           selectedZoneName = matchedZone.zone_name;
         }
@@ -451,8 +735,10 @@ export function createPathaoCourierClient(
       return {
         cityId: selectedCityId,
         zoneId: selectedZoneId,
+        ...(preferredAreaId ? { areaId: preferredAreaId } : {}),
         cityName: selectedCityName,
         zoneName: selectedZoneName,
+        areaName: order.area,
       };
     } catch {
       return {};
@@ -495,10 +781,17 @@ export function createPathaoCourierClient(
       return tokenResult;
     }
 
-    const baseAddress = [order.address, order.area, order.city]
+    const addressParts = [order.address, order.area, order.zone, order.city]
       .filter((part) => typeof part === 'string' && part.trim().length > 0)
-      .join(', ')
-      .trim();
+      .map((part) => part!.trim());
+    const uniqueAddressParts = addressParts.filter(
+      (part, idx) =>
+        idx === 0 ||
+        addressParts
+          .slice(0, idx)
+          .every((prev) => prev.toLowerCase() !== part.toLowerCase())
+    );
+    const baseAddress = uniqueAddressParts.join(', ').trim();
     const safeAddress =
       baseAddress.length >= 10
         ? baseAddress.slice(0, 220)
@@ -525,12 +818,7 @@ export function createPathaoCourierClient(
         ? String(rawWeight)
         : '0.5';
 
-    const location = await resolveCityAndZone(
-      cfg.baseUrl,
-      tokenResult.token,
-      order,
-      overrides
-    );
+    const location = await resolveCityAndZone(order, overrides);
 
     const buildOrderBody = () => ({
       store_id: cfg.storeId,
@@ -540,6 +828,7 @@ export function createPathaoCourierClient(
       recipient_address: safeAddress,
       ...(location.cityId ? { recipient_city: location.cityId } : {}),
       ...(location.zoneId ? { recipient_zone: location.zoneId } : {}),
+      ...(location.areaId ? { recipient_area: location.areaId } : {}),
       delivery_type: 48,
       item_type: 2,
       item_quantity: totalQuantity,
@@ -552,15 +841,19 @@ export function createPathaoCourierClient(
     });
 
     const sendOrderRequest = async (bearerToken: string) =>
-      fetchImpl(`${cfg.baseUrl}/aladdin/api/v1/orders`, {
-        method: 'POST',
-        headers: {
-          Accept: 'application/json',
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${bearerToken}`,
+      fetchWithTimeout(
+        `${cfg.baseUrl}/aladdin/api/v1/orders`,
+        {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${bearerToken}`,
+          },
+          body: JSON.stringify(buildOrderBody()),
         },
-        body: JSON.stringify(buildOrderBody()),
-      });
+        DISPATCH_TIMEOUT_MS
+      );
 
     try {
       let response = await sendOrderRequest(tokenResult.token);
@@ -614,6 +907,7 @@ export function createPathaoCourierClient(
         deliveryFee: Number.isFinite(rawFee) ? rawFee : undefined,
         recipientCity: location.cityName,
         recipientZone: location.zoneName,
+        recipientArea: location.areaName,
         storeId: cfg.storeId,
       };
     } catch (error) {
@@ -777,6 +1071,9 @@ export function createPathaoCourierClient(
     isDispatchConfigured,
     isWebhookConfigured,
     issueAccessToken,
+    getCities,
+    getZones,
+    getAreas,
     testConnection,
     createOrderShipment,
     verifyAndParseWebhook,
