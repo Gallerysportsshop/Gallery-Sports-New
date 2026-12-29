@@ -40,8 +40,7 @@ import {
   buildWhatsAppTeamKitsUrl,
   formatTakaPrice,
   getSmallestVariant,
-  isProductInStock,
-  resolveProductStock,
+  resolveVariantStock,
 } from '../data/shopData';
 import {
   type AddBundlePayload,
@@ -87,14 +86,13 @@ function resolveInitialVariant(
 
 function clampInitialQuantity(
   product: ShopProduct | null,
-  rawQty?: number
+  rawQty?: number,
+  variant?: string
 ): number {
   if (!product) return 1;
-  const stockCount = resolveProductStock(product);
+  const stockCount = resolveVariantStock(product, variant || undefined);
   const maxSelectableQty =
-    isProductInStock(product) && typeof stockCount === 'number' && stockCount > 0
-      ? Math.min(20, stockCount)
-      : 20;
+    typeof stockCount === 'number' && stockCount > 0 ? stockCount : 99;
   const candidate =
     typeof rawQty === 'number' && Number.isFinite(rawQty) ? Math.round(rawQty) : 1;
   return Math.min(maxSelectableQty, Math.max(1, candidate));
@@ -123,7 +121,11 @@ export function ProductDetailPage({
     resolveInitialVariant(product, initialSelection?.variant)
   );
   const [quantity, setQuantity] = useState<number>(() =>
-    clampInitialQuantity(product, initialSelection?.quantity)
+    clampInitialQuantity(
+      product,
+      initialSelection?.quantity,
+      resolveInitialVariant(product, initialSelection?.variant)
+    )
   );
   const [sizeError, setSizeError] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -140,8 +142,9 @@ export function ProductDetailPage({
   } | null>(null);
 
   useEffect(() => {
-    setSelectedVariant(resolveInitialVariant(product, initialSelection?.variant));
-    setQuantity(clampInitialQuantity(product, initialSelection?.quantity));
+    const nextVariant = resolveInitialVariant(product, initialSelection?.variant);
+    setSelectedVariant(nextVariant);
+    setQuantity(clampInitialQuantity(product, initialSelection?.quantity, nextVariant));
     setSizeError(false);
     setCopiedLink(false);
     setLightboxPhoto(null);
@@ -204,13 +207,13 @@ export function ProductDetailPage({
     activeVariant || getSmallestVariant(product.variants),
     content.promotions
   );
-  const inStock = isProductInStock(product);
-  const stockCount = resolveProductStock(product);
+  const stockCount = resolveVariantStock(product, activeVariant || undefined);
+  const inStock = stockCount === null ? true : stockCount > 0;
   const maxSelectableQty =
-    inStock && typeof stockCount === 'number' && stockCount > 0
-      ? Math.min(20, stockCount)
-      : 20;
+    typeof stockCount === 'number' && stockCount > 0 ? stockCount : 99;
   const effectiveQty = inStock ? Math.min(quantity, maxSelectableQty) : 1;
+  const atStockLimit =
+    inStock && typeof stockCount === 'number' && stockCount > 0 && effectiveQty >= stockCount;
   const isContain = product.imageFit === 'contain';
   const visibleSpecs = product.specs
     .map((s) => stripMarkdownText(s))
@@ -536,45 +539,59 @@ export function ProductDetailPage({
               />
               {inStock ? (
                 <span className="text-emerald-700">
-                  In stock
-                  {typeof stockCount === 'number' ? ` · ${stockCount} available` : ''}
+                  {typeof stockCount === 'number' ? `In stock (${stockCount})` : 'In stock'}
                 </span>
               ) : (
-                <span className="text-red-600">Currently out of stock</span>
+                <span className="text-red-600">Out of stock</span>
               )}
             </div>
 
             {/* Quantity & Primary Actions */}
             <div className="space-y-3">
               <div className="flex items-center gap-3">
-                <div
-                  className={`inline-flex items-center rounded-full border border-black/15 h-12 px-1 ${
-                    !inStock ? 'opacity-45 pointer-events-none' : ''
-                  }`}
-                >
-                  <button
-                    type="button"
-                    aria-label="Decrease quantity"
-                    disabled={!inStock || effectiveQty <= 1}
-                    onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                    className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-black/5 cursor-pointer disabled:cursor-not-allowed"
+                <div className="flex items-center gap-2 shrink-0">
+                  <div
+                    className={`inline-flex items-center rounded-full border border-black/15 h-12 px-1 ${
+                      !inStock ? 'opacity-45 pointer-events-none' : ''
+                    }`}
                   >
-                    <Minus className="w-3.5 h-3.5" />
-                  </button>
-                  <span className="w-8 text-center text-[14px] font-medium tabular-nums">
-                    {effectiveQty}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label="Increase quantity"
-                    disabled={!inStock || effectiveQty >= maxSelectableQty}
-                    onClick={() =>
-                      setQuantity((q) => Math.min(maxSelectableQty, q + 1))
-                    }
-                    className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-black/5 cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
+                    <button
+                      type="button"
+                      aria-label="Decrease quantity"
+                      disabled={!inStock || effectiveQty <= 1}
+                      onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                      className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-black/5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-35"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="w-8 text-center text-[14px] font-medium tabular-nums">
+                      {effectiveQty}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Increase quantity"
+                      disabled={!inStock || effectiveQty >= maxSelectableQty}
+                      title={
+                        atStockLimit
+                          ? `Maximum available stock (${stockCount}) reached`
+                          : undefined
+                      }
+                      onClick={() =>
+                        setQuantity((q) => Math.min(maxSelectableQty, q + 1))
+                      }
+                      className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-black/5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-35"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  {atStockLimit && (
+                    <span
+                      data-testid="pdp-stock-limit"
+                      className="text-[12px] font-medium text-[#0A0A0A]/70 tabular-nums whitespace-nowrap"
+                    >
+                      Max {stockCount}
+                    </span>
+                  )}
                 </div>
 
                 <button
@@ -833,7 +850,9 @@ export function ProductDetailPage({
                 To keep every review genuine, only customers whose order has been delivered can write a review.
               </p>
               <p className="text-[13px] leading-[1.55] text-[#0A0A0A]/65">
-                After your order is marked <span className="font-semibold text-[#0A0A0A]">Delivered</span>, you will receive a unique review link (or see a review prompt the next time you visit Gallery Sports).
+                {`After your order is marked `}
+                <span className="font-semibold text-[#0A0A0A]">Delivered</span>
+                {`, you will receive a unique review link (or see a review prompt the next time you visit Gallery Sports).`}
               </p>
             </div>
           </div>

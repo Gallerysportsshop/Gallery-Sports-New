@@ -20,8 +20,7 @@ import {
   SIZE_VARIANT_ORDER,
   formatTakaPrice,
   getSmallestVariant,
-  isProductInStock,
-  resolveProductStock,
+  resolveVariantStock,
 } from '../data/shopData';
 import {
   type ActiveFilterChip,
@@ -130,8 +129,8 @@ function ShopProductCard({
     promotions
   );
   const displayPrice = pricing.finalPrice;
-  const inStock = isProductInStock(product);
-  const stockCount = resolveProductStock(product);
+  const stockCount = resolveVariantStock(product, activeVariant || undefined);
+  const inStock = stockCount === null ? true : stockCount > 0;
   const isContainFit = product.imageFit === 'contain';
 
   const handleCardMouseEnter = (e: React.MouseEvent<HTMLElement>) => {
@@ -668,8 +667,8 @@ export function ShopPage({
     quantity = 1,
     explicitVariant?: string
   ): boolean => {
-    if (!isProductInStock(product)) return false;
     const variant = explicitVariant ?? getActiveVariant(product);
+    if (resolveVariantStock(product, variant || undefined) === 0) return false;
     if (requiresExplicitSizeSelection(product) && !variant) {
       showSizeWarning(product.id, quickViewProduct?.id === product.id);
       return false;
@@ -1128,11 +1127,19 @@ export function ShopPage({
                 content.promotions
               );
               const activeQuickPrice = quickPricing.finalPrice;
-              const stockCount = resolveProductStock(activeProduct);
-              const inStock = isProductInStock(activeProduct);
+              const stockCount = resolveVariantStock(
+                activeProduct,
+                activeQuickVariant || undefined
+              );
+              const inStock = stockCount === null ? true : stockCount > 0;
               const maxSelectableQty =
                 typeof stockCount === 'number' && stockCount > 0 ? stockCount : 99;
               const effectiveQty = inStock ? Math.min(quickViewQuantity, maxSelectableQty) : 1;
+              const atStockLimit =
+                inStock &&
+                typeof stockCount === 'number' &&
+                stockCount > 0 &&
+                effectiveQty >= stockCount;
               const isQuickContain = activeProduct.imageFit === 'contain';
               const visibleSpecs = activeProduct.specs
                 .map((s) => stripMarkdownText(s))
@@ -1350,34 +1357,49 @@ export function ShopPage({
                   </div>
 
                   <div className="flex items-center gap-3 pt-2">
-                    <div
-                      className={`inline-flex items-center rounded-full border border-black/15 h-12 px-1 ${
-                        !inStock ? 'opacity-45 pointer-events-none' : ''
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        aria-label="Decrease quantity"
-                        disabled={!inStock || effectiveQty <= 1}
-                        onClick={() => setQuickViewQuantity((q) => Math.max(1, q - 1))}
-                        className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-black/5 cursor-pointer disabled:cursor-not-allowed"
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div
+                        className={`inline-flex items-center rounded-full border border-black/15 h-12 px-1 ${
+                          !inStock ? 'opacity-45 pointer-events-none' : ''
+                        }`}
                       >
-                        <Minus className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="w-8 text-center text-[14px] font-medium tabular-nums">
-                        {effectiveQty}
-                      </span>
-                      <button
-                        type="button"
-                        aria-label="Increase quantity"
-                        disabled={!inStock || effectiveQty >= maxSelectableQty}
-                        onClick={() =>
-                          setQuickViewQuantity((q) => Math.min(maxSelectableQty, q + 1))
-                        }
-                        className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-black/5 cursor-pointer disabled:cursor-not-allowed"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
+                        <button
+                          type="button"
+                          aria-label="Decrease quantity"
+                          disabled={!inStock || effectiveQty <= 1}
+                          onClick={() => setQuickViewQuantity((q) => Math.max(1, q - 1))}
+                          className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-black/5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-35"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="w-8 text-center text-[14px] font-medium tabular-nums">
+                          {effectiveQty}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="Increase quantity"
+                          disabled={!inStock || effectiveQty >= maxSelectableQty}
+                          title={
+                            atStockLimit
+                              ? `Maximum available stock (${stockCount}) reached`
+                              : undefined
+                          }
+                          onClick={() =>
+                            setQuickViewQuantity((q) => Math.min(maxSelectableQty, q + 1))
+                          }
+                          className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-black/5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-35"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      {atStockLimit && (
+                        <span
+                          data-testid="quick-view-stock-limit"
+                          className="text-[12px] font-medium text-[#0A0A0A]/70 tabular-nums whitespace-nowrap"
+                        >
+                          Max {stockCount}
+                        </span>
+                      )}
                     </div>
 
                     <button

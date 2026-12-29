@@ -59,9 +59,9 @@ import {
   ShopProduct,
   addBundleCartItem,
   addCartItem,
-  isProductInStock,
   removeCartItem,
   resolveCartItemMaxStock,
+  resolveVariantStock,
   updateCartQuantity,
 } from './data/shopData';
 
@@ -432,7 +432,7 @@ function AppShell() {
     quantity = 1,
     pricingOverride?: { price: number; originalPrice?: number; discountBadge?: string }
   ) => {
-    if (!isProductInStock(product)) return;
+    if (resolveVariantStock(product, variant) === 0) return;
     setCart((prev) => addCartItem(prev, product, variant, quantity, pricingOverride));
   };
 
@@ -868,6 +868,7 @@ function AppShell() {
         }}
         onOpenSearch={() => setSearchOpen(true)}
         onOpenCustomerPortal={() => setCustomerPortalOpen(true)}
+        onOpenTrackOrder={() => navigate('track-order')}
         onDrawerStepChange={setCartDrawerSeoStep}
       />
 

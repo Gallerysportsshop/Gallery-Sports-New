@@ -60,7 +60,8 @@ function FeaturedProductCard({
   return (
     <div
       onMouseEnter={handleMouseEnter}
-      className="relative shrink-0 w-[84%] sm:w-[calc(50%-10px)] lg:w-[calc(33.3333%-13.33px)] pt-3 group"
+      onClick={onSelect}
+      className="relative shrink-0 w-[84%] sm:w-[calc(50%-10px)] lg:w-[calc(33.3333%-13.33px)] pt-3 group cursor-pointer"
     >
       {/* Physical Hanging Pendulum Price Tag */}
       <HangingPriceTag
@@ -80,8 +81,11 @@ function FeaturedProductCard({
       <button
         type="button"
         data-testid={`featured-card-${product.id}`}
-        onClick={onSelect}
-        aria-label={`View featured product ${product.name}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          onSelect();
+        }}
+        aria-label={`View ${product.name}`}
         className="relative w-full h-[400px] md:h-[430px] rounded-2xl overflow-hidden bg-[#ECEAE2] text-left cursor-pointer transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1.5 hover:shadow-[0_20px_38px_-14px_rgba(1,24,44,0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#01233E]"
       >
         <img

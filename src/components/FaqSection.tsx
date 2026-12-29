@@ -36,8 +36,8 @@ export function FaqSection() {
 
             <div className="absolute left-5 right-5 bottom-5 text-white">
               <h5 className="text-[21px] font-medium leading-[1.2] tracking-[-0.02em]">
-                {faqHeader.cardTitlePrefix}{' '}
-                <span className="text-[#FFFE54]">{faqHeader.cardTitleHighlight}</span>
+                {`${faqHeader.cardTitlePrefix.trim()} `}
+                <span className="text-[#FFFE54]">{faqHeader.cardTitleHighlight.trim()}</span>
               </h5>
               <p className="mt-1.5 text-[12px] text-white/85">{faqHeader.cardSubtitle}</p>
             </div>

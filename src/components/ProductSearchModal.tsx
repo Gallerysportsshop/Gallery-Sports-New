@@ -9,8 +9,7 @@ import {
   filterProducts,
   formatTakaPrice,
   getSmallestVariant,
-  isProductInStock,
-  resolveProductStock,
+  resolveVariantStock,
 } from '../data/shopData';
 import type { CartItem } from '../data/shopData';
 import { resolveEffectiveProductPricing } from '../data/promotionsLogic';
@@ -114,14 +113,14 @@ export function ProductSearchModal({
   };
 
   const handleAdd = (product: ShopProduct) => {
-    if (!isProductInStock(product)) return;
     const picked = getSelectedVariant(product);
     if (requiresExplicitSizeSelection(product) && !picked) {
       showSizeWarning(product.id);
       return;
     }
-    clearSizeWarning();
     const variant = picked || (product.variants[0] ?? 'Standard');
+    if (resolveVariantStock(product, variant) === 0) return;
+    clearSizeWarning();
     const pricing = resolveEffectiveProductPricing(product, variant, content.promotions);
     onAddToCart(
       product,
@@ -297,8 +296,11 @@ export function ProductSearchModal({
                       selectedVariant || defaultPriceVariant,
                       content.promotions
                     );
-                    const inStock = isProductInStock(product);
-                    const stockCount = resolveProductStock(product);
+                    const stockCount = resolveVariantStock(
+                      product,
+                      selectedVariant || undefined
+                    );
+                    const inStock = stockCount === null ? true : stockCount > 0;
                     const isAdded = justAddedId === product.id;
                     const categoryLabel =
                       categories.find((c) => c.id === product.category)?.label ??

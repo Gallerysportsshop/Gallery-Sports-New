@@ -5,6 +5,7 @@ import { useCms } from '../context/CmsContext';
 import { resolveBusinessContact } from '../data/businessContact';
 import {
   buildAnnouncementRepeatItems,
+  normalizeFreeDeliveryMarqueeText,
   shouldShowTopOfferMarquee,
 } from '../data/cmsData';
 import {
@@ -74,7 +75,9 @@ export function Navbar({
     Array.isArray(global.announcementTexts) && global.announcementTexts.length > 0
       ? global.announcementTexts
       : [global.announcementText || ''];
-  const cleanedAnnouncements = announcementSource.map((t) => t.trim()).filter(Boolean);
+  const cleanedAnnouncements = announcementSource
+    .map((t) => normalizeFreeDeliveryMarqueeText(t))
+    .filter(Boolean);
   const showAnnouncement = shouldShowTopOfferMarquee({
     route: currentRoute,
     showAnnouncementBar: global.showAnnouncementBar,

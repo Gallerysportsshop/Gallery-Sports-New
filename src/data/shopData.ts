@@ -720,11 +720,38 @@ export function buildWhatsAppTeamKitsUrl(
   return `https://wa.me/${cleanDigits}${textParam}`;
 }
 
+export const DEFAULT_ADMIN_PRODUCT_STOCK = 10;
+
 export function resolveProductStock(product: Pick<ShopProduct, 'stock'>): number | null {
   if (typeof product.stock === 'number' && Number.isFinite(product.stock)) {
     return Math.max(0, Math.floor(product.stock));
   }
   return null;
+}
+
+/**
+ * Resolves available stock for a specific variant/size.
+ * Uses per-size `variantStock` when populated; otherwise falls back to the product's total `stock`,
+ * and finally to the existing admin default total (10) so storefront stock count and cart cap are never unlimited.
+ */
+export function resolveVariantStock(
+  product: Pick<ShopProduct, 'stock' | 'variantStock'>,
+  variant?: string
+): number {
+  const stockMap = product.variantStock;
+  if (variant && stockMap && typeof stockMap === 'object') {
+    const trimmed = variant.trim();
+    const direct =
+      stockMap[variant] ??
+      stockMap[trimmed] ??
+      Object.entries(stockMap).find(
+        ([k]) => k.trim().toLowerCase() === trimmed.toLowerCase()
+      )?.[1];
+    if (typeof direct === 'number' && Number.isFinite(direct) && direct >= 0) {
+      return Math.floor(direct);
+    }
+  }
+  return resolveProductStock(product) ?? DEFAULT_ADMIN_PRODUCT_STOCK;
 }
 
 export interface ProductVariantStockEntry {
@@ -920,26 +947,25 @@ export function makeCartKey(productId: string, variant: string): string {
 }
 
 export function resolveCartItemMaxStock(
-  item: Pick<CartItem, 'productId' | 'bundleItems'>,
+  item: Pick<CartItem, 'productId' | 'bundleItems'> & { variant?: string },
   products: readonly ShopProduct[]
-): number | null {
+): number {
   if (item.bundleItems && item.bundleItems.length > 0) {
     let minBundles: number | null = null;
     for (const comp of item.bundleItems) {
       const matched = products.find((p) => p.id === comp.productId);
       if (!matched) continue;
-      const compStock = resolveProductStock(matched);
-      if (compStock === null) continue;
+      const compStock = resolveVariantStock(matched, comp.variant);
       const requiredPerBundle = Math.max(1, Math.floor(comp.quantity || 1));
       const possible = Math.floor(compStock / requiredPerBundle);
       minBundles = minBundles === null ? possible : Math.min(minBundles, possible);
     }
-    return minBundles;
+    return minBundles ?? DEFAULT_ADMIN_PRODUCT_STOCK;
   }
 
   const matched = products.find((p) => p.id === item.productId);
-  if (!matched) return null;
-  return resolveProductStock(matched);
+  if (!matched) return DEFAULT_ADMIN_PRODUCT_STOCK;
+  return resolveVariantStock(matched, item.variant);
 }
 
 export function addCartItem(
@@ -953,7 +979,7 @@ export function addCartItem(
     discountBadge?: string;
   }
 ): CartItem[] {
-  const maxStock = resolveProductStock(product);
+  const maxStock = resolveVariantStock(product, variant);
   if (maxStock === 0) return cart;
 
   const qtyToAdd = Math.max(1, Math.floor(quantity));

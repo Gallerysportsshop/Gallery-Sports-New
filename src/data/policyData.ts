@@ -89,7 +89,7 @@ All in-stock orders placed before 4:00 PM BST are packed at our assigned fulfill
 - Free nationwide shipping applies automatically on orders qualifying above our current cart threshold.
 
 ## Order Tracking & Notifications
-Once an admin confirms your order from our hub, an Order Received confirmation is dispatched with your unique Order ID so you can track live fulfillment stages directly inside the Customer Portal.`,
+Once an admin confirms your order from our hub, an Order Received confirmation is dispatched with your unique Order ID so you can track live fulfillment stages directly on the Track Order page (/track-order).`,
     attachments: [],
   },
   {

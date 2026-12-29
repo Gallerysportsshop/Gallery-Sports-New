@@ -1071,7 +1071,7 @@ export function CustomerPortalModal({
                                 <div className="min-w-0">
                                   <p className="text-[14px] font-medium truncate">{item.name}</p>
                                   <p className="text-[12px] text-[#0A0A0A]/60 tabular-nums">
-                                    Option: {item.variant} · Qty {item.quantity}
+                                    {`Option: ${item.variant} · Qty ${item.quantity}`}
                                   </p>
                                 </div>
                               </div>

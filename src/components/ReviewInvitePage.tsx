@@ -376,7 +376,7 @@ export function ReviewInvitePage({
                     {activeItem.name}
                   </p>
                   <p className="text-[13px] text-[#0A0A0A]/65">
-                    Option: {activeItem.variant}
+                    {`Option: ${activeItem.variant}`}
                   </p>
                 </div>
               </div>

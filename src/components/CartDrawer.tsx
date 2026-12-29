@@ -15,6 +15,7 @@ import {
   CartItem,
   CheckoutFormErrors,
   CheckoutFormValues,
+  DEFAULT_ADMIN_PRODUCT_STOCK,
   OrderConfirmation,
   ShopProduct,
   formatTakaPrice,
@@ -57,6 +58,7 @@ interface CartDrawerProps {
   onBrowseShop?: () => void;
   onOpenSearch?: () => void;
   onOpenCustomerPortal?: () => void;
+  onOpenTrackOrder?: (orderId: string) => void;
   onDrawerStepChange?: (step: CartDrawerSeoStep) => void;
 }
 
@@ -78,6 +80,7 @@ export function CartDrawer({
   onBrowseShop,
   onOpenSearch,
   onOpenCustomerPortal,
+  onOpenTrackOrder,
   onDrawerStepChange,
 }: CartDrawerProps) {
   const [step, setStep] = useState<DrawerStep>('cart');
@@ -488,16 +491,20 @@ export function CartDrawer({
                     </div>
                   </div>
 
-                  {onOpenCustomerPortal && (
+                  {(onOpenTrackOrder || onOpenCustomerPortal) && (
                     <button
                       type="button"
                       onClick={() => {
                         onClose();
-                        onOpenCustomerPortal();
+                        if (onOpenTrackOrder) {
+                          onOpenTrackOrder(confirmation.orderId);
+                        } else if (onOpenCustomerPortal) {
+                          onOpenCustomerPortal();
+                        }
                       }}
                       className="mt-4 text-[13px] font-medium text-[#01233E] underline cursor-pointer"
                     >
-                      Track this order in Customer Portal
+                      Track this order on Track Order page
                     </button>
                   )}
                 </div>
@@ -577,8 +584,10 @@ export function CartDrawer({
                   {/* Line Items */}
                   <div className="divide-y divide-black/10">
                     {items.map((item) => {
-                      const maxStock = products ? resolveCartItemMaxStock(item, products) : null;
-                      const atStockLimit = maxStock !== null && item.quantity >= maxStock;
+                      const maxStock = products
+                        ? resolveCartItemMaxStock(item, products)
+                        : DEFAULT_ADMIN_PRODUCT_STOCK;
+                      const atStockLimit = item.quantity >= maxStock;
                       return (
                         <div key={item.key} className="py-4 flex gap-4">
                           <div className="w-20 h-20 rounded-xl bg-[#F4F6F8] overflow-hidden shrink-0">
@@ -607,7 +616,7 @@ export function CartDrawer({
                                   )}
                                 </div>
                                 <p className="text-[12.5px] text-[#0A0A0A]/70 mt-0.5">
-                                  Option: {item.variant}
+                                  {`Option: ${item.variant}`}
                                 </p>
                                 {item.bundleItems && item.bundleItems.length > 0 && (
                                   <p className="text-[12px] text-[#0A0A0A]/70 mt-0.5">

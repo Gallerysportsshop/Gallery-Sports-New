@@ -517,7 +517,7 @@ export const SITE_DATA: SiteContent = {
       {
         "number": "01",
         "title": "Started in Dhaka, built for athletes",
-        "description": "What began in 2022 as a passion for genuine sportswear grew into a trusted destination in Merul Badda, Dhaka—serving individual players, clubs, and corporate teams nationwide."
+        "description": "What began in 2022 as a passion for genuine sportswear grew into a trusted destination in Merul Badda & Banani Fulfillment Hub, Dhaka 1212—serving individual players, clubs, and corporate teams nationwide."
       },
       {
         "number": "02",
@@ -676,6 +676,7 @@ export const SITE_DATA: SiteContent = {
           "Multi-Ply Wood Blade",
           "Ergonomic Flared Grip"
         ],
+        "stock": 10,
         "hubId": "jatrabari-hub"
       },
       {
@@ -699,6 +700,7 @@ export const SITE_DATA: SiteContent = {
           "Consistent True Bounce",
           "High-Visibility Orange"
         ],
+        "stock": 10,
         "hubId": "jatrabari-hub",
         "featured": true
       },
@@ -723,6 +725,7 @@ export const SITE_DATA: SiteContent = {
           "Family Party Fun",
           "2–10 Players (Ages 7+)"
         ],
+        "stock": 10,
         "hubId": "jatrabari-hub"
       },
       {
@@ -746,6 +749,7 @@ export const SITE_DATA: SiteContent = {
           "Brutal +10 Penaltie",
           "2–6 Players (Ages 7+)"
         ],
+        "stock": 10,
         "hubId": "jatrabari-hub"
       },
       {
@@ -769,6 +773,7 @@ export const SITE_DATA: SiteContent = {
           "Exclusive special rule",
           "2–10 players (Ages 7+)"
         ],
+        "stock": 10,
         "hubId": "jatrabari-hub",
         "featured": true
       },
@@ -794,6 +799,7 @@ export const SITE_DATA: SiteContent = {
           "Easy Control",
           "40mm Safety Ball"
         ],
+        "stock": 10,
         "hubId": "jatrabari-hub"
       },
       {
@@ -817,6 +823,7 @@ export const SITE_DATA: SiteContent = {
           "Made of high quality chemical fiber and rubber.",
           "Tennis, cricket also can be played with it."
         ],
+        "stock": 10,
         "hubId": "jatrabari-hub",
         "featured": true
       },
@@ -844,6 +851,7 @@ export const SITE_DATA: SiteContent = {
           "Medium": 850,
           "Large": 1150
         },
+        "stock": 10,
         "hubId": "jatrabari-hub",
         "featured": true
       }
@@ -898,7 +906,7 @@ export const SITE_DATA: SiteContent = {
       "title": "Delivery Policy",
       "lastUpdated": "10 December 2026",
       "summary": "Learn how Gallery Sports® dispatches authentic sports gear, jerseys, and custom team kits across Dhaka and all 64 districts of Bangladesh.",
-      "articleContent": "## Dispatch & Processing Time\nAll in-stock orders placed before 4:00 PM BST are packed at our assigned fulfillment hub and handed over to our delivery partners the same business day.\n\n## Delivery Charges\n- Inside Dhaka, Gazipur & Narayanganj: ৳80 / Outside Dhaka: ৳150\n\n## Estimated Delivery Windows\n- Inside Dhaka Metro: 24 to 48 hours from order confirmation.\n- Outside Dhaka (All over Bangladesh): 48 to 72 hours via nationwide express courier.\n- Custom Team Kits & Bulk Club Orders: Delivery timeline is confirmed with your team captain on WhatsApp Business after artwork and sizing sign-off.\n\n## Cash on Delivery & Inspection\n- Cash on Delivery (COD) is available nationwide across Bangladesh.\n- Customers may inspect the outer package seal and verify size/item matching before completing payment with the rider.\n- Free nationwide shipping applies automatically on orders qualifying above our current cart threshold.\n\n## Order Tracking & Notifications\nOnce an admin confirms your order from our hub, an Order Received confirmation is dispatched with your unique Order ID so you can track live fulfillment stages directly inside the Customer Portal.",
+      "articleContent": "## Dispatch & Processing Time\nAll in-stock orders placed before 4:00 PM BST are packed at our assigned fulfillment hub and handed over to our delivery partners the same business day.\n\n## Delivery Charges\n- Inside Dhaka, Gazipur & Narayanganj: ৳80 / Outside Dhaka: ৳150\n\n## Estimated Delivery Windows\n- Inside Dhaka Metro: 24 to 48 hours from order confirmation.\n- Outside Dhaka (All over Bangladesh): 48 to 72 hours via nationwide express courier.\n- Custom Team Kits & Bulk Club Orders: Delivery timeline is confirmed with your team captain on WhatsApp Business after artwork and sizing sign-off.\n\n## Cash on Delivery & Inspection\n- Cash on Delivery (COD) is available nationwide across Bangladesh.\n- Customers may inspect the outer package seal and verify size/item matching before completing payment with the rider.\n- Free nationwide shipping applies automatically on orders qualifying above our current cart threshold.\n\n## Order Tracking & Notifications\nOnce an admin confirms your order from our hub, an Order Received confirmation is dispatched with your unique Order ID so you can track live fulfillment stages directly on the Track Order page (/track-order).",
       "attachments": []
     },
     {

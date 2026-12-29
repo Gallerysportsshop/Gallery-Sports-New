@@ -3,6 +3,7 @@ import {
   type ShopCategoryMeta,
   type ShopProduct,
   type SortOption,
+  SIZE_VARIANT_ORDER,
   expandSearchTerms,
   formatTakaPrice,
   isProductInStock,
@@ -121,9 +122,31 @@ export function getOrderedCollectionOptions(
   ];
 }
 
+const EXCLUDED_SIZE_FILTER_LABELS = new Set(['standard', 'special edition']);
+
 export function getSizeOptionCounts(products: readonly ShopProduct[]): SizeFilterOption[] {
-  return SIDEBAR_SIZE_OPTIONS.map((size) => {
-    const normalized = size.toLowerCase();
+  const sizesByKey = new Map<string, string>();
+  for (const product of products) {
+    for (const rawVariant of product.variants) {
+      const label = rawVariant.trim();
+      const key = label.toLowerCase();
+      if (!label || EXCLUDED_SIZE_FILTER_LABELS.has(key)) continue;
+      if (!sizesByKey.has(key)) {
+        sizesByKey.set(key, label);
+      }
+    }
+  }
+
+  const orderedEntries = [...sizesByKey.entries()].sort(([keyA, labelA], [keyB, labelB]) => {
+    const rankA = SIZE_VARIANT_ORDER.indexOf(keyA);
+    const rankB = SIZE_VARIANT_ORDER.indexOf(keyB);
+    if (rankA !== -1 && rankB !== -1) return rankA - rankB;
+    if (rankA !== -1) return -1;
+    if (rankB !== -1) return 1;
+    return labelA.localeCompare(labelB);
+  });
+
+  return orderedEntries.map(([normalized, size]) => {
     const count = products.filter((p) =>
       p.variants.some((v) => v.trim().toLowerCase() === normalized)
     ).length;

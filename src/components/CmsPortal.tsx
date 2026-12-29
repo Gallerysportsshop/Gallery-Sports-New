@@ -57,6 +57,7 @@ import {
   getActiveHeroSlides,
   resolveBrowserFaviconUrl,
   resolveBrowserTabTitle,
+  normalizeFreeDeliveryMarqueeText,
   resolveHeroSlides,
   upsertBrandInContent,
   upsertCategoryInContent,
@@ -3555,16 +3556,20 @@ export function CmsPortal({
     }
 
     if (editingCardId === 'announcement-marquee') {
-      const currentTexts =
+      const currentTexts = (
         content.global.announcementTexts && content.global.announcementTexts.length > 0
           ? content.global.announcementTexts
           : [
               content.global.announcementText.trim() ||
                 '12.12 off—Your favorite item now less.',
-            ];
+            ]
+      ).map((t) => normalizeFreeDeliveryMarqueeText(t));
 
       const commitMarqueeTexts = (nextList: string[]) => {
-        const sanitized = nextList.length > 0 ? nextList : [''];
+        const sanitized =
+          nextList.length > 0
+            ? nextList.map((t) => (t.trim() ? normalizeFreeDeliveryMarqueeText(t) : t))
+            : [''];
         const firstNonEmpty = sanitized.find((t) => t.trim().length > 0) ?? '';
         updateContent((p) => ({
           ...p,
@@ -3577,7 +3582,7 @@ export function CmsPortal({
       };
 
       const previewItems = currentTexts
-        .map((t) => t.trim())
+        .map((t) => normalizeFreeDeliveryMarqueeText(t))
         .filter((t) => t.length > 0);
       const effectivePreview =
         previewItems.length > 0

@@ -416,6 +416,20 @@ export function resolveBrowserFaviconUrl(
   return custom || '/favicon.ico';
 }
 
+export const FREE_DELIVERY_MARQUEE_TEXT = 'Free Delivery on Orders of ৳2,000 or More';
+
+export function normalizeFreeDeliveryMarqueeText(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (/free\s+(?:delivery|shipping)\s+over\s*৳?\s*2,?000(?:\b|$|[.!]*)/i.test(trimmed)) {
+    return trimmed.replace(
+      /free\s+(?:delivery|shipping)\s+over\s*৳?\s*2,?000/i,
+      FREE_DELIVERY_MARQUEE_TEXT
+    );
+  }
+  return trimmed;
+}
+
 function normalizeAnnouncementTexts(
   rawTexts: unknown,
   rawSingleText: unknown
@@ -423,16 +437,18 @@ function normalizeAnnouncementTexts(
   if (Array.isArray(rawTexts)) {
     const cleaned = rawTexts
       .filter((item): item is string => typeof item === 'string')
-      .map((item) => item.trim())
+      .map((item) => normalizeFreeDeliveryMarqueeText(item))
       .filter(Boolean);
     if (cleaned.length > 0) return cleaned;
   }
   if (typeof rawSingleText === 'string' && rawSingleText.trim()) {
-    return [rawSingleText.trim()];
+    return [normalizeFreeDeliveryMarqueeText(rawSingleText)];
   }
-  return DEFAULT_SITE_CONTENT.global.announcementTexts?.length
-    ? [...DEFAULT_SITE_CONTENT.global.announcementTexts]
-    : [DEFAULT_SITE_CONTENT.global.announcementText];
+  return (
+    DEFAULT_SITE_CONTENT.global.announcementTexts?.length
+      ? [...DEFAULT_SITE_CONTENT.global.announcementTexts]
+      : [DEFAULT_SITE_CONTENT.global.announcementText]
+  ).map((item) => normalizeFreeDeliveryMarqueeText(item));
 }
 
 export function mergeSiteContent(raw: unknown): SiteContent {
@@ -446,8 +462,9 @@ export function mergeSiteContent(raw: unknown): SiteContent {
   );
   const resolvedPrimaryAnnouncement =
     typeof input.global?.announcementText === 'string'
-      ? input.global.announcementText
-      : resolvedAnnouncementTexts[0] ?? DEFAULT_SITE_CONTENT.global.announcementText;
+      ? normalizeFreeDeliveryMarqueeText(input.global.announcementText)
+      : resolvedAnnouncementTexts[0] ??
+        normalizeFreeDeliveryMarqueeText(DEFAULT_SITE_CONTENT.global.announcementText);
 
   return {
     global: {
