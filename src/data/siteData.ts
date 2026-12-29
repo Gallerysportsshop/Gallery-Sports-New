@@ -889,16 +889,7 @@ export const SITE_DATA: SiteContent = {
       "lastUpdated": "10 December 2026",
       "summary": "This Privacy Policy describes how Gallery Sports® collects, uses, and protects your personal information when you browse, place an order, or contact our team.",
       "articleContent": "## Interpretation and Definitions\n\n### Interpretation\nThe words with initial capital letters have meanings defined under the following conditions. These definitions apply whether they appear in singular or in plural.\n\n### Definitions\n- Company refers to Gallery Sports®, operating in Dhaka and delivering across Bangladesh.\n- Website refers to the official Gallery Sports® storefront and customer portal.\n- Personal Data means any information that relates to an identified or identifiable customer, including name, delivery address, phone number, and email address.\n\n## Information We Collect\nWhen you order sportswear, rackets, footwear, or custom team kits from Gallery Sports®, we collect only the details necessary to process and deliver your order accurately:\n- Full name, delivery address, and city for courier dispatch.\n- Active phone number for cash-on-delivery verification, rider coordination, and WhatsApp order status updates.\n- Email address for order confirmations, customer account access, and support replies.\n\n## How We Use Your Data\n- Processing and fulfilling Cash on Delivery and prepaid gear orders nationwide.\n- Sending order confirmation and dispatch notifications via WhatsApp Business or email.\n- Responding directly to customer inquiries submitted through our Contact Us page.\n- Saving your shipping details securely when you choose to create a Customer Portal account.\n\n## Data Security & Retention\nWe never sell or rent customer details to third parties. Password credentials in the Customer Portal are stored using cryptographic scrypt hashes, and order records are accessible only to authorized Gallery Sports® team members.\n\n## Contact Us About Privacy\nIf you would like to update, export, or remove your saved customer profile details, write to us at gallerysportsshop@gmail.com or reach out via our Contact Us page.",
-      "attachments": [
-        {
-          "id": "att-privacy-pdf",
-          "title": "Gallery Sports® Official Privacy Policy Document",
-          "fileName": "gallery-sports-privacy-policy.pdf",
-          "fileType": "PDF",
-          "fileSizeLabel": "Official Document",
-          "url": "/assets/docs/gallery-sports-privacy-policy.pdf"
-        }
-      ]
+      "attachments": []
     },
     {
       "id": "delivery-policy",
@@ -907,17 +898,8 @@ export const SITE_DATA: SiteContent = {
       "title": "Delivery Policy",
       "lastUpdated": "10 December 2026",
       "summary": "Learn how Gallery Sports® dispatches authentic sports gear, jerseys, and custom team kits across Dhaka and all 64 districts of Bangladesh.",
-      "articleContent": "## Dispatch & Processing Time\nAll in-stock orders placed before 4:00 PM BST are packed at our assigned fulfillment hub and handed over to our delivery partners the same business day.\n\n## Delivery Charges\n- Inside Dhaka: ৳80\n- Outside Dhaka (All other districts): ৳150\n\n## Estimated Delivery Windows\n- Inside Dhaka Metro: 24 to 48 hours from order confirmation.\n- Outside Dhaka (All over Bangladesh): 48 to 72 hours via nationwide express courier.\n- Custom Team Kits & Bulk Club Orders: Delivery timeline is confirmed with your team captain on WhatsApp Business after artwork and sizing sign-off.\n\n## Cash on Delivery & Inspection\n- Cash on Delivery (COD) is available nationwide across Bangladesh.\n- Customers may inspect the outer package seal and verify size/item matching before completing payment with the rider.\n- Free nationwide shipping applies automatically on orders qualifying above our current cart threshold.\n\n## Order Tracking & Notifications\nOnce an admin confirms your order from our hub, an Order Received confirmation is dispatched with your unique Order ID so you can track live fulfillment stages directly inside the Customer Portal.",
-      "attachments": [
-        {
-          "id": "att-delivery-pdf",
-          "title": "Nationwide Delivery & Courier Schedule Guide",
-          "fileName": "gallery-sports-delivery-policy.pdf",
-          "fileType": "PDF",
-          "fileSizeLabel": "Official Document",
-          "url": "/assets/docs/gallery-sports-delivery-policy.pdf"
-        }
-      ]
+      "articleContent": "## Dispatch & Processing Time\nAll in-stock orders placed before 4:00 PM BST are packed at our assigned fulfillment hub and handed over to our delivery partners the same business day.\n\n## Delivery Charges\n- Inside Dhaka, Gazipur & Narayanganj: ৳80 / Outside Dhaka: ৳150\n\n## Estimated Delivery Windows\n- Inside Dhaka Metro: 24 to 48 hours from order confirmation.\n- Outside Dhaka (All over Bangladesh): 48 to 72 hours via nationwide express courier.\n- Custom Team Kits & Bulk Club Orders: Delivery timeline is confirmed with your team captain on WhatsApp Business after artwork and sizing sign-off.\n\n## Cash on Delivery & Inspection\n- Cash on Delivery (COD) is available nationwide across Bangladesh.\n- Customers may inspect the outer package seal and verify size/item matching before completing payment with the rider.\n- Free nationwide shipping applies automatically on orders qualifying above our current cart threshold.\n\n## Order Tracking & Notifications\nOnce an admin confirms your order from our hub, an Order Received confirmation is dispatched with your unique Order ID so you can track live fulfillment stages directly inside the Customer Portal.",
+      "attachments": []
     },
     {
       "id": "return-policy",
@@ -927,16 +909,7 @@ export const SITE_DATA: SiteContent = {
       "lastUpdated": "10 December 2026",
       "summary": "Every product from Gallery Sports® is inspected before dispatch. Here is how straightforward size exchanges and verified returns work.",
       "articleContent": "## 7-Day Exchange Eligibility\nYou may request a size exchange or product replacement within 7 days of receiving your order, provided that:\n- The item is unused, unwashed, and free of sweat, chalk, or court marks.\n- Original hangtags, authenticity labels, and factory packaging remain intact.\n- You provide your Order ID or phone number used during checkout.\n\n## Instant Return at Doorstep\nIf you receive a damaged item, manufacturing defect, or incorrect size compared to your invoice, you can return the item immediately to the delivery rider at no extra delivery charge.\n\n## Non-Returnable Items\n- Customized jerseys with personalized player names, squad numbers, or custom club crests (unless damaged or printed incorrectly).\n- Used grip tape, opened ball cans, and intimate base layers for hygiene reasons.\n\n## How to Request an Exchange or Refund\n- Contact us on our Contact Us page or message our official WhatsApp Business desk (+880 1753-557125) with your Order ID and a quick photo.\n- Approved replacements are dispatched from the nearest Gallery Sports® hub within 24–48 hours, and verified refunds are settled via bKash, Nagad, or original payment channel within 3–5 business days.",
-      "attachments": [
-        {
-          "id": "att-return-pdf",
-          "title": "Return, Size Exchange & Refund Claim Form",
-          "fileName": "gallery-sports-return-exchange-policy.pdf",
-          "fileType": "PDF",
-          "fileSizeLabel": "Official Document",
-          "url": "/assets/docs/gallery-sports-return-exchange-policy.pdf"
-        }
-      ]
+      "attachments": []
     }
   ],
   "people": {

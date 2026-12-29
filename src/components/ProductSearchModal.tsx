@@ -8,6 +8,7 @@ import {
   calculateCartTotals,
   filterProducts,
   formatTakaPrice,
+  getSmallestVariant,
   isProductInStock,
   resolveProductStock,
 } from '../data/shopData';
@@ -15,38 +16,6 @@ import type { CartItem } from '../data/shopData';
 import { resolveEffectiveProductPricing } from '../data/promotionsLogic';
 import { buildProductImageAlt } from '../data/pageSeo';
 import { requiresExplicitSizeSelection } from '../data/productReviewsLogic';
-
-const SIZE_VARIANT_ORDER = [
-  'xxs',
-  'xs',
-  's',
-  'm',
-  'l',
-  'xl',
-  'xxl',
-  'xxxl',
-  '2xl',
-  '3xl',
-  '4xl',
-  'small',
-  'medium',
-  'large',
-];
-
-function getSmallestVariant(variants: readonly string[]): string | undefined {
-  if (variants.length === 0) return undefined;
-  let best = variants[0];
-  let bestRank = SIZE_VARIANT_ORDER.indexOf(best.trim().toLowerCase());
-  for (let i = 1; i < variants.length; i += 1) {
-    const candidate = variants[i];
-    const rank = SIZE_VARIANT_ORDER.indexOf(candidate.trim().toLowerCase());
-    if (rank !== -1 && (bestRank === -1 || rank < bestRank)) {
-      best = candidate;
-      bestRank = rank;
-    }
-  }
-  return best;
-}
 
 interface ProductSearchModalProps {
   isOpen: boolean;

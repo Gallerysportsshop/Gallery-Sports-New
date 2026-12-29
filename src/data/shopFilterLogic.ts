@@ -6,6 +6,7 @@ import {
   expandSearchTerms,
   formatTakaPrice,
   isProductInStock,
+  resolveDefaultProductPrice,
 } from './shopData';
 
 export interface CatalogPriceBounds {
@@ -50,28 +51,23 @@ export const SIDEBAR_COLLECTION_ORDER: readonly ShopCategoryId[] = [
 export const SIDEBAR_SIZE_OPTIONS: readonly string[] = ['L', 'XL', 'XXL'];
 
 /**
- * Returns every positive numeric price attached to a product (base price + variant prices).
+ * Returns the canonical smallest-size display/filter/sort price for a product.
  */
-export function getProductPriceValues(product: Pick<ShopProduct, 'price' | 'variantPrices'>): number[] {
-  const values: number[] = [];
-  if (typeof product.price === 'number' && Number.isFinite(product.price) && product.price >= 0) {
-    values.push(product.price);
+export function getProductPriceValues(
+  product: Pick<ShopProduct, 'price' | 'variantPrices'> & { variants?: readonly string[] }
+): number[] {
+  const defaultPrice = resolveDefaultProductPrice(product);
+  if (typeof defaultPrice === 'number' && Number.isFinite(defaultPrice) && defaultPrice >= 0) {
+    return [defaultPrice];
   }
-  if (product.variantPrices) {
-    for (const val of Object.values(product.variantPrices)) {
-      if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
-        values.push(val);
-      }
-    }
-  }
-  return values.length > 0 ? values : [0];
+  return [0];
 }
 
 /**
- * Computes real lowest and highest product prices across the full catalog (including variant prices).
+ * Computes real lowest and highest default (smallest-size) product prices across the full catalog.
  */
 export function getCatalogPriceBounds(
-  products: readonly Pick<ShopProduct, 'price' | 'variantPrices'>[]
+  products: readonly (Pick<ShopProduct, 'price' | 'variantPrices'> & { variants?: readonly string[] })[]
 ): CatalogPriceBounds {
   let min = Infinity;
   let max = -Infinity;
@@ -158,12 +154,12 @@ export function isPriceFilterActive(
 }
 
 export function productMatchesPriceBounds(
-  product: Pick<ShopProduct, 'price' | 'variantPrices'>,
+  product: Pick<ShopProduct, 'price' | 'variantPrices'> & { variants?: readonly string[] },
   minPrice: number,
   maxPrice: number
 ): boolean {
-  const values = getProductPriceValues(product);
-  return values.some((price) => price >= minPrice && price <= maxPrice);
+  const price = resolveDefaultProductPrice(product);
+  return price >= minPrice && price <= maxPrice;
 }
 
 /**
@@ -212,10 +208,14 @@ export function applyShopFilters(
   });
 
   if (state.sortBy === 'price-asc') {
-    return [...filtered].sort((a, b) => a.price - b.price);
+    return [...filtered].sort(
+      (a, b) => resolveDefaultProductPrice(a) - resolveDefaultProductPrice(b)
+    );
   }
   if (state.sortBy === 'price-desc') {
-    return [...filtered].sort((a, b) => b.price - a.price);
+    return [...filtered].sort(
+      (a, b) => resolveDefaultProductPrice(b) - resolveDefaultProductPrice(a)
+    );
   }
   return filtered;
 }

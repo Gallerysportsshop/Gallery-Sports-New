@@ -17,7 +17,9 @@ import {
   ShopCategoryId,
   ShopProduct,
   SortOption,
+  SIZE_VARIANT_ORDER,
   formatTakaPrice,
+  getSmallestVariant,
   isProductInStock,
   resolveProductStock,
 } from '../data/shopData';
@@ -91,38 +93,6 @@ interface ShopProductCardProps {
   onSelectVariant: (variant: string) => void;
   onQuickAdd: (variant: string) => void;
   onOpenQuickView: () => void;
-}
-
-const SIZE_VARIANT_ORDER = [
-  'xxs',
-  'xs',
-  's',
-  'm',
-  'l',
-  'xl',
-  'xxl',
-  'xxxl',
-  '2xl',
-  '3xl',
-  '4xl',
-  'small',
-  'medium',
-  'large',
-];
-
-function getSmallestVariant(variants: readonly string[]): string | undefined {
-  if (variants.length === 0) return undefined;
-  let best = variants[0];
-  let bestRank = SIZE_VARIANT_ORDER.indexOf(best.trim().toLowerCase());
-  for (let i = 1; i < variants.length; i += 1) {
-    const candidate = variants[i];
-    const rank = SIZE_VARIANT_ORDER.indexOf(candidate.trim().toLowerCase());
-    if (rank !== -1 && (bestRank === -1 || rank < bestRank)) {
-      best = candidate;
-      bestRank = rank;
-    }
-  }
-  return best;
 }
 
 function ShopProductCard({
@@ -1154,7 +1124,7 @@ export function ShopPage({
               const quickNeedsExplicitSize = requiresExplicitSizeSelection(activeProduct);
               const quickPricing = resolveEffectiveProductPricing(
                 activeProduct,
-                activeQuickVariant || activeProduct.variants[0],
+                activeQuickVariant || getSmallestVariant(activeProduct.variants),
                 content.promotions
               );
               const activeQuickPrice = quickPricing.finalPrice;

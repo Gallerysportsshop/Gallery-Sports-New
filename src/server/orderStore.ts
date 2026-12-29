@@ -47,7 +47,9 @@ function resolveDefaultDeliveryFee(city?: string): number {
   const lower = (city ?? '').trim().toLowerCase();
   if (!lower) return DEFAULT_INSIDE_DHAKA_DELIVERY_FEE;
   if (lower.includes('outside dhaka')) return DEFAULT_OUTSIDE_DHAKA_DELIVERY_FEE;
-  return lower.includes('dhaka')
+  return lower.includes('dhaka') ||
+    lower.includes('gazipur') ||
+    lower.includes('narayanganj')
     ? DEFAULT_INSIDE_DHAKA_DELIVERY_FEE
     : DEFAULT_OUTSIDE_DHAKA_DELIVERY_FEE;
 }

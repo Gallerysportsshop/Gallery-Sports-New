@@ -62,16 +62,7 @@ We never sell or rent customer details to third parties. Password credentials in
 
 ## Contact Us About Privacy
 If you would like to update, export, or remove your saved customer profile details, write to us at gallerysportsshop@gmail.com or reach out via our Contact Us page.`,
-    attachments: [
-      {
-        id: 'att-privacy-pdf',
-        title: 'Gallery Sports® Official Privacy Policy Document',
-        fileName: 'gallery-sports-privacy-policy.pdf',
-        fileType: 'PDF',
-        fileSizeLabel: 'Official Document',
-        url: '/assets/docs/gallery-sports-privacy-policy.pdf',
-      },
-    ],
+    attachments: [],
   },
   {
     id: 'delivery-policy',
@@ -85,8 +76,7 @@ If you would like to update, export, or remove your saved customer profile detai
 All in-stock orders placed before 4:00 PM BST are packed at our assigned fulfillment hub and handed over to our delivery partners the same business day.
 
 ## Delivery Charges
-- Inside Dhaka: ৳80
-- Outside Dhaka (All other districts): ৳150
+- Inside Dhaka, Gazipur & Narayanganj: ৳80 / Outside Dhaka: ৳150
 
 ## Estimated Delivery Windows
 - Inside Dhaka Metro: 24 to 48 hours from order confirmation.
@@ -100,16 +90,7 @@ All in-stock orders placed before 4:00 PM BST are packed at our assigned fulfill
 
 ## Order Tracking & Notifications
 Once an admin confirms your order from our hub, an Order Received confirmation is dispatched with your unique Order ID so you can track live fulfillment stages directly inside the Customer Portal.`,
-    attachments: [
-      {
-        id: 'att-delivery-pdf',
-        title: 'Nationwide Delivery & Courier Schedule Guide',
-        fileName: 'gallery-sports-delivery-policy.pdf',
-        fileType: 'PDF',
-        fileSizeLabel: 'Official Document',
-        url: '/assets/docs/gallery-sports-delivery-policy.pdf',
-      },
-    ],
+    attachments: [],
   },
   {
     id: 'return-policy',
@@ -135,16 +116,7 @@ If you receive a damaged item, manufacturing defect, or incorrect size compared 
 ## How to Request an Exchange or Refund
 - Contact us on our Contact Us page or message our official WhatsApp Business desk (+880 1753-557125) with your Order ID and a quick photo.
 - Approved replacements are dispatched from the nearest Gallery Sports® hub within 24–48 hours, and verified refunds are settled via bKash, Nagad, or original payment channel within 3–5 business days.`,
-    attachments: [
-      {
-        id: 'att-return-pdf',
-        title: 'Return, Size Exchange & Refund Claim Form',
-        fileName: 'gallery-sports-return-exchange-policy.pdf',
-        fileType: 'PDF',
-        fileSizeLabel: 'Official Document',
-        url: '/assets/docs/gallery-sports-return-exchange-policy.pdf',
-      },
-    ],
+    attachments: [],
   },
 ];
 

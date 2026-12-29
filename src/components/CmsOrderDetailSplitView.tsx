@@ -36,6 +36,7 @@ import {
   buildOrderActivityTimeline,
   deriveShippingLabelsFromOrders,
   formatBdt,
+  isInsideDhakaDistrict,
   resolveOrderChannel,
   resolveOrderDeliveryMethod,
   resolveOrderFulfillmentStatus,
@@ -169,7 +170,7 @@ export function CmsOrderDetailSplitView({
                 ? `RDX-${orderId}`
                 : `PTH-${orderId}`,
             status: 'Ready to print',
-            cost: order.city.toLowerCase().includes('dhaka') ? 80 : 150,
+            cost: isInsideDhakaDistrict(order.city) ? 80 : 150,
             createdAt: order.placedAt,
           },
         },

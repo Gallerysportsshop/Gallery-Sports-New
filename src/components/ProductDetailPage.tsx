@@ -39,6 +39,7 @@ import {
   type ShopProduct,
   buildWhatsAppTeamKitsUrl,
   formatTakaPrice,
+  getSmallestVariant,
   isProductInStock,
   resolveProductStock,
 } from '../data/shopData';
@@ -200,7 +201,7 @@ export function ProductDetailPage({
     : product.variants[0] ?? 'Standard';
   const pricing = resolveEffectiveProductPricing(
     product,
-    activeVariant || product.variants[0],
+    activeVariant || getSmallestVariant(product.variants),
     content.promotions
   );
   const inStock = isProductInStock(product);
@@ -634,10 +635,12 @@ export function ProductDetailPage({
                       Delivery Charge &amp; Estimated Time
                     </p>
                     <p>
-                      Inside Dhaka Metro: <span className="font-medium text-[#0A0A0A]">{formatTakaPrice(insideDhakaRate)}</span> · 24 to 48 hours
+                      <span className="font-medium text-[#0A0A0A]">
+                        Inside Dhaka, Gazipur &amp; Narayanganj: {formatTakaPrice(insideDhakaRate)} / Outside Dhaka: {formatTakaPrice(outsideDhakaRate)}
+                      </span>
                     </p>
-                    <p>
-                      Outside Dhaka: <span className="font-medium text-[#0A0A0A]">{formatTakaPrice(outsideDhakaRate)}</span> · 48 to 72 hours
+                    <p className="text-[12.5px] text-[#0A0A0A]/75">
+                      Inside Dhaka, Gazipur &amp; Narayanganj: 24 to 48 hours · Outside Dhaka: 48 to 72 hours
                     </p>
                     {freeShippingRule.enabled && freeShippingRule.thresholdAmount > 0 && (
                       <p className="text-[#008060] font-medium">
@@ -884,7 +887,7 @@ export function ProductDetailPage({
               {fallbackRelated.map((item) => {
                 const itemPrice = resolveEffectiveProductPricing(
                   item,
-                  item.variants[0],
+                  getSmallestVariant(item.variants),
                   content.promotions
                 );
                 const itemContain = item.imageFit === 'contain';

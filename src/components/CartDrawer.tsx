@@ -544,11 +544,15 @@ export function CartDrawer({
                     <p className="text-[13px] text-[#0A0A0A]/80 tabular-nums">
                       {!summary.freeShippingEnabled
                         ? zoneShipping.hasSelectedDistrict
-                          ? `Delivery fee (${zoneShipping.zoneLabel}): ${formatTakaPrice(summary.shipping)}`
-                          : `Inside Dhaka: ${formatTakaPrice(effectiveShippingSettings.insideDhakaRate)} · Outside Dhaka: ${formatTakaPrice(effectiveShippingSettings.outsideDhakaRate)}`
+                          ? `Delivery fee (${
+                              zoneShipping.isInsideDhaka
+                                ? 'Inside Dhaka, Gazipur & Narayanganj'
+                                : zoneShipping.zoneLabel
+                            }): ${formatTakaPrice(summary.shipping)}`
+                          : `Inside Dhaka, Gazipur & Narayanganj: ${formatTakaPrice(effectiveShippingSettings.insideDhakaRate)} / Outside Dhaka: ${formatTakaPrice(effectiveShippingSettings.outsideDhakaRate)}`
                         : summary.isFreeShippingUnlocked
                         ? `Free Delivery unlocked (${formatTakaPrice(0)})!`
-                        : `Add ${formatTakaPrice(summary.freeShippingRemaining)} more to unlock Free Delivery!`}
+                        : `Add ${formatTakaPrice(summary.freeShippingRemaining)} more to unlock Free Delivery (orders of ${formatTakaPrice(summary.freeShippingThreshold)} or more)!`}
                     </p>
                     {summary.freeShippingEnabled && (
                       <div className="mt-2.5 h-1.5 w-full rounded-full bg-black/10 overflow-hidden">
@@ -1036,12 +1040,20 @@ export function CartDrawer({
                     <div className="flex items-center justify-between text-[#0A0A0A]/75">
                       <span>
                         {zoneShipping.hasSelectedDistrict
-                          ? `Delivery (${zoneShipping.zoneLabel})`
+                          ? `Delivery (${
+                              zoneShipping.isInsideDhaka
+                                ? 'Inside Dhaka, Gazipur & Narayanganj'
+                                : zoneShipping.zoneLabel
+                            })`
                           : 'Delivery'}
                       </span>
                       <span data-testid="cart-shipping-value">
-                        {!zoneShipping.hasSelectedDistrict && !summary.isFreeShippingUnlocked
-                          ? 'Select district'
+                        {!zoneShipping.hasSelectedDistrict
+                          ? step === 'checkout'
+                            ? 'Select district'
+                            : summary.isFreeShippingUnlocked
+                            ? `FREE (${formatTakaPrice(0)})`
+                            : 'Select district'
                           : summary.shipping === 0
                           ? `FREE (${formatTakaPrice(0)})`
                           : formatTakaPrice(summary.shipping)}
@@ -1049,7 +1061,18 @@ export function CartDrawer({
                     </div>
                     <div className="pt-2 border-t border-black/10 flex items-center justify-between text-[16px] font-medium text-[#0A0A0A]">
                       <span>{step === 'checkout' ? 'Grand Total' : 'Total'}</span>
-                      <span data-testid="cart-total-value">{formatTakaPrice(summary.total)}</span>
+                      <span
+                        data-testid="cart-total-value"
+                        className={
+                          step === 'checkout' && !zoneShipping.hasSelectedDistrict
+                            ? 'text-[13.5px] font-normal text-[#0A0A0A]/70'
+                            : undefined
+                        }
+                      >
+                        {step === 'checkout' && !zoneShipping.hasSelectedDistrict
+                          ? 'Pending (excl. delivery)'
+                          : formatTakaPrice(summary.total)}
+                      </span>
                     </div>
                   </div>
 
@@ -1075,14 +1098,25 @@ export function CartDrawer({
                       key="complete-order-btn"
                       type="submit"
                       form="shop-checkout-form"
-                      className="group w-full h-[52px] pl-5 pr-1.5 rounded-full bg-[#FFFE54] hover:bg-[#FFFE54] text-[#0A0A0A] text-[14px] font-medium flex items-center justify-between transition-colors cursor-pointer"
+                      disabled={!zoneShipping.hasSelectedDistrict}
+                      className={`group w-full h-[52px] pl-5 pr-1.5 rounded-full text-[14px] font-medium flex items-center justify-between transition-colors ${
+                        zoneShipping.hasSelectedDistrict
+                          ? 'bg-[#FFFE54] hover:bg-[#FFFE54] text-[#0A0A0A] cursor-pointer'
+                          : 'bg-[#E5E7EB] text-[#6B7280] cursor-not-allowed'
+                      }`}
                     >
                       <span>
-                        {zoneShipping.hasSelectedDistrict || summary.isFreeShippingUnlocked
+                        {zoneShipping.hasSelectedDistrict
                           ? `Complete Order · ${formatTakaPrice(summary.total)}`
-                          : 'Complete Order'}
+                          : 'Select district to complete order'}
                       </span>
-                      <span className="w-10 h-10 rounded-full bg-[#0A0A0A] text-white flex items-center justify-center transition-transform duration-200 group-hover:translate-x-0.5">
+                      <span
+                        className={`w-10 h-10 rounded-full flex items-center justify-center transition-transform duration-200 ${
+                          zoneShipping.hasSelectedDistrict
+                            ? 'bg-[#0A0A0A] text-white group-hover:translate-x-0.5'
+                            : 'bg-black/15 text-[#6B7280]'
+                        }`}
+                      >
                         <ArrowRight className="w-4 h-4" />
                       </span>
                     </button>

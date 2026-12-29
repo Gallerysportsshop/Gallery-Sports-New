@@ -1,4 +1,4 @@
-import { ArrowLeft, Download, ExternalLink, FileText, Mail } from 'lucide-react';
+import { ArrowLeft, Mail } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { useCms } from '../context/CmsContext';
 import {
@@ -6,7 +6,6 @@ import {
   PolicySlug,
   normalizePoliciesList,
   parsePolicyArticleBlocks,
-  sanitizeDocumentUrl,
 } from '../data/policyData';
 
 type PolicyNavRoute =
@@ -31,12 +30,6 @@ export function PolicyPage({ slug, onNavigate }: PolicyPageProps) {
   const activePolicy = policies.find((p) => p.id === slug) ?? policies[0];
 
   const blocks = parsePolicyArticleBlocks(activePolicy.articleContent);
-  const validAttachments = activePolicy.attachments
-    .map((att) => ({
-      ...att,
-      safeUrl: sanitizeDocumentUrl(att.url),
-    }))
-    .filter((att) => Boolean(att.safeUrl));
 
   return (
     <main data-testid={`policy-page-${activePolicy.id}`} className="w-full bg-white text-[#0A0A0A]">
@@ -135,81 +128,6 @@ export function PolicyPage({ slug, onNavigate }: PolicyPageProps) {
               );
             })}
           </div>
-
-          {/* Attached Documents at End of Article */}
-          {validAttachments.length > 0 && (
-            <div
-              data-testid="policy-attached-documents"
-              className="mt-14 pt-8 border-t border-black/[0.08]"
-            >
-              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-5">
-                <div>
-                  <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[#0A0A0A]">
-                    Attached Documents
-                  </h2>
-                  <p className="mt-1 text-[14px] text-[#0A0A0A]/75">
-                    Official downloadable policy documentation and reference files.
-                  </p>
-                </div>
-                <span className="text-[12.5px] font-medium text-[#01233E] tabular-nums">
-                  {validAttachments.length} {validAttachments.length === 1 ? 'Document' : 'Documents'}
-                </span>
-              </div>
-
-              <div className="space-y-3">
-                {validAttachments.map((doc) => {
-                  const isDataUrl = doc.safeUrl.startsWith('data:');
-                  return (
-                    <div
-                      key={doc.id}
-                      data-testid={`policy-attachment-${doc.id}`}
-                      className="rounded-2xl bg-[#F4F6F8] hover:bg-[#ECEFF3] border border-black/[0.07] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors duration-200"
-                    >
-                      <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-                        <div className="w-11 h-11 rounded-xl bg-[#01233E] text-[#FFFE54] flex flex-col items-center justify-center shrink-0">
-                          <FileText className="w-4 h-4" strokeWidth={2} />
-                          <span className="text-[10px] font-bold uppercase tracking-wider leading-none mt-0.5">
-                            {(doc.fileType || 'PDF').slice(0, 4)}
-                          </span>
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-[15px] font-medium text-[#0A0A0A] truncate">
-                            {doc.title}
-                          </p>
-                          <p className="mt-0.5 text-[13px] text-[#0A0A0A]/70 truncate">
-                            {doc.fileName || 'policy-document.pdf'}
-                            {doc.fileSizeLabel ? ` · ${doc.fileSizeLabel}` : ''}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        {!isDataUrl && (
-                          <a
-                            href={doc.safeUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-white hover:bg-[#F7F7F5] border border-black/[0.1] text-[#0A0A0A] text-[13px] font-medium transition-colors"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                            <span>View</span>
-                          </a>
-                        )}
-                        <a
-                          href={doc.safeUrl}
-                          download={doc.fileName || `${activePolicy.id}.pdf`}
-                          className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A] text-[13px] font-medium border border-black/10 transition-colors"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Download</span>
-                        </a>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
 
           {/* Policy Switcher & Quick Support Footer Navigation */}
           <div className="mt-12 pt-8 border-t border-black/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-4">

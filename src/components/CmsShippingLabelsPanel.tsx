@@ -24,6 +24,7 @@ import {
   deriveShippingLabelsFromOrders,
   filterShippingLabels,
   formatBdt,
+  isInsideDhakaDistrict,
 } from '../data/ordersWorkflowLogic';
 import { CmsMetricCounter, SELVO_EASE } from './CmsMotionPrimitives';
 import { ShippingLabelModal } from './CmsPrintableDocuments';
@@ -784,7 +785,7 @@ export function CmsShippingLabelsPanel({
                           </div>
                         </div>
                         <span className="text-[11px] font-medium text-[#4A4A4A] tabular-nums">
-                          {ord.city.toLowerCase().includes('dhaka')
+                          {isInsideDhakaDistrict(ord.city)
                             ? formatBdt(shippingSettings.insideDhakaRate)
                             : formatBdt(shippingSettings.outsideDhakaRate)}
                         </span>

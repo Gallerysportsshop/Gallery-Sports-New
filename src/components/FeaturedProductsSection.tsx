@@ -13,6 +13,7 @@ import { nextSlideIndex, prevSlideIndex } from '../data/padelonData';
 import {
   ShopProduct,
   getFeaturedProducts,
+  getSmallestVariant,
 } from '../data/shopData';
 import {
   resolveEffectiveProductPricing,
@@ -45,7 +46,7 @@ function FeaturedProductCard({
   const tagRef = useRef<HangingPriceTagHandle | null>(null);
   const pricing = resolveEffectiveProductPricing(
     product,
-    product.variants[0],
+    getSmallestVariant(product.variants),
     promotions
   );
   const isContain = product.imageFit === 'contain';

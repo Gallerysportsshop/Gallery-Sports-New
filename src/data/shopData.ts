@@ -528,10 +528,10 @@ export function matchesPriceRange(
  * Every returned bracket is guaranteed to match at least one product.
  */
 export function buildDynamicPriceFilters(
-  products: readonly Pick<ShopProduct, 'price'>[]
+  products: readonly (Pick<ShopProduct, 'price' | 'variantPrices'> & { variants?: readonly string[] })[]
 ): DynamicPriceFilter[] {
   const prices = products
-    .map((p) => Number(p.price))
+    .map((p) => Number(resolveDefaultProductPrice(p)))
     .filter((p) => Number.isFinite(p) && p >= 0)
     .sort((a, b) => a - b);
 
@@ -636,16 +636,52 @@ export function queryProducts(
   }
 ): ShopProduct[] {
   const baseFiltered = filterProducts(products, options.category, options.query).filter((item) =>
-    matchesPriceRange(item.price, options.priceRange)
+    matchesPriceRange(resolveDefaultProductPrice(item), options.priceRange)
   );
 
   if (options.sortBy === 'price-asc') {
-    return [...baseFiltered].sort((a, b) => a.price - b.price);
+    return [...baseFiltered].sort(
+      (a, b) => resolveDefaultProductPrice(a) - resolveDefaultProductPrice(b)
+    );
   }
   if (options.sortBy === 'price-desc') {
-    return [...baseFiltered].sort((a, b) => b.price - a.price);
+    return [...baseFiltered].sort(
+      (a, b) => resolveDefaultProductPrice(b) - resolveDefaultProductPrice(a)
+    );
   }
   return baseFiltered;
+}
+
+export const SIZE_VARIANT_ORDER: readonly string[] = [
+  'xxs',
+  'xs',
+  's',
+  'm',
+  'l',
+  'xl',
+  'xxl',
+  'xxxl',
+  '2xl',
+  '3xl',
+  '4xl',
+  'small',
+  'medium',
+  'large',
+];
+
+export function getSmallestVariant(variants: readonly string[]): string | undefined {
+  if (variants.length === 0) return undefined;
+  let best = variants[0];
+  let bestRank = SIZE_VARIANT_ORDER.indexOf(best.trim().toLowerCase());
+  for (let i = 1; i < variants.length; i += 1) {
+    const candidate = variants[i];
+    const rank = SIZE_VARIANT_ORDER.indexOf(candidate.trim().toLowerCase());
+    if (rank !== -1 && (bestRank === -1 || rank < bestRank)) {
+      best = candidate;
+      bestRank = rank;
+    }
+  }
+  return best;
 }
 
 export function resolveProductPrice(
@@ -659,6 +695,17 @@ export function resolveProductPrice(
     }
   }
   return product.price;
+}
+
+/**
+ * Returns the canonical display/sort/filter price for a product:
+ * always the smallest selectable size's price when variants exist.
+ */
+export function resolveDefaultProductPrice(
+  product: Pick<ShopProduct, 'price' | 'variantPrices'> & { variants?: readonly string[] }
+): number {
+  const smallest = product.variants ? getSmallestVariant(product.variants) : undefined;
+  return resolveProductPrice(product, smallest);
 }
 
 export const DEFAULT_WHATSAPP_ORDER_NUMBER = '+880 1753-557125';

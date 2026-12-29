@@ -35,6 +35,7 @@ import {
   type ShippingLabelSettings,
   deriveShippingLabelsFromOrders,
   formatBdt,
+  isInsideDhakaDistrict,
 } from '../data/ordersWorkflowLogic';
 import { SELVO_EASE } from './CmsMotionPrimitives';
 import { ShippingLabelModal } from './CmsPrintableDocuments';
@@ -307,7 +308,7 @@ export function CmsLogisticsPanel({
               carrier: channel.carrierLabel,
               trackingNumber: `${channel.trackingPrefix}-${oid}`,
               status: 'Ready to print',
-              cost: order.city.toLowerCase().includes('dhaka')
+              cost: isInsideDhakaDistrict(order.city)
                 ? shippingSettings.insideDhakaRate
                 : shippingSettings.outsideDhakaRate,
               createdAt: order.placedAt,

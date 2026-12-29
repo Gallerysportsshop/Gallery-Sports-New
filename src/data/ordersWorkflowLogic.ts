@@ -251,7 +251,11 @@ export function isInsideDhakaDistrict(city?: string): boolean {
   const lower = (city ?? '').trim().toLowerCase();
   if (!lower) return true;
   if (lower.includes('outside dhaka')) return false;
-  return lower.includes('dhaka');
+  return (
+    lower.includes('dhaka') ||
+    lower.includes('gazipur') ||
+    lower.includes('narayanganj')
+  );
 }
 
 export function resolveZoneShippingFee(
@@ -359,7 +363,7 @@ export function resolveOrderDeliveryMethod(
   }
   if (order.redx?.trackingId && !order.pathao?.consignmentId) return 'RedX Express';
   if (order.pathao?.consignmentId) return 'Pathao Express';
-  if (order.city.trim().toLowerCase().includes('dhaka')) return 'Inside Dhaka';
+  if (isInsideDhakaDistrict(order.city)) return 'Inside Dhaka';
   return 'Outside Dhaka';
 }
 
@@ -752,7 +756,7 @@ export function buildOrderPayloadFromDraft(
     ? 'RedX Express'
     : draft.shippingLabel.toLowerCase().includes('pickup')
     ? 'Hub Pickup'
-    : draft.city.trim().toLowerCase().includes('dhaka')
+    : isInsideDhakaDistrict(draft.city)
     ? 'Inside Dhaka'
     : 'Outside Dhaka';
 
@@ -984,7 +988,7 @@ export function buildBulkLabelInfoForOrder(
   seqIdx = 0
 ): OrderLabelInfo {
   const cleanId = normalizeOrderId(order.orderId);
-  const isDhaka = order.city.trim().toLowerCase().includes('dhaka');
+  const isDhaka = isInsideDhakaDistrict(order.city);
   const cost = isDhaka ? settings.insideDhakaRate : settings.outsideDhakaRate;
   const prefix = carrier === 'Pathao Parcel' ? 'PTH' : 'RDX';
   const digits = cleanId.replace(/[^0-9]/g, '') || String(4090 + seqIdx);
