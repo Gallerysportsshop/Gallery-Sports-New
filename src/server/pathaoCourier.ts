@@ -47,6 +47,27 @@ export type PathaoLocationResult<T> =
       error: string;
     };
 
+export type PathaoPricePlanResult =
+  | {
+      ok: true;
+      finalPrice: number;
+      price: number;
+      discount: number;
+      promoDiscount: number;
+      additionalCharge: number;
+      codEnabled: boolean;
+      codPercentage: number;
+      planId?: number;
+      itemWeight: number;
+      recipientCityId: number;
+      recipientZoneId: number;
+    }
+  | {
+      ok: false;
+      status: number;
+      error: string;
+    };
+
 export interface PathaoDispatchOverrides {
   recipientCityId?: number;
   recipientZoneId?: number;
@@ -207,6 +228,8 @@ interface PathaoAreaEntry {
 }
 
 const LOCATION_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const PRICE_CACHE_TTL_MS = 10 * 60 * 1000;
+const PRICE_CACHE_MAX_ENTRIES = 200;
 const LOCATION_TIMEOUT_MS = 7000;
 const DISPATCH_TIMEOUT_MS = 10000;
 
@@ -214,6 +237,13 @@ function isValidPositiveLocationId(raw: unknown): number | null {
   const num = typeof raw === 'number' ? raw : typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : NaN;
   if (!Number.isInteger(num) || num <= 0 || num > 1_000_000) return null;
   return num;
+}
+
+function normalizeParcelWeightKg(raw: unknown): number {
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num <= 0) return 0.5;
+  const clamped = Math.min(10, Math.max(0.5, num));
+  return Math.round(clamped * 100) / 100;
 }
 
 interface TimedCacheEntry<T> {
@@ -231,6 +261,10 @@ export function createPathaoCourierClient(
   let cachedCities: TimedCacheEntry<PathaoCityEntry> | null = null;
   const cachedZonesByCity = new Map<number, TimedCacheEntry<PathaoZoneEntry>>();
   const cachedAreasByZone = new Map<number, TimedCacheEntry<PathaoAreaEntry>>();
+  const cachedPrices = new Map<
+    string,
+    { expiresAtMs: number; value: Extract<PathaoPricePlanResult, { ok: true }> }
+  >();
 
   const fetchWithTimeout = async (
     url: string,
@@ -634,6 +668,174 @@ export function createPathaoCourierClient(
           : {}),
       })),
     };
+  };
+
+  const calculatePricePlan = async (params: {
+    recipientCityId: number;
+    recipientZoneId: number;
+    itemWeight?: number;
+  }): Promise<PathaoPricePlanResult> => {
+    const validCityId = isValidPositiveLocationId(params.recipientCityId);
+    const validZoneId = isValidPositiveLocationId(params.recipientZoneId);
+    if (!validCityId || !validZoneId) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Valid positive recipientCityId and recipientZoneId are required.',
+      };
+    }
+
+    const cfg = getConfig();
+    if (!cfg.baseUrlValid) {
+      return {
+        ok: false,
+        status: 500,
+        error: 'Pathao price service is not configured.',
+      };
+    }
+    if (!cfg.dispatchConfigured) {
+      return {
+        ok: false,
+        status: 503,
+        error: 'Pathao price calculation is currently unavailable.',
+      };
+    }
+
+    const itemWeight = normalizeParcelWeightKg(params.itemWeight);
+    const cacheKey = `${cfg.baseUrl}|${cfg.storeId}|${validCityId}|${validZoneId}|${itemWeight}`;
+    const cached = cachedPrices.get(cacheKey);
+    if (cached && Date.now() < cached.expiresAtMs) {
+      return cached.value;
+    }
+
+    let tokenResult = await issueAccessToken(false);
+    if (!tokenResult.ok) {
+      return {
+        ok: false,
+        status: tokenResult.status >= 400 ? tokenResult.status : 502,
+        error: 'Pathao price calculation is temporarily unavailable.',
+      };
+    }
+
+    const sendRequest = (bearerToken: string) =>
+      fetchWithTimeout(
+        `${cfg.baseUrl}/aladdin/api/v1/merchant/price-plan`,
+        {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${bearerToken}`,
+          },
+          body: JSON.stringify({
+            store_id: cfg.storeId,
+            item_type: 2,
+            delivery_type: 48,
+            item_weight: itemWeight,
+            recipient_city: validCityId,
+            recipient_zone: validZoneId,
+          }),
+        },
+        LOCATION_TIMEOUT_MS
+      );
+
+    try {
+      let res = await sendRequest(tokenResult.token);
+      if (res.status === 401) {
+        cachedToken = null;
+        tokenResult = await issueAccessToken(true);
+        if (!tokenResult.ok) {
+          return {
+            ok: false,
+            status: tokenResult.status >= 400 ? tokenResult.status : 502,
+            error: 'Pathao price calculation is temporarily unavailable.',
+          };
+        }
+        res = await sendRequest(tokenResult.token);
+      }
+
+      const json = (await res.json().catch(() => ({}))) as {
+        message?: string;
+        data?: {
+          price?: number | string;
+          discount?: number | string;
+          promo_discount?: number | string;
+          plan_id?: number | string;
+          cod_enabled?: number | boolean;
+          cod_percentage?: number | string;
+          additional_charge?: number | string;
+          final_price?: number | string;
+        };
+      };
+
+      if (!res.ok || !json.data) {
+        return {
+          ok: false,
+          status: res.status >= 400 ? res.status : 502,
+          error:
+            sanitizePlainText(json.message, 160) ||
+            'Could not calculate Pathao delivery charge right now.',
+        };
+      }
+
+      const rawPrice = Number(json.data.price);
+      const rawFinalPrice = Number(json.data.final_price);
+      const finalPrice = Number.isFinite(rawFinalPrice) && rawFinalPrice >= 0
+        ? Math.round(rawFinalPrice)
+        : Number.isFinite(rawPrice) && rawPrice >= 0
+        ? Math.round(rawPrice)
+        : NaN;
+
+      if (!Number.isFinite(finalPrice) || finalPrice < 0) {
+        return {
+          ok: false,
+          status: 502,
+          error: 'Pathao price response did not include a valid delivery charge.',
+        };
+      }
+
+      const value: Extract<PathaoPricePlanResult, { ok: true }> = {
+        ok: true,
+        finalPrice,
+        price: Number.isFinite(rawPrice) && rawPrice >= 0 ? Math.round(rawPrice) : finalPrice,
+        discount: Number.isFinite(Number(json.data.discount))
+          ? Math.max(0, Number(json.data.discount))
+          : 0,
+        promoDiscount: Number.isFinite(Number(json.data.promo_discount))
+          ? Math.max(0, Number(json.data.promo_discount))
+          : 0,
+        additionalCharge: Number.isFinite(Number(json.data.additional_charge))
+          ? Math.max(0, Number(json.data.additional_charge))
+          : 0,
+        codEnabled: Boolean(json.data.cod_enabled),
+        codPercentage: Number.isFinite(Number(json.data.cod_percentage))
+          ? Math.max(0, Number(json.data.cod_percentage))
+          : 0,
+        ...(Number.isFinite(Number(json.data.plan_id)) && Number(json.data.plan_id) > 0
+          ? { planId: Number(json.data.plan_id) }
+          : {}),
+        itemWeight,
+        recipientCityId: validCityId,
+        recipientZoneId: validZoneId,
+      };
+
+      if (cachedPrices.size >= PRICE_CACHE_MAX_ENTRIES) {
+        const oldestKey = cachedPrices.keys().next().value;
+        if (oldestKey) cachedPrices.delete(oldestKey);
+      }
+      cachedPrices.set(cacheKey, {
+        expiresAtMs: Date.now() + PRICE_CACHE_TTL_MS,
+        value,
+      });
+
+      return value;
+    } catch {
+      return {
+        ok: false,
+        status: 502,
+        error: 'Pathao price calculation request timed out or failed.',
+      };
+    }
   };
 
   const resolveCityAndZone = async (
@@ -1074,6 +1276,7 @@ export function createPathaoCourierClient(
     getCities,
     getZones,
     getAreas,
+    calculatePricePlan,
     testConnection,
     createOrderShipment,
     verifyAndParseWebhook,

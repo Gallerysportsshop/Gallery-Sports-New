@@ -1787,6 +1787,83 @@ export function registerApiRoutes(
     });
   });
 
+  app.post('/api/pathao/price-plan', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body =
+      req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+        ? (req.body as Record<string, unknown>)
+        : {};
+
+    const cityId = parseLocationIdParam(body.recipientCityId ?? body.cityId);
+    const zoneId = parseLocationIdParam(body.recipientZoneId ?? body.zoneId);
+    if (!cityId || !zoneId) {
+      res.status(400).json({
+        ok: false,
+        fallback: false,
+        error: 'Valid positive recipientCityId and recipientZoneId are required.',
+      });
+      return;
+    }
+
+    const pathao = logisticsConfigStore.getCarrierStatus('pathao');
+    if (!pathao.active || !pathaoCourier.isDispatchConfigured()) {
+      res.status(503).json({
+        ok: false,
+        fallback: true,
+        error: 'Pathao price calculation is currently unavailable.',
+      });
+      return;
+    }
+
+    let computedWeightKg: number | undefined;
+    if (Array.isArray(body.items) && body.items.length > 0) {
+      let sumKg = 0;
+      for (const rawItem of body.items.slice(0, 50)) {
+        if (!rawItem || typeof rawItem !== 'object') continue;
+        const item = rawItem as Record<string, unknown>;
+        const qtyRaw = Number(item.quantity);
+        const qty = Number.isFinite(qtyRaw) ? Math.max(1, Math.min(99, Math.floor(qtyRaw))) : 1;
+        const wRaw = Number(item.weightKg);
+        const unitKg = Number.isFinite(wRaw) && wRaw > 0 && wRaw <= 10 ? wRaw : 0.5;
+        sumKg += unitKg * qty;
+      }
+      computedWeightKg = Math.round(Math.min(10, Math.max(0.5, sumKg)) * 100) / 100;
+    } else {
+      const rawWeight = Number(body.itemWeight);
+      computedWeightKg =
+        Number.isFinite(rawWeight) && rawWeight > 0
+          ? Math.round(Math.min(10, Math.max(0.5, rawWeight)) * 100) / 100
+          : 0.5;
+    }
+
+    const result = await pathaoCourier.calculatePricePlan({
+      recipientCityId: cityId,
+      recipientZoneId: zoneId,
+      itemWeight: computedWeightKg,
+    });
+
+    if (!result.ok) {
+      res.status(result.status).json({
+        ok: false,
+        fallback: true,
+        error: result.error,
+      });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      finalPrice: result.finalPrice,
+      price: result.price,
+      discount: result.discount,
+      promoDiscount: result.promoDiscount,
+      additionalCharge: result.additionalCharge,
+      itemWeight: result.itemWeight,
+      recipientCityId: result.recipientCityId,
+      recipientZoneId: result.recipientZoneId,
+    });
+  });
+
   // Protected Admin Portal -> Courier Logistics Configuration, Testing & Webhook Logs
   app.get('/api/admin/logistics/status', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');

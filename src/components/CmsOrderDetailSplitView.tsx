@@ -639,7 +639,18 @@ export function CmsOrderDetailSplitView({
                 </div>
               )}
               <div className="flex justify-between text-[#4A4A4A]">
-                <span>Shipping ({deliveryMethod})</span>
+                <span>
+                  Shipping ({deliveryMethod}
+                  {order.shippingSource === 'pathao-api'
+                    ? ' · Pathao API'
+                    : order.shippingSource === 'fallback'
+                    ? ' · Fallback rate'
+                    : ''}
+                  {typeof order.shippingWeightKg === 'number' && order.shippingWeightKg > 0
+                    ? ` · ${order.shippingWeightKg} kg`
+                    : ''}
+                  )
+                </span>
                 <span className="tabular-nums">{formatBdt(order.shipping)}</span>
               </div>
               <div className="pt-2 border-t border-[#EFEFEF] flex justify-between font-semibold text-[#1A1A1A] text-[14px]">

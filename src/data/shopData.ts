@@ -139,6 +139,8 @@ export interface OrderConfirmation {
   items: CartItem[];
   subtotal: number;
   shipping: number;
+  shippingSource?: 'pathao-api' | 'fallback';
+  shippingWeightKg?: number;
   total: number;
   placedAt: string;
   couponCode?: string;
@@ -1120,6 +1122,50 @@ export function updateCartQuantity(
 
 export function removeCartItem(cart: CartItem[], cartKey: string): CartItem[] {
   return cart.filter((item) => item.key !== cartKey);
+}
+
+export const DEFAULT_ITEM_WEIGHT_KG = 0.5;
+export const MIN_PARCEL_WEIGHT_KG = 0.5;
+export const MAX_PARCEL_WEIGHT_KG = 10;
+
+function resolveProductUnitWeightKg(product: ShopProduct | undefined): number {
+  const raw = Number(product?.weight);
+  if (!Number.isFinite(raw) || raw <= 0) {
+    return DEFAULT_ITEM_WEIGHT_KG;
+  }
+  const unitKg = product?.weightUnit === 'g' ? raw / 1000 : raw;
+  return unitKg > 0 ? unitKg : DEFAULT_ITEM_WEIGHT_KG;
+}
+
+export function calculateCartWeightKg(
+  items: readonly CartItem[],
+  products?: readonly ShopProduct[]
+): number {
+  if (!Array.isArray(items) || items.length === 0) {
+    return DEFAULT_ITEM_WEIGHT_KG;
+  }
+  const productById = new Map<string, ShopProduct>();
+  if (Array.isArray(products)) {
+    for (const product of products) {
+      productById.set(product.id, product);
+    }
+  }
+
+  let totalKg = 0;
+  for (const item of items) {
+    const qty = Math.max(1, Math.floor(Number(item.quantity) || 1));
+    if (Array.isArray(item.bundleItems) && item.bundleItems.length > 0) {
+      for (const comp of item.bundleItems) {
+        const compQty = Math.max(1, Math.floor(Number(comp.quantity) || 1));
+        totalKg += resolveProductUnitWeightKg(productById.get(comp.productId)) * compQty * qty;
+      }
+    } else {
+      totalKg += resolveProductUnitWeightKg(productById.get(item.productId)) * qty;
+    }
+  }
+
+  const clamped = Math.min(MAX_PARCEL_WEIGHT_KG, Math.max(MIN_PARCEL_WEIGHT_KG, totalKg));
+  return Math.round(clamped * 100) / 100;
 }
 
 export function calculateCartTotals(cart: CartItem[]): {

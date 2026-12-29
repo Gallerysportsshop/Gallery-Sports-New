@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -18,6 +18,7 @@ import {
   DEFAULT_ADMIN_PRODUCT_STOCK,
   OrderConfirmation,
   ShopProduct,
+  calculateCartWeightKg,
   formatTakaPrice,
   resolveCartItemMaxStock,
   validateCheckoutField,
@@ -41,6 +42,7 @@ import {
   validateAndApplyCoupon,
 } from '../data/promotionsLogic';
 import { type CartDrawerSeoStep, buildProductImageAlt } from '../data/pageSeo';
+import { normalizeOptionText } from '../data/cmsData';
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -132,9 +134,17 @@ export function CartDrawer({
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
   const [citiesFetchFailed, setCitiesFetchFailed] = useState(false);
   const [manualUserOverride, setManualUserOverride] = useState(false);
+  const [priceQuote, setPriceQuote] = useState<{
+    status: 'idle' | 'loading' | 'ready' | 'fallback';
+    cityId?: number;
+    zoneId?: number;
+    weightKg?: number;
+    finalPrice?: number;
+  }>({ status: 'idle' });
   const citiesAbortRef = useRef<AbortController | null>(null);
   const zonesAbortRef = useRef<AbortController | null>(null);
   const areasAbortRef = useRef<AbortController | null>(null);
+  const priceAbortRef = useRef<AbortController | null>(null);
   const citiesLoadedOnceRef = useRef(false);
   const formValuesRef = useRef(formValues);
   formValuesRef.current = formValues;
@@ -161,10 +171,48 @@ export function CartDrawer({
 
   const effectiveShippingSettings = shippingSettings ?? DEFAULT_SHIPPING_SETTINGS;
   const zoneShipping = resolveZoneShippingFee(formValues.city, effectiveShippingSettings);
+  const cartWeightKg = useMemo(() => calculateCartWeightKg(items, products), [items, products]);
   const districtOptions =
     formValues.city && !BANGLADESH_DISTRICTS.includes(formValues.city)
       ? [formValues.city, ...BANGLADESH_DISTRICTS]
       : BANGLADESH_DISTRICTS;
+
+  const hasCurrentPathaoQuote =
+    locationMode === 'pathao' &&
+    Boolean(formValues.cityId && formValues.zoneId) &&
+    priceQuote.cityId === formValues.cityId &&
+    priceQuote.zoneId === formValues.zoneId &&
+    priceQuote.weightKg === cartWeightKg;
+
+  const isPriceCalculating =
+    step === 'checkout' &&
+    locationMode === 'pathao' &&
+    Boolean(formValues.cityId && formValues.zoneId) &&
+    (!hasCurrentPathaoQuote || priceQuote.status === 'loading');
+
+  const isDeliveryReady =
+    locationMode === 'manual'
+      ? zoneShipping.hasSelectedDistrict
+      : locationMode === 'pathao'
+      ? hasCurrentPathaoQuote &&
+        (priceQuote.status === 'ready' || priceQuote.status === 'fallback')
+      : false;
+
+  const activeShippingFeeOverride =
+    locationMode === 'pathao'
+      ? hasCurrentPathaoQuote && priceQuote.status === 'ready' && typeof priceQuote.finalPrice === 'number'
+        ? priceQuote.finalPrice
+        : zoneShipping.hasSelectedDistrict
+        ? zoneShipping.fee
+        : 0
+      : zoneShipping.hasSelectedDistrict
+      ? zoneShipping.fee
+      : 0;
+
+  const activeShippingSource: 'pathao-api' | 'fallback' =
+    locationMode === 'pathao' && hasCurrentPathaoQuote && priceQuote.status === 'ready'
+      ? 'pathao-api'
+      : 'fallback';
 
   const summary = resolveCartSummaryWithPromotions({
     items,
@@ -172,7 +220,7 @@ export function CartDrawer({
     appliedCouponCode: appliedCouponCode || undefined,
     customerEmail: formValues.email,
     customerPhone: formValues.phone,
-    shippingFeeOverride: zoneShipping.hasSelectedDistrict ? zoneShipping.fee : 0,
+    shippingFeeOverride: activeShippingFeeOverride,
     existingOrders,
     serverUsageOverride: couponServerUsage,
   });
@@ -406,11 +454,112 @@ export function CartDrawer({
   ]);
 
   useEffect(() => {
+    if (!isOpen || step !== 'checkout' || locationMode !== 'pathao') return;
+    const cityId = formValues.cityId;
+    const zoneId = formValues.zoneId;
+    if (!cityId || !zoneId) {
+      priceAbortRef.current?.abort();
+      setPriceQuote({ status: 'idle' });
+      return;
+    }
+
+    if (
+      priceQuote.cityId === cityId &&
+      priceQuote.zoneId === zoneId &&
+      priceQuote.weightKg === cartWeightKg &&
+      (priceQuote.status === 'ready' || priceQuote.status === 'fallback')
+    ) {
+      return;
+    }
+
+    priceAbortRef.current?.abort();
+    const controller = new AbortController();
+    priceAbortRef.current = controller;
+    setPriceQuote({ status: 'loading', cityId, zoneId, weightKg: cartWeightKg });
+
+    const productById = new Map<string, ShopProduct>();
+    for (const p of products ?? []) {
+      productById.set(p.id, p);
+    }
+    const payloadItems = items.map((item) => {
+      const prod = productById.get(item.productId);
+      const rawW = Number(prod?.weight);
+      const unitKg =
+        Number.isFinite(rawW) && rawW > 0
+          ? prod?.weightUnit === 'g'
+            ? rawW / 1000
+            : rawW
+          : 0.5;
+      return {
+        productId: item.productId,
+        quantity: item.quantity,
+        weightKg: Math.round(unitKg * 100) / 100,
+      };
+    });
+
+    void fetch('/api/pathao/price-plan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        recipientCityId: cityId,
+        recipientZoneId: zoneId,
+        itemWeight: cartWeightKg,
+        items: payloadItems,
+      }),
+    })
+      .then(async (res) => {
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          finalPrice?: number;
+        };
+        if (controller.signal.aborted) return;
+        if (
+          res.ok &&
+          data.ok &&
+          typeof data.finalPrice === 'number' &&
+          Number.isFinite(data.finalPrice) &&
+          data.finalPrice >= 0
+        ) {
+          setPriceQuote({
+            status: 'ready',
+            cityId,
+            zoneId,
+            weightKg: cartWeightKg,
+            finalPrice: Math.round(data.finalPrice),
+          });
+          return;
+        }
+        setPriceQuote({ status: 'fallback', cityId, zoneId, weightKg: cartWeightKg });
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setPriceQuote({ status: 'fallback', cityId, zoneId, weightKg: cartWeightKg });
+      });
+
+    return () => controller.abort();
+  }, [
+    isOpen,
+    step,
+    locationMode,
+    formValues.cityId,
+    formValues.zoneId,
+    cartWeightKg,
+    items,
+    products,
+    priceQuote.cityId,
+    priceQuote.zoneId,
+    priceQuote.weightKg,
+    priceQuote.status,
+  ]);
+
+  useEffect(() => {
     if (!isOpen) {
       resetValidationState();
       citiesAbortRef.current?.abort();
       zonesAbortRef.current?.abort();
       areasAbortRef.current?.abort();
+      priceAbortRef.current?.abort();
       // Reset back to cart step if reopening after confirmation
       if (step === 'confirmed') {
         const t = setTimeout(() => {
@@ -433,6 +582,7 @@ export function CartDrawer({
       citiesAbortRef.current?.abort();
       zonesAbortRef.current?.abort();
       areasAbortRef.current?.abort();
+      priceAbortRef.current?.abort();
     };
   }, []);
 
@@ -589,8 +739,10 @@ export function CartDrawer({
     }));
     setPathaoZones([]);
     setPathaoAreas([]);
+    setPriceQuote({ status: 'idle' });
     zonesAbortRef.current?.abort();
     areasAbortRef.current?.abort();
+    priceAbortRef.current?.abort();
 
     setErrors((prev) => {
       const next = { ...prev };
@@ -626,7 +778,9 @@ export function CartDrawer({
       areaId: undefined,
     }));
     setPathaoAreas([]);
+    setPriceQuote({ status: 'idle' });
     areasAbortRef.current?.abort();
+    priceAbortRef.current?.abort();
 
     setErrors((prev) => {
       const next = { ...prev };
@@ -725,6 +879,8 @@ export function CartDrawer({
       items: [...items],
       subtotal: summary.subtotal,
       shipping: summary.shipping,
+      shippingSource: activeShippingSource,
+      shippingWeightKg: cartWeightKg,
       total: summary.total,
       ...(summary.appliedCouponCode && summary.couponDiscount > 0
         ? {
@@ -945,7 +1101,7 @@ export function CartDrawer({
                                 ? 'Inside Dhaka, Gazipur & Narayanganj'
                                 : zoneShipping.zoneLabel
                             }): ${formatTakaPrice(summary.shipping)}`
-                          : `Inside Dhaka, Gazipur & Narayanganj: ${formatTakaPrice(effectiveShippingSettings.insideDhakaRate)} / Outside Dhaka: ${formatTakaPrice(effectiveShippingSettings.outsideDhakaRate)}`
+                          : 'Delivery charge is calculated by Pathao at checkout based on city, zone, and weight.'
                         : summary.isFreeShippingUnlocked
                         ? `Free Delivery unlocked (${formatTakaPrice(0)})!`
                         : `Add ${formatTakaPrice(summary.freeShippingRemaining)} more to unlock Free Delivery (orders of ${formatTakaPrice(summary.freeShippingThreshold)} or more)!`}
@@ -1005,7 +1161,7 @@ export function CartDrawer({
                                   )}
                                 </div>
                                 <p className="text-[12.5px] text-[#0A0A0A]/70 mt-0.5">
-                                  {`Option: ${item.variant}`}
+                                  {normalizeOptionText(`Option: ${item.variant.trim()}`)}
                                 </p>
                                 {item.bundleItems && item.bundleItems.length > 0 && (
                                   <p className="text-[12px] text-[#0A0A0A]/70 mt-0.5">
@@ -1652,37 +1808,50 @@ export function CartDrawer({
                     )}
                     <div className="flex items-center justify-between text-[#0A0A0A]/75">
                       <span>
-                        {zoneShipping.hasSelectedDistrict
-                          ? `Delivery (${
-                              zoneShipping.isInsideDhaka
-                                ? 'Inside Dhaka, Gazipur & Narayanganj'
-                                : zoneShipping.zoneLabel
-                            })`
+                        {step === 'checkout' && isDeliveryReady
+                          ? activeShippingSource === 'pathao-api'
+                            ? 'Delivery (Pathao)'
+                            : `Delivery (${
+                                zoneShipping.isInsideDhaka
+                                  ? 'Inside Dhaka, Gazipur & Narayanganj'
+                                  : zoneShipping.zoneLabel
+                              })`
                           : 'Delivery'}
                       </span>
                       <span data-testid="cart-shipping-value">
-                        {!zoneShipping.hasSelectedDistrict
-                          ? step === 'checkout'
-                            ? 'Select district'
-                            : summary.isFreeShippingUnlocked
+                        {step === 'checkout'
+                          ? isPriceCalculating
+                            ? 'Calculating...'
+                            : !isDeliveryReady
+                            ? locationMode === 'pathao'
+                              ? formValues.cityId
+                                ? 'Select zone'
+                                : 'Select city & zone'
+                              : 'Select district'
+                            : summary.shipping === 0
                             ? `FREE (${formatTakaPrice(0)})`
-                            : 'Select district'
-                          : summary.shipping === 0
+                            : formatTakaPrice(summary.shipping)
+                          : summary.isFreeShippingUnlocked
                           ? `FREE (${formatTakaPrice(0)})`
-                          : formatTakaPrice(summary.shipping)}
+                          : 'Calculated at checkout'}
                       </span>
                     </div>
+                    {step === 'checkout' && isDeliveryReady && activeShippingSource === 'fallback' && !summary.isFreeShippingUnlocked && (
+                      <p className="text-[11.5px] text-[#0A0A0A]/60 text-right">
+                        Estimated fallback rate applied
+                      </p>
+                    )}
                     <div className="pt-2 border-t border-black/10 flex items-center justify-between text-[16px] font-medium text-[#0A0A0A]">
                       <span>{step === 'checkout' ? 'Grand Total' : 'Total'}</span>
                       <span
                         data-testid="cart-total-value"
                         className={
-                          step === 'checkout' && !zoneShipping.hasSelectedDistrict
+                          step === 'checkout' && (!isDeliveryReady || isPriceCalculating)
                             ? 'text-[13.5px] font-normal text-[#0A0A0A]/70'
                             : undefined
                         }
                       >
-                        {step === 'checkout' && !zoneShipping.hasSelectedDistrict
+                        {step === 'checkout' && (!isDeliveryReady || isPriceCalculating)
                           ? 'Pending (excl. delivery)'
                           : formatTakaPrice(summary.total)}
                       </span>
@@ -1711,21 +1880,27 @@ export function CartDrawer({
                       key="complete-order-btn"
                       type="submit"
                       form="shop-checkout-form"
-                      disabled={!zoneShipping.hasSelectedDistrict}
+                      disabled={!isDeliveryReady || isPriceCalculating}
                       className={`group w-full h-[52px] pl-5 pr-1.5 rounded-full text-[14px] font-medium flex items-center justify-between transition-colors ${
-                        zoneShipping.hasSelectedDistrict
+                        isDeliveryReady && !isPriceCalculating
                           ? 'bg-[#FFFE54] hover:bg-[#FFFE54] text-[#0A0A0A] cursor-pointer'
                           : 'bg-[#E5E7EB] text-[#6B7280] cursor-not-allowed'
                       }`}
                     >
                       <span>
-                        {zoneShipping.hasSelectedDistrict
+                        {isPriceCalculating
+                          ? 'Calculating delivery...'
+                          : isDeliveryReady
                           ? `Complete Order · ${formatTakaPrice(summary.total)}`
+                          : locationMode === 'pathao'
+                          ? formValues.cityId
+                            ? 'Select zone to complete order'
+                            : 'Select city & zone to complete order'
                           : 'Select district to complete order'}
                       </span>
                       <span
                         className={`w-10 h-10 rounded-full flex items-center justify-center transition-transform duration-200 ${
-                          zoneShipping.hasSelectedDistrict
+                          isDeliveryReady && !isPriceCalculating
                             ? 'bg-[#0A0A0A] text-white group-hover:translate-x-0.5'
                             : 'bg-black/15 text-[#6B7280]'
                         }`}

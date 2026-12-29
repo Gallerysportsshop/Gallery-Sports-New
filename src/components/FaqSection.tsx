@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCms } from '../context/CmsContext';
+import { normalizeFaqHeaderCopy } from '../data/cmsData';
 import { toggleFaqItem } from '../data/padelonData';
 import { ScrollReveal, StaggerGroup, StaggerItem } from './ScrollReveal';
 
@@ -35,10 +36,24 @@ export function FaqSection() {
             />
 
             <div className="absolute left-5 right-5 bottom-5 text-white">
-              <h5 className="text-[21px] font-medium leading-[1.2] tracking-[-0.02em]">
-                {`${faqHeader.cardTitlePrefix.trim()} `}
-                <span className="text-[#FFFE54]">{faqHeader.cardTitleHighlight.trim()}</span>
-              </h5>
+              {(() => {
+                const heading = normalizeFaqHeaderCopy(
+                  faqHeader.cardTitlePrefix,
+                  faqHeader.cardTitleHighlight
+                );
+                return (
+                  <h5 className="text-[21px] font-medium leading-[1.2] tracking-[-0.02em]">
+                    {heading.cardTitleHighlight ? (
+                      <>
+                        {`${heading.cardTitlePrefix} `}
+                        <span className="text-[#FFFE54]">{heading.cardTitleHighlight}</span>
+                      </>
+                    ) : (
+                      heading.cardTitlePrefix
+                    )}
+                  </h5>
+                );
+              })()}
               <p className="mt-1.5 text-[12px] text-white/85">{faqHeader.cardSubtitle}</p>
             </div>
           </div>

@@ -33,7 +33,6 @@ import {
   DEFAULT_FREE_SHIPPING_RULE,
   resolveEffectiveProductPricing,
 } from '../data/promotionsLogic';
-import { DEFAULT_SHIPPING_SETTINGS } from '../data/ordersWorkflowLogic';
 import {
   DEFAULT_WHATSAPP_ORDER_NUMBER,
   type ShopProduct,
@@ -221,9 +220,6 @@ export function ProductDetailPage({
   const cleanDescription = stripMarkdownText(product.description);
   const showSizeGuide = shouldShowApparelSizeGuide(product);
 
-  const shippingRates = content.shopPage.shippingSettings ?? DEFAULT_SHIPPING_SETTINGS;
-  const insideDhakaRate = shippingRates.insideDhakaRate;
-  const outsideDhakaRate = shippingRates.outsideDhakaRate;
   const freeShippingRule = content.promotions?.freeShippingRule ?? DEFAULT_FREE_SHIPPING_RULE;
 
   const reviewSummary = computeReviewSummary(productReviews);
@@ -439,7 +435,7 @@ export function ProductDetailPage({
                     sizeError ? 'text-red-600' : 'text-[#0A0A0A]'
                   }`}
                 >
-                  {needsExplicitSize ? 'Size' : 'Option'}:{' '}
+                  {`${needsExplicitSize ? 'Size' : 'Option'}: `}
                   <span
                     className={`font-normal ${
                       sizeError
@@ -449,7 +445,7 @@ export function ProductDetailPage({
                         : 'text-[#0A0A0A]/70'
                     }`}
                   >
-                    {activeVariant || 'Select a size'}
+                    {activeVariant.trim() || 'Select a size'}
                   </span>
                 </span>
                 {showSizeGuide && (
@@ -653,7 +649,7 @@ export function ProductDetailPage({
                     </p>
                     <p>
                       <span className="font-medium text-[#0A0A0A]">
-                        Inside Dhaka, Gazipur &amp; Narayanganj: {formatTakaPrice(insideDhakaRate)} / Outside Dhaka: {formatTakaPrice(outsideDhakaRate)}
+                        Calculated by Pathao based on city, zone, and parcel weight — shown at checkout.
                       </span>
                     </p>
                     <p className="text-[12.5px] text-[#0A0A0A]/75">

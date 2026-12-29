@@ -50,11 +50,15 @@ export interface CoreOrderConfirmation {
   items: CoreOrderItem[];
   subtotal: number;
   shipping: number;
+  shippingSource?: ShippingFeeSource;
+  shippingWeightKg?: number;
   total: number;
   placedAt: string;
   couponCode?: string;
   couponDiscount?: number;
 }
+
+export type ShippingFeeSource = 'pathao-api' | 'fallback';
 
 export interface WhatsAppNotificationRecord {
   status: 'sent' | 'manual' | 'failed';

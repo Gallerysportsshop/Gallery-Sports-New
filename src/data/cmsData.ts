@@ -430,6 +430,44 @@ export function normalizeFreeDeliveryMarqueeText(raw: string): string {
   return trimmed;
 }
 
+export function normalizeFaqHeaderCopy(
+  rawPrefix: unknown,
+  rawHighlight: unknown
+): { cardTitlePrefix: string; cardTitleHighlight: string } {
+  const prefix = typeof rawPrefix === 'string' ? rawPrefix.trim() : '';
+  const highlight = typeof rawHighlight === 'string' ? rawHighlight.trim() : '';
+  const combined = [prefix, highlight].filter(Boolean).join(' ');
+
+  // Fix legacy/stored merged form like "Shop withGallery Sports®" or "Shop withGallery Sports"
+  const mergedMatch = combined.match(/^Shop\s+with\s*(Gallery\s+Sports®?)$/i);
+  if (mergedMatch) {
+    return {
+      cardTitlePrefix: 'Shop with',
+      cardTitleHighlight: mergedMatch[1].replace(/\s+/g, ' ').trim(),
+    };
+  }
+  if (/^Shop\s+withGallery\s+Sports®?$/i.test(prefix) && !highlight) {
+    const hasReg = prefix.includes('®');
+    return {
+      cardTitlePrefix: 'Shop with',
+      cardTitleHighlight: hasReg ? 'Gallery Sports®' : 'Gallery Sports',
+    };
+  }
+
+  return {
+    cardTitlePrefix: prefix.replace(/\bShop\s+withGallery\b/gi, 'Shop with Gallery'),
+    cardTitleHighlight: highlight.replace(/\bShop\s+withGallery\b/gi, 'Shop with Gallery'),
+  };
+}
+
+export function normalizeOptionText(raw: string): string {
+  return raw.replace(/\bOption:\s*/g, 'Option: ');
+}
+
+export function normalizeDeliveredReviewCopy(raw: string): string {
+  return raw.replace(/\bmarked\s*Delivered\b/g, 'marked Delivered');
+}
+
 function normalizeAnnouncementTexts(
   rawTexts: unknown,
   rawSingleText: unknown
@@ -616,10 +654,21 @@ export function mergeSiteContent(raw: unknown): SiteContent {
       Array.isArray(input.pricingPlans) && input.pricingPlans.length > 0
         ? input.pricingPlans
         : DEFAULT_SITE_CONTENT.pricingPlans,
-    faqHeader: {
-      ...DEFAULT_SITE_CONTENT.faqHeader,
-      ...(input.faqHeader ?? {}),
-    },
+    faqHeader: (() => {
+      const mergedFaqHeader = {
+        ...DEFAULT_SITE_CONTENT.faqHeader,
+        ...(input.faqHeader ?? {}),
+      };
+      const normalized = normalizeFaqHeaderCopy(
+        mergedFaqHeader.cardTitlePrefix,
+        mergedFaqHeader.cardTitleHighlight
+      );
+      return {
+        ...mergedFaqHeader,
+        cardTitlePrefix: normalized.cardTitlePrefix,
+        cardTitleHighlight: normalized.cardTitleHighlight,
+      };
+    })(),
     faqs:
       Array.isArray(input.faqs) && input.faqs.length > 0
         ? input.faqs

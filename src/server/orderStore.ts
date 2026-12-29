@@ -390,6 +390,15 @@ export function sanitizeNewOrderPayload(
 
   const subtotal = Math.max(0, Number(payload.subtotal) || 0);
   const shipping = Math.max(0, Number(payload.shipping) || 0);
+  const shippingSource =
+    payload.shippingSource === 'pathao-api' || payload.shippingSource === 'fallback'
+      ? payload.shippingSource
+      : undefined;
+  const rawShippingWeight = Number(payload.shippingWeightKg);
+  const shippingWeightKg =
+    Number.isFinite(rawShippingWeight) && rawShippingWeight > 0
+      ? Math.round(Math.min(10, Math.max(0.5, rawShippingWeight)) * 100) / 100
+      : undefined;
   const couponCode =
     typeof payload.couponCode === 'string' && payload.couponCode.trim()
       ? payload.couponCode.trim().toUpperCase().replace(/\s+/g, '').slice(0, 40)
@@ -444,6 +453,8 @@ export function sanitizeNewOrderPayload(
     items,
     subtotal,
     shipping,
+    ...(shippingSource ? { shippingSource } : {}),
+    ...(shippingWeightKg ? { shippingWeightKg } : {}),
     total,
     placedAt,
     status: 'Order Placed',

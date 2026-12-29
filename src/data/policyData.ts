@@ -76,7 +76,8 @@ If you would like to update, export, or remove your saved customer profile detai
 All in-stock orders placed before 4:00 PM BST are packed at our assigned fulfillment hub and handed over to our delivery partners the same business day.
 
 ## Delivery Charges
-- Inside Dhaka, Gazipur & Narayanganj: ৳80 / Outside Dhaka: ৳150
+- Delivery charge is calculated by Pathao based on your city, zone, and parcel weight, and shown at checkout before you place your order.
+- Free nationwide delivery applies on orders of ৳2,000 or more.
 
 ## Estimated Delivery Windows
 - Inside Dhaka Metro: 24 to 48 hours from order confirmation.
