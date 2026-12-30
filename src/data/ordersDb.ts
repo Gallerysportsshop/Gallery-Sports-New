@@ -3,6 +3,55 @@ import type { CustomerOrderRecord } from './orderStatusCore.ts';
 // Live customer orders database synced automatically from the server (when GITHUB_TOKEN & GITHUB_REPO are set).
 export const ORDERS_DB: CustomerOrderRecord[] = [
   {
+    "orderId": "GS-WS5GZ",
+    "customerName": "TEST CUSTOM ORDER - DO NOT DISPATCH",
+    "email": "",
+    "phone": "+8801700000000",
+    "address": "Test address, Dhaka",
+    "city": "Dhaka",
+    "paymentMethod": "cod",
+    "items": [
+      {
+        "key": "custom-product-1796910941065__Standard",
+        "productId": "custom-product-1796910941065",
+        "name": "UNO Regular Edition Card Game",
+        "category": "outdoor",
+        "variant": "Standard",
+        "price": 100,
+        "image": "",
+        "quantity": 1
+      }
+    ],
+    "subtotal": 100,
+    "shipping": 80,
+    "total": 180,
+    "placedAt": "Dec 30, 2026",
+    "status": "Order Placed",
+    "stageDates": {
+      "Order Placed": "Dec 30 Wednesday",
+      "Order Processing": "Dec 30 Wednesday",
+      "In Transit": "Dec 31 Thursday",
+      "Out For Delivery": "Dec 31 Thursday",
+      "Delivered": "Jan 1 Friday"
+    },
+    "estimatedDelivery": "Jan 1 Friday",
+    "updatedAt": "2026-12-30T06:25:48.310Z",
+    "channel": "WhatsApp",
+    "paymentStatus": "Pending",
+    "fulfillmentStatus": "Unfulfilled",
+    "deliveryMethod": "Inside Dhaka",
+    "archived": false,
+    "activityLog": [
+      {
+        "id": "created-GS-WS5GZ",
+        "timestamp": "2026-12-30T06:25:48.310Z",
+        "actor": "WhatsApp",
+        "message": "Order #GS-WS5GZ created for TEST CUSTOM ORDER - DO NOT DISPATCH.",
+        "tone": "neutral"
+      }
+    ]
+  },
+  {
     "orderId": "GS-QHGQC",
     "customerName": "TEST CUSTOM ORDER - DO NOT DISPATCH",
     "email": "",
