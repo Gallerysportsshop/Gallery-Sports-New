@@ -42,7 +42,7 @@ export const ORDERS_DB: CustomerOrderRecord[] = [
       "Delivered": "Jan 1 Friday"
     },
     "estimatedDelivery": "Jan 1 Friday",
-    "updatedAt": "2026-12-30T10:03:50.978Z",
+    "updatedAt": "2026-12-30T10:04:41.241Z",
     "channel": "Online Store",
     "paymentStatus": "Pending",
     "fulfillmentStatus": "Unfulfilled",
@@ -50,13 +50,21 @@ export const ORDERS_DB: CustomerOrderRecord[] = [
     "clientRequestId": "chk_d356773b7f42498bacb3568c82ad1a8d",
     "activityLog": [
       {
+        "id": "act-1798625081241-oink",
+        "timestamp": "2026-12-30T10:04:41.241Z",
+        "actor": "Studio Admin",
+        "message": "Order archived",
+        "tone": "neutral"
+      },
+      {
         "id": "created-GS-VNMY9",
         "timestamp": "2026-12-30T10:03:50.978Z",
         "actor": "Online Store",
         "message": "Order #GS-VNMY9 created for TEST CUSTOMER - DO NOT DISPATCH.",
         "tone": "neutral"
       }
-    ]
+    ],
+    "archived": true
   },
   {
     "orderId": "GS-73UD7",
