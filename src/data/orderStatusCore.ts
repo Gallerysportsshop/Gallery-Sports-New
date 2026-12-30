@@ -215,6 +215,37 @@ export function normalizeOrderId(rawId: string): string {
   return rawId.trim().replace(/^#+/, '').toUpperCase();
 }
 
+export interface PublicTrackOrderSummary {
+  orderId: string;
+  placedAt: string;
+  status: OrderStatus;
+  total: number;
+}
+
+/**
+ * Normalizes Bangladesh phone numbers (01..., +8801..., 8801..., 008801...)
+ * to their canonical 11-digit 01XXXXXXXXX form for exact matching.
+ * Returns '' for partial, malformed, or non-phone inputs.
+ */
+export function normalizeBdPhoneNumber(rawPhone: string | undefined): string {
+  if (!rawPhone) return '';
+  const trimmed = rawPhone.trim();
+  if (!trimmed || /[a-zA-Z]/.test(trimmed)) return '';
+  const digits = trimmed.replace(/\D+/g, '');
+  if (/^01\d{9}$/.test(digits)) return digits;
+  if (/^8801\d{9}$/.test(digits)) return digits.slice(2);
+  if (/^008801\d{9}$/.test(digits)) return digits.slice(4);
+  return '';
+}
+
+export function isLikelyPhoneQuery(rawQuery: string): boolean {
+  const trimmed = rawQuery.trim();
+  if (!trimmed || /[a-zA-Z]/.test(trimmed)) return false;
+  if (!/^[+()\d\s.-]+$/.test(trimmed)) return false;
+  const digits = trimmed.replace(/\D+/g, '');
+  return digits.length >= 4;
+}
+
 const ORDER_ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 function randomOrderCode(length = 5): string {

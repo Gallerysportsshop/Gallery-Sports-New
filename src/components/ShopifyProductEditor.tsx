@@ -12,7 +12,6 @@ import {
   List,
   Loader2,
   Plus,
-  Rocket,
   Trash2,
   Underline,
   X,
@@ -493,23 +492,9 @@ export function ShopifyProductEditor({
           <button
             type="button"
             onClick={onBack}
-            className="h-8 px-3.5 rounded-[8px] border border-[#D4D4D4] bg-white hover:bg-[#FAFAFA] text-[#303030] text-[12.5px] font-medium cursor-pointer"
+            className="h-8 px-3.5 rounded-[8px] bg-[#1A1A1A] hover:bg-[#303030] text-white text-[12.5px] font-medium cursor-pointer"
           >
             Done
-          </button>
-
-          <button
-            type="button"
-            disabled={isPublishing}
-            onClick={onPublishLive}
-            className="h-8 px-3.5 rounded-[8px] bg-[#1A1A1A] hover:bg-[#303030] disabled:opacity-60 text-white text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            {isPublishing ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Rocket className="w-3.5 h-3.5" />
-            )}
-            <span>Save &amp; Publish</span>
           </button>
         </div>
       </div>

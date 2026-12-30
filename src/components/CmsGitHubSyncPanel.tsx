@@ -13,7 +13,6 @@ import {
   KeyRound,
   Loader2,
   RefreshCw,
-  Rocket,
   ShieldCheck,
   Trash2,
   Users,
@@ -90,7 +89,7 @@ export function CmsGitHubSyncPanel({
     try {
       return generateSiteDataFileContent(content);
     } catch {
-      return '// Unable to render code preview in memory. Use Publish to Live Site directly.';
+      return '// Unable to render code preview in memory.';
     }
   }, [showCodePreview, content]);
 
@@ -279,14 +278,14 @@ export function CmsGitHubSyncPanel({
           <div>
             <h3 className="text-[16px] font-semibold text-[#111827] flex items-center gap-2">
               <GitBranch className="w-4 h-4 text-[#111827]" />
-              <span>Direct GitHub Sync (Publish to Live Site)</span>
+              <span>Direct GitHub Sync (Auto-Publish)</span>
             </h3>
             <p className="mt-1 text-[13px] text-[#6B7280]">
-              Fetches the latest file SHA from GitHub REST API and commits updated{' '}
+              Content, product, and settings edits automatically batch and commit updated{' '}
               <code className="text-[12px] text-[#111827]">
                 {settings.filePath || 'src/data/siteData.ts'}
               </code>{' '}
-              directly to your repository.
+              15 seconds after your last edit using the latest file SHA.
             </p>
           </div>
         </div>
@@ -518,25 +517,32 @@ export function CmsGitHubSyncPanel({
               )}
             </button>
 
-            <button
-              type="button"
-              disabled={publishStatus.kind === 'loading'}
-              onClick={onPublishToGitHub}
-              data-testid="panel-publish-live-btn"
-              className="inline-flex items-center gap-2 h-9 px-4 rounded-[8px] bg-[#008060] hover:bg-[#006E52] disabled:opacity-60 disabled:cursor-not-allowed text-white text-[13px] font-semibold transition-colors cursor-pointer"
-            >
-              {publishStatus.kind === 'loading' ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Publishing to GitHub...</span>
-                </>
-              ) : (
-                <>
-                  <Rocket className="w-4 h-4" />
-                  <span>Publish to Live Site</span>
-                </>
-              )}
-            </button>
+            {publishStatus.kind === 'error' ? (
+              <button
+                type="button"
+                onClick={onPublishToGitHub}
+                data-testid="panel-auto-publish-retry-btn"
+                className="inline-flex items-center gap-2 h-9 px-3.5 rounded-[8px] border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-[13px] font-semibold transition-colors cursor-pointer"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>Failed — Retry</span>
+              </button>
+            ) : publishStatus.kind === 'loading' || hasUnsavedChanges ? (
+              <span
+                data-testid="panel-auto-publish-status"
+                className="inline-flex items-center gap-2 h-9 px-3.5 rounded-[8px] border border-[#E3E3E3] bg-[#F5F5F5] text-[#303030] text-[13px] font-medium"
+              >
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                <span>Saving...</span>
+              </span>
+            ) : (
+              <span
+                data-testid="panel-auto-publish-status"
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-[8px] border border-emerald-200 bg-emerald-50 text-[#008060] text-[13px] font-medium"
+              >
+                <span>Published ✓</span>
+              </span>
+            )}
           </div>
         </div>
       </section>

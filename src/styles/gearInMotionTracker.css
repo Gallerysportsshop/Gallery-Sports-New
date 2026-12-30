@@ -410,7 +410,7 @@
     border-radius: 17px;
   }
   [data-testid="track-order-page"] .gs-gim-root .visual {
-    height: clamp(148px, 24vh, 216px);
+    height: clamp(140px, 21vh, 196px);
   }
   [data-testid="track-order-page"] .gs-gim-root .motion {
     width: 32px;

@@ -19,6 +19,17 @@ export interface GitHubPublishResult {
 
 export const GITHUB_SETTINGS_STORAGE_KEY = 'padelon_github_sync_settings_v1';
 export const DEFAULT_CUSTOMERS_FILE_PATH = 'src/data/customersDb.ts';
+export const AUTO_PUBLISH_DEBOUNCE_MS = 15_000;
+
+export function redactGitHubToken(message: string, token?: string): string {
+  const safeToken = (token ?? '').trim();
+  let cleaned = message.replace(/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]+\b/g, '[redacted]');
+  cleaned = cleaned.replace(/\bgithub_pat_[A-Za-z0-9_]+\b/g, '[redacted]');
+  if (safeToken && safeToken.length >= 6) {
+    cleaned = cleaned.split(safeToken).join('[redacted]');
+  }
+  return cleaned;
+}
 
 export const DEFAULT_GITHUB_SETTINGS: GitHubSyncSettings = {
   token: '',
@@ -239,77 +250,101 @@ export async function publishTextFileToGitHub(
     'X-GitHub-Api-Version': '2022-11-28',
   };
 
-  // 1. Fetch latest file SHA from GitHub REST API (or handle clean new-file creation on 404)
-  let existingSha: string | undefined;
-  const getRes = await fetchImpl(`${contentsUrl}?ref=${encodeURIComponent(branch)}`, {
-    method: 'GET',
-    headers,
-  });
+  const attemptCommit = async (): Promise<
+    | { ok: true; result: GitHubPublishResult }
+    | { ok: false; status: number; error: string }
+  > => {
+    // 1. Fetch latest file SHA from GitHub REST API (or handle clean new-file creation on 404)
+    let existingSha: string | undefined;
+    const getRes = await fetchImpl(`${contentsUrl}?ref=${encodeURIComponent(branch)}`, {
+      method: 'GET',
+      headers,
+    });
 
-  if (getRes.ok) {
-    const data = (await getRes.json()) as { sha?: string };
-    existingSha = typeof data?.sha === 'string' ? data.sha : undefined;
-  } else if (getRes.status !== 404) {
-    const errPayload = (await getRes.json().catch(() => ({}))) as { message?: unknown };
-    const msg = extractSafeErrorMessage(errPayload?.message, '');
-    throw new Error(
-      msg
-        ? `GitHub read failed (${getRes.status}): ${msg}`
-        : `GitHub read failed with status ${getRes.status}.`
-    );
+    if (getRes.ok) {
+      const data = (await getRes.json()) as { sha?: string };
+      existingSha = typeof data?.sha === 'string' ? data.sha : undefined;
+    } else if (getRes.status !== 404) {
+      const errPayload = (await getRes.json().catch(() => ({}))) as { message?: unknown };
+      const msg = redactGitHubToken(extractSafeErrorMessage(errPayload?.message, ''), token);
+      return {
+        ok: false,
+        status: getRes.status,
+        error: msg
+          ? `GitHub read failed (${getRes.status}): ${msg}`
+          : `GitHub read failed with status ${getRes.status}.`,
+      };
+    }
+
+    // 2. Commit updated file directly to the branch with SHA conflict guard
+    const putBody: {
+      message: string;
+      content: string;
+      branch: string;
+      sha?: string;
+    } = {
+      message: commitMessage,
+      content: encodeUtf8ToBase64(fileContent),
+      branch,
+    };
+    if (existingSha) {
+      putBody.sha = existingSha;
+    }
+
+    const putRes = await fetchImpl(contentsUrl, {
+      method: 'PUT',
+      headers: {
+        ...headers,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(putBody),
+    });
+
+    if (!putRes.ok) {
+      const errPayload = (await putRes.json().catch(() => ({}))) as { message?: unknown };
+      const msg = redactGitHubToken(extractSafeErrorMessage(errPayload?.message, ''), token);
+      return {
+        ok: false,
+        status: putRes.status,
+        error: msg
+          ? `GitHub commit failed (${putRes.status}): ${msg}`
+          : `GitHub commit failed with status ${putRes.status}.`,
+      };
+    }
+
+    const putData = (await putRes.json()) as {
+      commit?: { sha?: unknown; html_url?: unknown };
+      content?: { html_url?: unknown };
+    };
+
+    return {
+      ok: true,
+      result: {
+        commitSha: typeof putData.commit?.sha === 'string' ? putData.commit.sha : '',
+        commitUrl:
+          typeof putData.commit?.html_url === 'string'
+            ? putData.commit.html_url
+            : `https://github.com/${repo}/commits/${encodeURIComponent(branch)}`,
+        fileUrl:
+          typeof putData.content?.html_url === 'string'
+            ? putData.content.html_url
+            : `https://github.com/${repo}/blob/${encodeURIComponent(branch)}/${filePath}`,
+        action: existingSha ? 'updated' : 'created',
+      },
+    };
+  };
+
+  const firstAttempt = await attemptCommit();
+  if (firstAttempt.ok) return firstAttempt.result;
+
+  // Retry once on 409 SHA conflict after fetching the latest SHA from GitHub
+  if (firstAttempt.status === 409) {
+    const retryAttempt = await attemptCommit();
+    if (retryAttempt.ok) return retryAttempt.result;
+    throw new Error(retryAttempt.error);
   }
 
-  // 2. Commit updated file directly to the branch
-  const putBody: {
-    message: string;
-    content: string;
-    branch: string;
-    sha?: string;
-  } = {
-    message: commitMessage,
-    content: encodeUtf8ToBase64(fileContent),
-    branch,
-  };
-  if (existingSha) {
-    putBody.sha = existingSha;
-  }
-
-  const putRes = await fetchImpl(contentsUrl, {
-    method: 'PUT',
-    headers: {
-      ...headers,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(putBody),
-  });
-
-  if (!putRes.ok) {
-    const errPayload = (await putRes.json().catch(() => ({}))) as { message?: unknown };
-    const msg = extractSafeErrorMessage(errPayload?.message, '');
-    throw new Error(
-      msg
-        ? `GitHub commit failed (${putRes.status}): ${msg}`
-        : `GitHub commit failed with status ${putRes.status}.`
-    );
-  }
-
-  const putData = (await putRes.json()) as {
-    commit?: { sha?: unknown; html_url?: unknown };
-    content?: { html_url?: unknown };
-  };
-
-  return {
-    commitSha: typeof putData.commit?.sha === 'string' ? putData.commit.sha : '',
-    commitUrl:
-      typeof putData.commit?.html_url === 'string'
-        ? putData.commit.html_url
-        : `https://github.com/${repo}/commits/${encodeURIComponent(branch)}`,
-    fileUrl:
-      typeof putData.content?.html_url === 'string'
-        ? putData.content.html_url
-        : `https://github.com/${repo}/blob/${encodeURIComponent(branch)}/${filePath}`,
-    action: existingSha ? 'updated' : 'created',
-  };
+  throw new Error(firstAttempt.error);
 }
 
 export async function publishSiteDataToGitHub(

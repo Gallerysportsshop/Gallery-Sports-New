@@ -10,7 +10,7 @@ interface CmsContextValue {
   updateContent: (updater: (prev: SiteContent) => SiteContent) => void;
   resetContent: () => void;
   replaceAllContent: (next: SiteContent) => void;
-  markAsPublished: () => void;
+  markAsPublished: (snapshot?: SiteContent) => void;
   storageError: string | null;
 }
 
@@ -60,8 +60,8 @@ export function CmsProvider({ children }: { children: ReactNode }) {
     setContent(mergeSiteContent(next));
   };
 
-  const markAsPublished = () => {
-    setPublishedSnapshot(content);
+  const markAsPublished = (snapshot?: SiteContent) => {
+    setPublishedSnapshot(snapshot ?? content);
   };
 
   return (

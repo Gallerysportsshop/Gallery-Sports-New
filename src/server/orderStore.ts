@@ -11,6 +11,7 @@ import {
   isRandomOrderId,
   mapPathaoStatusToOrderStatus,
   mapRedxStatusToOrderStatus,
+  normalizeBdPhoneNumber,
   normalizeOrderId,
   normalizeOrderStatus,
   normalizePathaoCourierStatus,
@@ -731,6 +732,34 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
     });
   };
 
+  const findByExactPhone = (rawPhone: string): CustomerOrderRecord[] => {
+    const canonicalPhone = normalizeBdPhoneNumber(rawPhone);
+    if (!canonicalPhone) return [];
+
+    const indexedMatches: Array<{ order: CustomerOrderRecord; index: number }> = [];
+    orders.forEach((order, index) => {
+      if (normalizeBdPhoneNumber(order.phone) === canonicalPhone) {
+        indexedMatches.push({ order, index });
+      }
+    });
+
+    const parseMs = (value: string | undefined): number => {
+      if (!value) return 0;
+      const ms = Date.parse(value);
+      return Number.isFinite(ms) ? ms : 0;
+    };
+
+    indexedMatches.sort((a, b) => {
+      const placedDiff = parseMs(b.order.placedAt) - parseMs(a.order.placedAt);
+      if (placedDiff !== 0) return placedDiff;
+      const updatedDiff = parseMs(b.order.updatedAt) - parseMs(a.order.updatedAt);
+      if (updatedDiff !== 0) return updatedDiff;
+      return a.index - b.index;
+    });
+
+    return indexedMatches.map((entry) => entry.order);
+  };
+
   const updateOrderStatus = (
     orderId: string,
     nextStatus: OrderStatus,
@@ -1364,6 +1393,7 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
     findByConsignmentId,
     findByRedxTrackingId,
     findByCustomerIdentity,
+    findByExactPhone,
     updateOrderStatus,
     updateOrderDetails,
     deleteOrder,

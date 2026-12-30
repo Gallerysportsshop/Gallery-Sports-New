@@ -32,7 +32,6 @@ import {
   PanelLeftClose,
   Percent,
   Plus,
-  Rocket,
   RotateCcw,
   Search,
   Settings,
@@ -102,6 +101,7 @@ import {
 } from '../data/ordersWorkflowLogic';
 import type { StoredCustomerAccount } from '../data/customersDb';
 import {
+  AUTO_PUBLISH_DEBOUNCE_MS,
   GitHubSyncSettings,
   clearGitHubTokenInStorage,
   extractSafeErrorMessage,
@@ -109,6 +109,7 @@ import {
   loadGitHubSettings,
   publishCustomersDbToGitHub,
   publishSiteDataToGitHub,
+  redactGitHubToken,
   saveGitHubSettings,
   validateGitHubSettings,
 } from '../data/githubSync';
@@ -323,6 +324,18 @@ export function CmsPortal({
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const autoPublishTimerRef = useRef<number | null>(null);
+  const autoPublishInFlightRef = useRef(false);
+  const pendingAutoPublishRef = useRef(false);
+  const latestContentRef = useRef(content);
+  latestContentRef.current = content;
+  const latestGithubSettingsRef = useRef(githubSettings);
+  latestGithubSettingsRef.current = githubSettings;
+  const latestAdminTokenRef = useRef(adminToken);
+  latestAdminTokenRef.current = adminToken;
+  const isOwnerRole = isRealOwner && activeRole === 'owner';
+  const isOwnerRoleRef = useRef(isOwnerRole);
+  isOwnerRoleRef.current = isOwnerRole;
 
   const peopleConfig = useMemo(
     () => mergePeopleContent(content.people),
@@ -1324,7 +1337,7 @@ export function CmsPortal({
         kind: 'error',
         message: extractSafeErrorMessage(
           error,
-          'Unable to generate code snapshot. Try using Publish to Live Site directly.'
+          'Unable to generate code snapshot right now.'
         ),
       });
       navigateTo('system', 'github-webhook');
@@ -1375,36 +1388,61 @@ export function CmsPortal({
     }
   };
 
-  const handlePublishToLiveSite = async () => {
-    try {
-      const validation = validateGitHubSettings(githubSettings);
-      if (!validation.isValid) {
-        setPublishStatus({
-          kind: 'error',
-          message:
-            validation.error ||
-            'Please configure your GitHub Personal Access Token, repository, branch, and file path before publishing.',
-        });
+  const clearAutoPublishTimer = () => {
+    if (autoPublishTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(autoPublishTimerRef.current);
+      autoPublishTimerRef.current = null;
+    }
+  };
+
+  const runAutoPublish = async (reason: 'auto' | 'manual-retry' = 'auto') => {
+    if (!isOwnerRoleRef.current) return;
+    if (autoPublishInFlightRef.current) {
+      pendingAutoPublishRef.current = true;
+      return;
+    }
+
+    const currentSettings = latestGithubSettingsRef.current;
+    const validation = validateGitHubSettings(currentSettings);
+    if (!validation.isValid) {
+      setPublishStatus({
+        kind: 'error',
+        message:
+          'GitHub sync is not configured. Open Settings → GitHub Sync to save your repository and token.',
+      });
+      if (reason === 'manual-retry') {
         navigateTo('system', 'github-webhook');
         if (typeof window !== 'undefined') {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
-        return;
       }
+      return;
+    }
 
-      setPublishStatus({
-        kind: 'loading',
-        message: `Fetching latest SHA and committing ${validation.settings.filePath} to ${validation.settings.repo} (${validation.settings.branch})...`,
-      });
+    autoPublishInFlightRef.current = true;
+    const snapshotToPublish = latestContentRef.current;
+    let snapshotJson = '';
+    try {
+      snapshotJson = JSON.stringify(snapshotToPublish);
+    } catch {
+      snapshotJson = '';
+    }
 
-      const result = await publishSiteDataToGitHub(validation.settings, content);
-      markAsPublished();
+    setPublishStatus({
+      kind: 'loading',
+      message: `Fetching latest SHA and committing ${validation.settings.filePath} to ${validation.settings.repo} (${validation.settings.branch})...`,
+    });
+
+    try {
+      const result = await publishSiteDataToGitHub(validation.settings, snapshotToPublish);
+      markAsPublished(snapshotToPublish);
 
       let customerSyncNote = '';
-      if (adminToken) {
+      const activeToken = latestAdminTokenRef.current;
+      if (activeToken) {
         try {
           const custRes = await fetch('/api/admin/customers', {
-            headers: { Authorization: `Bearer ${adminToken}` },
+            headers: { Authorization: `Bearer ${activeToken}` },
           });
           if (custRes.ok) {
             const custData = (await custRes.json()) as {
@@ -1419,25 +1457,92 @@ export function CmsPortal({
             }
           }
         } catch {
-          customerSyncNote = ' (Note: siteData.ts published; sync Customer DB separately in GitHub Sync tab if needed.)';
+          customerSyncNote = ' (Note: siteData.ts published; Customer DB sync skipped.)';
         }
       }
 
-      setPublishStatus({
-        kind: 'success',
-        message: `Live site updated! ${result.action === 'created' ? 'Created' : 'Updated'} ${validation.settings.filePath} on ${validation.settings.repo}@${validation.settings.branch}.${customerSyncNote} Vercel will deploy automatically across all devices.`,
-        result,
-      });
+      let newestJson = snapshotJson;
+      try {
+        newestJson = JSON.stringify(latestContentRef.current);
+      } catch {
+        newestJson = '';
+      }
+
+      if (newestJson !== snapshotJson) {
+        pendingAutoPublishRef.current = true;
+        setPublishStatus({
+          kind: 'loading',
+          message: 'Saving newer edits...',
+        });
+      } else {
+        setPublishStatus({
+          kind: 'success',
+          message: `Published automatically to ${validation.settings.repo}@${validation.settings.branch} (${validation.settings.filePath}).${customerSyncNote}`,
+          result,
+        });
+      }
     } catch (error) {
+      const rawMessage = extractSafeErrorMessage(
+        error,
+        'Unable to publish to GitHub. Check your repository settings and token permissions.'
+      );
       setPublishStatus({
         kind: 'error',
-        message: extractSafeErrorMessage(
-          error,
-          'Unable to publish to GitHub. Check your token permissions and repository settings.'
-        ),
+        message: redactGitHubToken(rawMessage, validation.settings.token),
       });
+    } finally {
+      autoPublishInFlightRef.current = false;
+      if (pendingAutoPublishRef.current && isOwnerRoleRef.current) {
+        pendingAutoPublishRef.current = false;
+        clearAutoPublishTimer();
+        autoPublishTimerRef.current = window.setTimeout(() => {
+          autoPublishTimerRef.current = null;
+          void runAutoPublish('auto');
+        }, AUTO_PUBLISH_DEBOUNCE_MS);
+      }
     }
   };
+
+  const handleRetryAutoPublish = () => {
+    clearAutoPublishTimer();
+    void runAutoPublish('manual-retry');
+  };
+
+  // Debounce content, product, and settings edits by 15s and batch into one GitHub commit.
+  // Orders live on the server (.data/orders.json / ordersDb.ts) and are never affected here.
+  useEffect(() => {
+    isOwnerRoleRef.current = isOwnerRole;
+    if (!isOwnerRole) {
+      clearAutoPublishTimer();
+      return;
+    }
+    if (!hasUnsavedChanges) {
+      clearAutoPublishTimer();
+      if (!autoPublishInFlightRef.current) {
+        setPublishStatus((prev) => (prev.kind === 'loading' ? { kind: 'idle' } : prev));
+      }
+      return;
+    }
+
+    clearAutoPublishTimer();
+    setPublishStatus((prev) =>
+      prev.kind === 'loading' ? prev : { kind: 'loading', message: 'Saving...' }
+    );
+    autoPublishTimerRef.current = window.setTimeout(() => {
+      autoPublishTimerRef.current = null;
+      void runAutoPublish('auto');
+    }, AUTO_PUBLISH_DEBOUNCE_MS);
+
+    return () => {
+      clearAutoPublishTimer();
+    };
+  }, [content, hasUnsavedChanges, isOwnerRole]);
+
+  useEffect(() => {
+    return () => {
+      clearAutoPublishTimer();
+    };
+  }, []);
 
   const renderDrawerContent = () => {
     if (!editingCardId) return null;
@@ -4340,7 +4445,6 @@ export function CmsPortal({
       effectiveManagerPermissions,
       'sales-channels'
     ) !== 'hidden';
-  const isOwnerRole = isRealOwner && activeRole === 'owner';
 
   const adminHeaderLogoSrc =
     content.global.faviconUrl?.trim() ||
@@ -4464,29 +4568,44 @@ export function CmsPortal({
           </button>
         </div>
 
-        {/* Right: Publish CTA + Bell Tools Popover + Admin Role Switcher */}
+        {/* Right: Auto-Publish Status + Bell Tools Popover + Admin Role Switcher */}
         <div className="flex items-center gap-2 shrink-0 relative">
-          {isOwnerRole && (
-            <button
-              type="button"
-              data-testid="publish-live-site-btn"
-              disabled={publishStatus.kind === 'loading'}
-              onClick={handlePublishToLiveSite}
-              className="inline-flex items-center gap-1.5 h-[32px] px-3 rounded-[8px] bg-[#008060] hover:bg-[#006E52] disabled:opacity-60 disabled:cursor-not-allowed text-white text-[12.5px] font-medium transition-colors whitespace-nowrap cursor-pointer"
-            >
-              {publishStatus.kind === 'loading' ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span className="hidden sm:inline">Publishing...</span>
-                </>
-              ) : (
-                <>
-                  <Rocket className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Publish to Live Site</span>
-                </>
-              )}
-            </button>
-          )}
+          {isOwnerRole &&
+            (publishStatus.kind === 'error' ? (
+              <button
+                type="button"
+                data-testid="auto-publish-retry-btn"
+                data-state="error"
+                title={publishStatus.message || 'Auto-publish failed. Click to retry.'}
+                onClick={handleRetryAutoPublish}
+                className="inline-flex items-center gap-1.5 h-[30px] px-2.5 rounded-[8px] bg-red-500/18 hover:bg-red-500/28 border border-red-400/40 text-red-200 text-[12px] font-medium transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" />
+                <span>Failed — Retry</span>
+              </button>
+            ) : publishStatus.kind === 'loading' || hasUnsavedChanges ? (
+              <span
+                role="status"
+                aria-live="polite"
+                data-testid="auto-publish-status"
+                data-state="saving"
+                className="inline-flex items-center gap-1.5 h-[30px] px-2.5 rounded-[8px] bg-white/[0.08] border border-white/12 text-[#E3E3E3] text-[12px] font-medium whitespace-nowrap select-none"
+              >
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-[#E3E3E3]" />
+                <span>Saving...</span>
+              </span>
+            ) : (
+              <span
+                role="status"
+                aria-live="polite"
+                data-testid="auto-publish-status"
+                data-state="published"
+                title={publishStatus.message || 'All edits published.'}
+                className="inline-flex items-center gap-1.5 h-[30px] px-2.5 rounded-[8px] bg-emerald-500/14 border border-emerald-400/25 text-emerald-200 text-[12px] font-medium whitespace-nowrap select-none"
+              >
+                <span>Published ✓</span>
+              </span>
+            ))}
 
           {/* Notification & Studio Utilities Bell Button (Owner only) */}
           {isOwnerRole && (
@@ -4524,11 +4643,17 @@ export function CmsPortal({
                   >
                     <div className="px-2.5 py-2 border-b border-[#EAEAEA]">
                       <p className="text-[12.5px] font-semibold text-[#1A1A1A]">
-                        {hasUnsavedChanges ? 'Unpublished draft edits ready' : 'Storefront in sync'}
+                        {publishStatus.kind === 'error'
+                          ? 'Auto-publish needs attention'
+                          : hasUnsavedChanges || publishStatus.kind === 'loading'
+                          ? 'Auto-publish queued'
+                          : 'Storefront in sync'}
                       </p>
                       <p className="text-[11.5px] text-[#616161]">
-                        {hasUnsavedChanges
-                          ? 'Publish to GitHub or export a backup snapshot.'
+                        {publishStatus.kind === 'error'
+                          ? 'Click Failed — Retry in the top bar or check GitHub Sync settings.'
+                          : hasUnsavedChanges || publishStatus.kind === 'loading'
+                          ? 'Edits publish automatically 15s after your last change.'
                           : 'Live site matches current workspace state.'}
                       </p>
                     </div>
@@ -5787,7 +5912,7 @@ export function CmsPortal({
                 if (!isReadOnlyAccess) setEditingCardId('shop-header');
               }}
               onBack={() => setEditingCardId(null)}
-              onPublishLive={handlePublishToLiveSite}
+              onPublishLive={handleRetryAutoPublish}
             />
           ) : !showSearchCardsOverride && activeModule === 'overview' ? (
             <CmsOverviewPanel
@@ -6181,7 +6306,7 @@ export function CmsPortal({
               }
               onChangeSettings={handleChangeGitHubSettings}
               onClearToken={handleClearGitHubToken}
-              onPublishToGitHub={handlePublishToLiveSite}
+              onPublishToGitHub={handleRetryAutoPublish}
               onCopyUpdatedCode={handleCopyUpdatedCode}
               onExportJson={handleExportJson}
               onTriggerImportJson={() => importInputRef.current?.click()}

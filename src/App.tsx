@@ -47,8 +47,10 @@ import { resolveProductFromSlugOrId } from './data/productSlugs';
 import {
   CustomerOrderRecord,
   CustomerProfile,
+  type PublicTrackOrderSummary,
   buildReorderItems,
   mergeOrdersWithServer,
+  normalizeBdPhoneNumber,
   normalizeOrderId,
 } from './data/customerPortalData';
 import { deductHubStockForOrderItems } from './data/ordersWorkflowLogic';
@@ -509,6 +511,43 @@ function AppShell() {
     []
   );
 
+  const handleTrackOrdersByPhone = useCallback(
+    async (
+      rawPhone: string
+    ): Promise<
+      | { ok: true; orders: PublicTrackOrderSummary[] }
+      | { ok: false; error: string }
+    > => {
+      const normalized = normalizeBdPhoneNumber(rawPhone);
+      if (!normalized) {
+        return {
+          ok: false,
+          error: 'Please enter a valid Bangladesh phone number (01... or +8801...).',
+        };
+      }
+      try {
+        const response = await fetch(
+          `/api/orders/track?phone=${encodeURIComponent(normalized)}`,
+          { cache: 'no-store' }
+        );
+        const data = (await response.json()) as {
+          orders?: PublicTrackOrderSummary[];
+          error?: string;
+        };
+        if (!response.ok || !Array.isArray(data.orders) || data.orders.length === 0) {
+          return {
+            ok: false,
+            error: data.error || 'No orders were found for this phone number.',
+          };
+        }
+        return { ok: true, orders: data.orders };
+      } catch {
+        return { ok: false, error: 'Unable to check live order status right now.' };
+      }
+    },
+    []
+  );
+
   const handleOrderComplete = async (
     confirmation: OrderConfirmation
   ): Promise<{ ok: true; order: CustomerOrderRecord } | { ok: false; error: string }> => {
@@ -754,6 +793,7 @@ function AppShell() {
           <>
             <TrackOrderPage
               onTrackOrderById={handleTrackOrderById}
+              onTrackOrdersByPhone={handleTrackOrdersByPhone}
               onBrowseShop={() => navigate('shop')}
             />
             <BottomCtaAndFooter

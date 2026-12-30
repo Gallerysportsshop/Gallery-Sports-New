@@ -2,6 +2,8 @@ import express from 'express';
 import path from 'node:path';
 import {
   type CourierCarrierId,
+  type PublicTrackOrderSummary,
+  normalizeBdPhoneNumber,
   normalizeOrderId,
 } from '../data/orderStatusCore.ts';
 import {
@@ -1634,16 +1636,85 @@ export function registerApiRoutes(
     res.json({ orders });
   });
 
+  // Lightweight per-IP rate limiter for public order tracking (Order ID & phone)
+  const TRACK_RATE_LIMIT_WINDOW_MS = 60_000;
+  const TRACK_RATE_LIMIT_MAX_REQUESTS = 20;
+  const trackRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+  const checkTrackRateLimit = (req: express.Request, res: express.Response): boolean => {
+    const now = Date.now();
+    if (trackRateBuckets.size > 2000) {
+      for (const [key, bucket] of trackRateBuckets.entries()) {
+        if (now >= bucket.resetAt) trackRateBuckets.delete(key);
+      }
+    }
+    const clientIp = (
+      req.ip ||
+      req.socket?.remoteAddress ||
+      'unknown'
+    ).trim();
+    const existing = trackRateBuckets.get(clientIp);
+    if (!existing || now >= existing.resetAt) {
+      trackRateBuckets.set(clientIp, {
+        count: 1,
+        resetAt: now + TRACK_RATE_LIMIT_WINDOW_MS,
+      });
+      return true;
+    }
+    if (existing.count >= TRACK_RATE_LIMIT_MAX_REQUESTS) {
+      const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({
+        error: 'Too many tracking requests. Please wait a minute and try again.',
+      });
+      return false;
+    }
+    existing.count += 1;
+    return true;
+  };
+
   app.get('/api/orders/track', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const orderId = typeof req.query.orderId === 'string' ? req.query.orderId : '';
-    if (!orderId.trim()) {
-      res.status(400).json({ error: 'Order ID is required.' });
+    if (!checkTrackRateLimit(req, res)) return;
+
+    const rawOrderId = typeof req.query.orderId === 'string' ? req.query.orderId : '';
+    const rawPhone = typeof req.query.phone === 'string' ? req.query.phone : '';
+
+    // Phone lookup mode: exact normalized match only, privacy-safe summary list newest first
+    if (!rawOrderId.trim() && rawPhone.trim()) {
+      const canonicalPhone = normalizeBdPhoneNumber(rawPhone);
+      if (!canonicalPhone) {
+        res.status(400).json({
+          error: 'Please enter a valid Bangladesh phone number (01... or +8801...).',
+          orders: [],
+        });
+        return;
+      }
+      const matches = orderStore.findByExactPhone(canonicalPhone);
+      if (matches.length === 0) {
+        res.status(404).json({
+          error: 'No orders were found for this phone number.',
+          orders: [],
+        });
+        return;
+      }
+      const orders: PublicTrackOrderSummary[] = matches.map((match) => ({
+        orderId: match.orderId,
+        placedAt: match.placedAt,
+        status: match.status,
+        total: match.total,
+      }));
+      res.json({ orders });
       return;
     }
-    const found = orderStore.findByOrderId(orderId);
+
+    if (!rawOrderId.trim()) {
+      res.status(400).json({ error: 'Order ID or phone number is required.' });
+      return;
+    }
+    const found = orderStore.findByOrderId(rawOrderId);
     if (!found) {
-      res.status(404).json({ error: `Order #${orderId.trim().replace(/^#+/, '')} was not found.` });
+      res.status(404).json({ error: `Order #${rawOrderId.trim().replace(/^#+/, '')} was not found.` });
       return;
     }
     res.json({
