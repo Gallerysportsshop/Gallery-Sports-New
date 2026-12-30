@@ -438,12 +438,48 @@ export function registerApiRoutes(
     const rawPassword = typeof body.password === 'string' ? body.password : '';
     const clientIp = getClientIp(req);
 
-    // Owner login stays completely unchanged so the owner is never locked out
+    // Owner login stays completely unchanged so the owner is never locked out,
+    // while also supporting a primary owner's own password set via invite link.
     if (authService.isOwnerEmail(rawEmail)) {
+      const nowMs = Date.now();
+      if (authService.isRateLimited(clientIp, nowMs)) {
+        res.status(429).json({
+          error: 'Too many failed sign-in attempts. Please wait 15 minutes and try again.',
+        });
+        return;
+      }
+
+      if (teamStore.verifyPrimaryOwnerOwnPassword(rawEmail, rawPassword, nowMs)) {
+        const ownerSession = authService.issueOAuthSession({
+          email: rawEmail,
+          clientIp,
+          nowMs,
+          rememberMe,
+        });
+        if (!ownerSession.ok || !ownerSession.token) {
+          res.status(ownerSession.status).json({ error: ownerSession.error });
+          return;
+        }
+        appendCmsSessionCookie(req, res, ownerSession.token, rememberMe);
+        const ownerRecord = teamStore.findPrimaryOwnerInviteByEmail(rawEmail);
+        res.status(200).json({
+          token: ownerSession.token,
+          email: ownerSession.email,
+          expiresAt: ownerSession.expiresAt,
+          rememberMe,
+          role: 'owner',
+          ...(ownerRecord?.name ? { name: ownerRecord.name } : {}),
+          mustChangePassword: false,
+          permissions: teamStore.getManagerPermissions(),
+        });
+        return;
+      }
+
       const result = authService.login({
         email: rawEmail,
         password: rawPassword,
         clientIp,
+        nowMs,
         rememberMe,
       });
 
@@ -557,6 +593,37 @@ export function registerApiRoutes(
     }
     authService.clearAttempts(clientIp);
     const rememberMe = Boolean(body.rememberMe);
+    if (result.isPrimaryOwner) {
+      if (!authService.isOwnerEmail(result.email)) {
+        res.status(403).json({
+          error: 'Access denied. This email is not an authorized primary owner.',
+        });
+        return;
+      }
+      const ownerSession = authService.issueOAuthSession({
+        email: result.email,
+        clientIp,
+        nowMs,
+        rememberMe,
+      });
+      if (!ownerSession.ok || !ownerSession.token) {
+        res.status(ownerSession.status).json({ error: ownerSession.error });
+        return;
+      }
+      appendCmsSessionCookie(req, res, ownerSession.token, rememberMe);
+      res.status(200).json({
+        token: ownerSession.token,
+        email: ownerSession.email,
+        expiresAt: ownerSession.expiresAt,
+        rememberMe,
+        role: 'owner',
+        name: result.name,
+        mustChangePassword: false,
+        permissions: teamStore.getManagerPermissions(),
+      });
+      return;
+    }
+
     const { token, expiresAt } = authService.signTeamSessionToken({
       email: result.member.email,
       role: result.member.role,
@@ -707,43 +774,86 @@ export function registerApiRoutes(
     res.json(result);
   });
 
-  // Owner-only Team & Roles Management API
-  app.get('/api/admin/team', (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    if (!requireOwner(req, res)) return;
+  const KNOWN_OWNER_META: Record<string, { name: string; isBootstrapOwner: boolean }> = {
+    'shoikotzaman@gmail.com': { name: 'Whaheduzzaman Shoikot', isBootstrapOwner: true },
+    'iftekharalamifti2213@gmail.com': { name: 'Md. Iftekhar Alam', isBootstrapOwner: false },
+  };
+
+  const buildPrimaryOwnerSummaries = (nowMs = Date.now()): {
+    authStatus: ReturnType<typeof authService.getStatus>;
+    ownerEmails: string[];
+    primaryOwners: PrimaryOwnerSummary[];
+  } => {
     const authStatus = authService.getStatus();
     const ownerEmails = getAllowedAdminEmails(process.env);
-    const knownOwnerMeta: Record<string, { name: string; isBootstrapOwner: boolean }> = {
-      'shoikotzaman@gmail.com': { name: 'Whaheduzzaman Shoikot', isBootstrapOwner: true },
-      'iftekharalamifti2213@gmail.com': { name: 'Md. Iftekhar Alam', isBootstrapOwner: false },
-    };
     const primaryOwners: PrimaryOwnerSummary[] = ownerEmails.map((rawEmail, index) => {
       const email = rawEmail.trim().toLowerCase();
-      const meta = knownOwnerMeta[email];
-      const memberRecord = teamStore.findByEmail(email);
+      const meta = KNOWN_OWNER_META[email];
+      const ownerInvite = teamStore.findPrimaryOwnerInviteByEmail(email);
       const isBootstrapOwner = meta ? meta.isBootstrapOwner : index === 0;
-      const hasIndividualPassword = Boolean(
-        memberRecord && memberRecord.status === 'active' && memberRecord.passwordHash
-      );
+      const hasIndividualPassword = Boolean(ownerInvite?.passwordHash);
       const isActive = isBootstrapOwner ? authStatus.configured : hasIndividualPassword;
+      const inviteExpired = Boolean(
+        !isActive &&
+          ownerInvite?.inviteTokenHash &&
+          typeof ownerInvite.inviteExpiresAt === 'number' &&
+          ownerInvite.inviteExpiresAt <= nowMs
+      );
+      const invitePendingSent = Boolean(
+        !isActive && (ownerInvite?.inviteTokenHash || ownerInvite?.lastInviteSentAt)
+      );
+
+      let status: PrimaryOwnerSummary['status'] = 'password_not_set';
+      let statusLabel = isBootstrapOwner
+        ? 'Password not set'
+        : 'Invitation pending · Password not set';
+      if (isActive) {
+        status = 'active';
+        statusLabel = 'Active';
+      } else if (inviteExpired) {
+        status = 'expired';
+        statusLabel = 'Invitation pending · Link expired';
+      } else if (invitePendingSent) {
+        status = 'invited';
+        statusLabel = 'Invitation pending';
+      }
+
       return {
         id: `owner_${email.replace(/[^a-z0-9]+/g, '_')}`,
-        name: meta?.name || memberRecord?.name || email.split('@')[0],
+        name: meta?.name || ownerInvite?.name || email.split('@')[0],
         email,
         role: 'owner',
         roleLabel: 'Admin',
         ownerLabel: 'Primary owner',
         accessLabel: 'Full access',
-        status: isActive ? 'active' : 'password_not_set',
-        statusLabel: isActive
-          ? 'Active'
-          : isBootstrapOwner
-          ? 'Password not set'
-          : 'Invitation pending · Password not set',
-        lastActiveLabel: isActive ? 'Owner account' : 'Not signed in',
+        status,
+        statusLabel,
+        lastActiveLabel: isActive
+          ? ownerInvite?.lastActiveAt
+            ? 'Active'
+            : 'Owner account'
+          : 'Not signed in',
         passwordSet: isActive,
+        canSendInvite: !isActive,
+        ...(ownerInvite?.lastInviteSentAt
+          ? { lastInviteSentAt: ownerInvite.lastInviteSentAt }
+          : {}),
+        ...(ownerInvite?.lastInviteDeliveryStatus
+          ? { lastInviteDeliveryStatus: ownerInvite.lastInviteDeliveryStatus }
+          : {}),
+        ...(!isActive && typeof ownerInvite?.inviteExpiresAt === 'number'
+          ? { inviteExpiresAt: ownerInvite.inviteExpiresAt }
+          : {}),
       };
     });
+    return { authStatus, ownerEmails, primaryOwners };
+  };
+
+  // Owner-only Team & Roles Management API
+  app.get('/api/admin/team', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!requireOwner(req, res)) return;
+    const { authStatus, ownerEmails, primaryOwners } = buildPrimaryOwnerSummaries();
     res.json({
       ownerEmails,
       primaryOwners,
@@ -752,6 +862,78 @@ export function registerApiRoutes(
       permissions: teamStore.getManagerPermissions(),
       permissionsUpdatedAt: teamStore.getPermissionsUpdatedAt(),
       mailConfigured: teamMailer.isMailConfigured(),
+    });
+  });
+
+  app.post('/api/admin/team/primary-owner/invite', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const caller = requireOwner(req, res);
+    if (!caller) return;
+
+    const { primaryOwners: currentOwners } = buildPrimaryOwnerSummaries();
+    const callerEmail = caller.payload.sub.trim().toLowerCase();
+    const callerSummary = currentOwners.find((entry) => entry.email === callerEmail);
+    if (!callerSummary || !callerSummary.passwordSet) {
+      res.status(403).json({
+        error: 'Only an active primary owner can send or resend a primary owner invitation.',
+      });
+      return;
+    }
+
+    const body = (req.body ?? {}) as { email?: unknown };
+    const targetEmail =
+      typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const targetSummary = currentOwners.find((entry) => entry.email === targetEmail);
+    if (!targetSummary) {
+      res.status(403).json({
+        error: 'Only allowlisted primary owner emails can receive a primary owner invitation.',
+      });
+      return;
+    }
+
+    const created = teamStore.createPrimaryOwnerInvite({
+      email: targetSummary.email,
+      name: targetSummary.name,
+      invitedBy: callerEmail,
+      isOwnerEmail: (email) => authService.isOwnerEmail(email),
+      alreadyActive: targetSummary.passwordSet,
+    });
+    if (!created.ok) {
+      res.status(created.status).json({ error: created.error });
+      return;
+    }
+
+    const actionUrl = buildCmsActionUrl(req, 'invite', created.inviteToken);
+    const delivery = await teamMailer.sendTeamInviteEmail({
+      to: created.record.email,
+      memberName: created.record.name,
+      roleLabel: 'Admin (Primary owner · Full access)',
+      actionUrl,
+      expiresAt: created.expiresAt,
+      invitedBy: callerEmail,
+    });
+
+    const deliveryStatus = delivery.sent
+      ? 'sent'
+      : delivery.configured
+      ? 'failed'
+      : 'not-configured';
+    teamStore.recordPrimaryOwnerInviteDelivery(created.record.email, deliveryStatus);
+
+    const { primaryOwners } = buildPrimaryOwnerSummaries();
+    const updatedOwner =
+      primaryOwners.find((entry) => entry.email === created.record.email) ?? targetSummary;
+
+    res.status(created.isResend ? 200 : 201).json({
+      ok: true,
+      owner: updatedOwner,
+      primaryOwners,
+      isResend: created.isResend,
+      emailSent: delivery.sent,
+      mailConfigured: delivery.configured,
+      provider: delivery.provider,
+      ...(delivery.error ? { mailError: delivery.error } : {}),
+      ...(!delivery.sent ? { actionUrl } : {}),
     });
   });
 

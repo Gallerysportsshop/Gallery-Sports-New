@@ -44,6 +44,7 @@ const FALLBACK_PRIMARY_OWNERS: readonly PrimaryOwnerSummary[] = [
     statusLabel: 'Active',
     lastActiveLabel: 'Owner account',
     passwordSet: true,
+    canSendInvite: false,
   },
   {
     id: 'owner_iftekharalamifti2213_gmail_com',
@@ -57,6 +58,7 @@ const FALLBACK_PRIMARY_OWNERS: readonly PrimaryOwnerSummary[] = [
     statusLabel: 'Invitation pending · Password not set',
     lastActiveLabel: 'Not signed in',
     passwordSet: false,
+    canSendInvite: true,
   },
 ];
 
@@ -72,11 +74,30 @@ function getOwnerStatusBadgeClasses(status: PrimaryOwnerSummary['status']): {
       dot: 'bg-[#0E6245]',
     };
   }
+  if (status === 'invited') {
+    return {
+      bg: 'bg-[#E8F2FF]',
+      text: 'text-[#005BD3]',
+      dot: 'bg-[#005BD3]',
+    };
+  }
   return {
     bg: 'bg-[#FFF3CD]',
     text: 'text-[#8A5300]',
     dot: 'bg-[#B7791F]',
   };
+}
+
+function formatInviteSentTime(iso?: string): string | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms).toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
 }
 
 interface CmsTeamRolesPanelProps {
@@ -202,6 +223,7 @@ export function CmsTeamRolesPanel({
 
   // Row actions state
   const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
+  const [busyOwnerEmail, setBusyOwnerEmail] = useState<string | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [banner, setBanner] = useState<ActionBanner | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -437,6 +459,75 @@ export function CmsTeamRolesPanel({
       setBanner({ kind: 'error', message: 'Network error while resending invitation.' });
     } finally {
       setBusyMemberId(null);
+    }
+  };
+
+  const handleSendPrimaryOwnerInvite = async (owner: PrimaryOwnerSummary) => {
+    setBusyOwnerEmail(owner.email);
+    setBanner(null);
+    try {
+      const res = await fetch('/api/admin/team/primary-owner/invite', {
+        method: 'POST',
+        credentials: 'include',
+        headers: authHeaders,
+        body: JSON.stringify({ email: owner.email }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        owner?: PrimaryOwnerSummary;
+        primaryOwners?: PrimaryOwnerSummary[];
+        isResend?: boolean;
+        emailSent?: boolean;
+        mailConfigured?: boolean;
+        actionUrl?: string;
+        mailError?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        setBanner({
+          kind: 'error',
+          message: data.error || 'Could not send primary owner invitation.',
+        });
+        return;
+      }
+      if (Array.isArray(data.primaryOwners) && data.primaryOwners.length > 0) {
+        setPrimaryOwners(data.primaryOwners);
+      } else if (data.owner) {
+        setPrimaryOwners((prev) =>
+          prev.map((entry) => (entry.email === data.owner!.email ? data.owner! : entry))
+        );
+      }
+      if (typeof data.mailConfigured === 'boolean') {
+        setMailConfigured(data.mailConfigured);
+      }
+      if (data.emailSent) {
+        setBanner({
+          kind: 'success',
+          message: data.isResend
+            ? `Fresh Admin invitation email sent to ${owner.email} (previous link invalidated). They can set their own password with full access.`
+            : `Admin invitation email sent to ${owner.email}. They can set their own password with full access.`,
+          targetEmail: owner.email,
+        });
+      } else {
+        setBanner({
+          kind: 'warning',
+          message: `${
+            data.isResend ? 'Fresh Admin invite link created' : 'Admin invite link created'
+          } for ${owner.email} (Primary owner · full access). ${
+            data.mailConfigured
+              ? data.mailError || 'Email failed.'
+              : 'Email delivery is not configured yet (set GMAIL_APP_PASSWORD or RESEND_API_KEY in Secrets).'
+          } Share this single-use link privately:`,
+          actionUrl: data.actionUrl,
+          targetEmail: owner.email,
+        });
+      }
+    } catch {
+      setBanner({
+        kind: 'error',
+        message: 'Network error while sending primary owner invitation.',
+      });
+    } finally {
+      setBusyOwnerEmail(null);
     }
   };
 
@@ -835,11 +926,14 @@ export function CmsTeamRolesPanel({
         <div className="sm:hidden border-t border-[#EAEAEA] divide-y divide-[#EAEAEA]">
           {primaryOwners.map((owner) => {
             const ownerBadge = getOwnerStatusBadgeClasses(owner.status);
+            const hasBeenSent = Boolean(owner.lastInviteSentAt || owner.status === 'invited' || owner.status === 'expired');
+            const sentLabel = formatInviteSentTime(owner.lastInviteSentAt);
+            const isBusy = busyOwnerEmail === owner.email;
             return (
               <div
                 key={owner.id}
                 data-testid={`primary-owner-card-${owner.email}`}
-                className="px-4 py-3.5 space-y-2"
+                className="px-4 py-3.5 space-y-2.5"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -852,6 +946,11 @@ export function CmsTeamRolesPanel({
                     <p className="text-[11.5px] text-[#4A4A4A] mt-1">
                       {owner.ownerLabel} · {owner.roleLabel} · {owner.accessLabel}
                     </p>
+                    {!owner.passwordSet && sentLabel && (
+                      <p className="text-[11px] text-[#616161] mt-0.5">
+                        Last sent: {sentLabel}
+                      </p>
+                    )}
                   </div>
                   <span
                     className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${ownerBadge.bg} ${ownerBadge.text}`}
@@ -863,6 +962,32 @@ export function CmsTeamRolesPanel({
                     <span>{owner.statusLabel}</span>
                   </span>
                 </div>
+                {owner.canSendInvite && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      data-testid={`primary-owner-invite-btn-mobile-${owner.email}`}
+                      onClick={() => void handleSendPrimaryOwnerInvite(owner)}
+                      className="h-7 px-2.5 rounded-[6px] border border-[#D4D4D4] bg-white hover:bg-[#F7F7F7] text-[11.5px] font-medium text-[#1A1A1A] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      {isBusy ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : hasBeenSent ? (
+                        <RefreshCw className="w-3 h-3" />
+                      ) : (
+                        <Mail className="w-3 h-3" />
+                      )}
+                      <span>
+                        {isBusy
+                          ? 'Sending...'
+                          : hasBeenSent
+                          ? 'Resend invitation'
+                          : 'Send invitation'}
+                      </span>
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -962,6 +1087,11 @@ export function CmsTeamRolesPanel({
               {/* Primary Owners (Protected Admin Access) */}
               {primaryOwners.map((owner) => {
                 const ownerBadge = getOwnerStatusBadgeClasses(owner.status);
+                const hasBeenSent = Boolean(
+                  owner.lastInviteSentAt || owner.status === 'invited' || owner.status === 'expired'
+                );
+                const sentLabel = formatInviteSentTime(owner.lastInviteSentAt);
+                const isBusy = busyOwnerEmail === owner.email;
                 return (
                   <tr
                     key={owner.id}
@@ -994,12 +1124,42 @@ export function CmsTeamRolesPanel({
                         />
                         <span>{owner.statusLabel}</span>
                       </span>
+                      {!owner.passwordSet && sentLabel && (
+                        <p className="text-[11px] text-[#616161] mt-1">
+                          Last sent: {sentLabel}
+                        </p>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 text-[#616161] whitespace-nowrap text-[12px]">
                       {owner.lastActiveLabel}
                     </td>
                     <td className="py-3.5 px-5 text-right whitespace-nowrap text-[12px] text-[#8A8A8A]">
-                      Protected
+                      {owner.canSendInvite ? (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          data-testid={`primary-owner-invite-btn-${owner.email}`}
+                          onClick={() => void handleSendPrimaryOwnerInvite(owner)}
+                          className="h-7 px-2.5 rounded-[6px] border border-[#D4D4D4] bg-white hover:bg-[#F7F7F7] text-[11.5px] font-medium text-[#1A1A1A] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          {isBusy ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : hasBeenSent ? (
+                            <RefreshCw className="w-3 h-3" />
+                          ) : (
+                            <Mail className="w-3 h-3" />
+                          )}
+                          <span>
+                            {isBusy
+                              ? 'Sending...'
+                              : hasBeenSent
+                              ? 'Resend invitation'
+                              : 'Send invitation'}
+                          </span>
+                        </button>
+                      ) : (
+                        'Protected'
+                      )}
                     </td>
                   </tr>
                 );

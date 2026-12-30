@@ -29,7 +29,7 @@ interface ActionTokenInfo {
   token: string;
   email: string;
   name: string;
-  role: Exclude<SessionRole, 'owner'>;
+  role: SessionRole;
   roleLabel: string;
   expiresAt: number;
 }
