@@ -35,20 +35,13 @@ export const ORDERS_DB: CustomerOrderRecord[] = [
       "Delivered": "Jan 1 Friday"
     },
     "estimatedDelivery": "Jan 1 Friday",
-    "updatedAt": "2026-12-30T06:26:32.300Z",
+    "updatedAt": "2026-12-30T06:25:48.310Z",
     "channel": "WhatsApp",
     "paymentStatus": "Pending",
     "fulfillmentStatus": "Unfulfilled",
     "deliveryMethod": "Inside Dhaka",
-    "archived": true,
+    "archived": false,
     "activityLog": [
-      {
-        "id": "act-1798611992303-z1fl",
-        "timestamp": "2026-12-30T06:26:32.300Z",
-        "actor": "Studio Admin",
-        "message": "Order archived",
-        "tone": "neutral"
-      },
       {
         "id": "created-GS-WS5GZ",
         "timestamp": "2026-12-30T06:25:48.310Z",
@@ -91,13 +84,20 @@ export const ORDERS_DB: CustomerOrderRecord[] = [
       "Delivered": "Jan 1 Friday"
     },
     "estimatedDelivery": "Jan 1 Friday",
-    "updatedAt": "2026-12-30T06:20:51.005Z",
+    "updatedAt": "2026-12-30T06:26:48.940Z",
     "channel": "WhatsApp",
     "paymentStatus": "Pending",
     "fulfillmentStatus": "Unfulfilled",
     "deliveryMethod": "Inside Dhaka",
-    "archived": false,
+    "archived": true,
     "activityLog": [
+      {
+        "id": "act-1798612008942-r3jl",
+        "timestamp": "2026-12-30T06:26:48.940Z",
+        "actor": "Studio Admin",
+        "message": "Order archived",
+        "tone": "neutral"
+      },
       {
         "id": "created-GS-QHGQC",
         "timestamp": "2026-12-30T06:20:51.005Z",
