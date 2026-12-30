@@ -585,7 +585,10 @@ export function CmsPortal({
       if (!res.ok || !data.order) {
         return {
           ok: false,
-          error: extractSafeErrorMessage(data?.error, 'Failed to create customer order.'),
+          error: extractSafeErrorMessage(
+            data?.error,
+            `Failed to create customer order (HTTP ${res.status}).`
+          ),
         };
       }
 

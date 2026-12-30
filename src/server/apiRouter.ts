@@ -120,6 +120,22 @@ export function registerApiRoutes(
       },
     })(req, res, next);
   });
+  app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const parserErr = err as { type?: string; status?: number } | null;
+    if (parserErr?.type === 'entity.too.large' && req.path.startsWith('/api/')) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(413).json({
+        error: 'Order request is too large. Remove embedded image data and try again.',
+      });
+      return;
+    }
+    if (parserErr?.type === 'entity.parse.failed' && req.path.startsWith('/api/')) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(400).json({ error: 'Invalid JSON in request body.' });
+      return;
+    }
+    next(err);
+  });
 
   const buildReviewInviteUrls = (req: express.Request, orderId: string, token: string, phone?: string) => {
     const origin = resolveSiteOrigin(req.get('host'), req.protocol);
@@ -1560,11 +1576,12 @@ export function registerApiRoutes(
   // Customer Order Creation & Individual Order Tracking
   app.post('/api/orders', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const created = orderStore.createOrder(req.body);
-    if (!created) {
-      res.status(400).json({ error: 'Invalid order details.' });
+    const result = orderStore.createOrderWithError(req.body);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
       return;
     }
+    const created = result.order;
     const syncRes = await orderStore.syncToGitHub(`New order #${created.orderId}`);
     res.status(201).json({ order: created, githubSynced: syncRes.synced });
   });

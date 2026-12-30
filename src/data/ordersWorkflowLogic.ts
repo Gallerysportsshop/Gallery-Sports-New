@@ -598,6 +598,13 @@ export function formatBdt(amount: number): string {
   return `৳${safe.toLocaleString('en-US')}`;
 }
 
+export function isValidAdminBdPhone(raw?: string): boolean {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return false;
+  const compact = trimmed.replace(/[\s()-]+/g, '');
+  return /^(?:\+?880|0)1[3-9]\d{8}$/.test(compact);
+}
+
 export function resolveEffectiveDraftOrders(
   draftOrders: readonly DraftOrderRecord[] | undefined
 ): DraftOrderRecord[] {
@@ -735,6 +742,8 @@ export function buildOrderPayloadFromDraft(
   const productById = new Map((options.products ?? []).map((p) => [p.id, p]));
   const items = draft.items.map((line) => {
     const catalog = line.productId ? productById.get(line.productId) : undefined;
+    const rawImage = (line.image || catalog?.image || '').trim();
+    const safeImage = /^data:/i.test(rawImage) ? '' : rawImage;
     return {
       key: `${line.productId ?? line.id}__${line.variant || 'Standard'}`,
       productId: line.productId || line.id,
@@ -742,7 +751,7 @@ export function buildOrderPayloadFromDraft(
       category: catalog?.category ?? 'accessories',
       variant: line.variant || 'Standard',
       price: Math.max(0, Math.round(Number(line.price) || 0)),
-      image: line.image || catalog?.image || SHOP_ASSETS.accessoriesKit,
+      image: safeImage,
       quantity: Math.max(1, Math.floor(Number(line.quantity) || 1)),
     };
   });
@@ -762,10 +771,10 @@ export function buildOrderPayloadFromDraft(
 
   return {
     orderId: normalizeOrderId(options.orderId),
-    customerName: draft.customerName.trim() || 'Walk-in Customer',
-    email: draft.email.trim() || 'orders@gallerysports.club',
+    customerName: draft.customerName.trim(),
+    email: draft.email.trim(),
     phone: draft.phone.trim(),
-    address: draft.address.trim() || 'Dhaka',
+    address: draft.address.trim(),
     city: draft.city.trim() || 'Dhaka',
     paymentMethod: isCod ? 'cod' : 'card',
     items,

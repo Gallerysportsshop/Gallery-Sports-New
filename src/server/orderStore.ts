@@ -300,11 +300,28 @@ function sanitizePositiveLocationId(raw: unknown): number | undefined {
   return num;
 }
 
-export function sanitizeNewOrderPayload(
+function isValidAdminBdPhone(raw: string): boolean {
+  const compact = raw.trim().replace(/[\s()-]+/g, '');
+  return /^(?:\+?880|0)1[3-9]\d{8}$/.test(compact);
+}
+
+function isValidOptionalEmail(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
+}
+
+export type NewOrderValidationResult =
+  | { ok: true; order: CustomerOrderRecord }
+  | { ok: false; error: string };
+
+export function validateNewOrderPayload(
   raw: unknown,
   fallbackOrderId?: string
-): CustomerOrderRecord | null {
-  if (!raw || typeof raw !== 'object') return null;
+): NewOrderValidationResult {
+  if (!raw || typeof raw !== 'object') {
+    return { ok: false, error: 'Invalid order request payload.' };
+  }
   const payload = raw as Record<string, unknown>;
 
   const rawOrderId =
@@ -336,12 +353,38 @@ export function sanitizeNewOrderPayload(
           year: 'numeric',
         });
 
-  if (!rawOrderId || !customerName || !address || !city || (!email && !phone)) {
-    return null;
+  if (!rawOrderId) {
+    return { ok: false, error: 'Could not generate a valid order ID. Please try again.' };
+  }
+  if (!customerName) {
+    return { ok: false, error: 'Customer name is required.' };
+  }
+  if (!address) {
+    return { ok: false, error: 'Street address is required.' };
+  }
+  if (!city) {
+    return { ok: false, error: 'City / district is required.' };
+  }
+  if (!email && !phone) {
+    return { ok: false, error: 'Enter a customer phone number or email address.' };
+  }
+  if (email && !isValidOptionalEmail(email)) {
+    return { ok: false, error: 'Enter a valid email address or leave email blank.' };
+  }
+  if (phone && !isValidAdminBdPhone(phone)) {
+    return {
+      ok: false,
+      error: 'Enter a valid Bangladesh phone number (01XXXXXXXXX or +8801XXXXXXXXX).',
+    };
   }
 
   const rawItems = Array.isArray(payload.items) ? payload.items : [];
-  if (rawItems.length === 0) return null;
+  if (rawItems.length === 0) {
+    return {
+      ok: false,
+      error: 'Add at least one product or custom item before creating an order.',
+    };
+  }
 
   const items = rawItems
     .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
@@ -361,6 +404,9 @@ export function sanitizeNewOrderPayload(
             .filter((b) => Boolean(b.productId))
         : undefined;
 
+      const rawImage = String(item.image ?? '').trim();
+      const safeImage = /^data:/i.test(rawImage) ? '' : rawImage.slice(0, 300);
+
       return {
         key: String(item.key ?? `${item.productId ?? 'item'}__${item.variant ?? 'default'}`).slice(0, 220),
         productId: String(item.productId ?? 'item').slice(0, 80),
@@ -374,7 +420,7 @@ export function sanitizeNewOrderPayload(
         ...(typeof item.discountBadge === 'string' && item.discountBadge.trim()
           ? { discountBadge: item.discountBadge.trim().slice(0, 60) }
           : {}),
-        image: String(item.image ?? '').slice(0, 300),
+        image: safeImage,
         quantity: Math.max(1, Math.min(99, Math.floor(Number(item.quantity) || 1))),
         ...(typeof item.bundleId === 'string' && item.bundleId.trim()
           ? { bundleId: item.bundleId.trim().slice(0, 80) }
@@ -386,7 +432,12 @@ export function sanitizeNewOrderPayload(
       };
     });
 
-  if (items.length === 0) return null;
+  if (items.length === 0) {
+    return {
+      ok: false,
+      error: 'Add at least one product or custom item before creating an order.',
+    };
+  }
 
   const subtotal = Math.max(0, Number(payload.subtotal) || 0);
   const shipping = Math.max(0, Number(payload.shipping) || 0);
@@ -438,51 +489,62 @@ export function sanitizeNewOrderPayload(
   const nowIso = new Date().toISOString();
 
   return {
-    orderId: rawOrderId,
-    customerName,
-    email,
-    phone,
-    address,
-    ...(area ? { area } : {}),
-    ...(zone ? { zone } : {}),
-    city,
-    ...(pathaoCityId ? { pathaoCityId } : {}),
-    ...(pathaoZoneId ? { pathaoZoneId } : {}),
-    ...(pathaoAreaId ? { pathaoAreaId } : {}),
-    paymentMethod,
-    items,
-    subtotal,
-    shipping,
-    ...(shippingSource ? { shippingSource } : {}),
-    ...(shippingWeightKg ? { shippingWeightKg } : {}),
-    total,
-    placedAt,
-    status: 'Order Placed',
-    stageDates,
-    estimatedDelivery,
-    updatedAt: nowIso,
-    ...(channel ? { channel } : {}),
-    ...(paymentStatus ? { paymentStatus } : {}),
-    ...(fulfillmentStatus ? { fulfillmentStatus } : {}),
-    ...(deliveryMethod ? { deliveryMethod } : {}),
-    ...(couponCode ? { couponCode } : {}),
-    ...(couponDiscount > 0 ? { couponDiscount } : {}),
-    ...(discountAmount > 0 ? { discountAmount } : {}),
-    ...(discountLabel ? { discountLabel } : {}),
-    ...(notes ? { notes } : {}),
-    ...(tags && tags.length > 0 ? { tags } : {}),
-    ...(typeof payload.archived === 'boolean' ? { archived: payload.archived } : {}),
-    ...(labelInfo ? { labelInfo } : {}),
-    activityLog: [
-      {
-        id: `created-${rawOrderId}`,
-        timestamp: nowIso,
-        actor: channel || 'Online Store',
-        message: `Order #${rawOrderId} created for ${customerName}.`,
-        tone: 'neutral',
-      },
-    ],
+    ok: true,
+    order: {
+      orderId: rawOrderId,
+      customerName,
+      email,
+      phone,
+      address,
+      ...(area ? { area } : {}),
+      ...(zone ? { zone } : {}),
+      city,
+      ...(pathaoCityId ? { pathaoCityId } : {}),
+      ...(pathaoZoneId ? { pathaoZoneId } : {}),
+      ...(pathaoAreaId ? { pathaoAreaId } : {}),
+      paymentMethod,
+      items,
+      subtotal,
+      shipping,
+      ...(shippingSource ? { shippingSource } : {}),
+      ...(shippingWeightKg ? { shippingWeightKg } : {}),
+      total,
+      placedAt,
+      status: 'Order Placed',
+      stageDates,
+      estimatedDelivery,
+      updatedAt: nowIso,
+      ...(channel ? { channel } : {}),
+      ...(paymentStatus ? { paymentStatus } : {}),
+      ...(fulfillmentStatus ? { fulfillmentStatus } : {}),
+      ...(deliveryMethod ? { deliveryMethod } : {}),
+      ...(couponCode ? { couponCode } : {}),
+      ...(couponDiscount > 0 ? { couponDiscount } : {}),
+      ...(discountAmount > 0 ? { discountAmount } : {}),
+      ...(discountLabel ? { discountLabel } : {}),
+      ...(notes ? { notes } : {}),
+      ...(tags && tags.length > 0 ? { tags } : {}),
+      ...(typeof payload.archived === 'boolean' ? { archived: payload.archived } : {}),
+      ...(labelInfo ? { labelInfo } : {}),
+      activityLog: [
+        {
+          id: `created-${rawOrderId}`,
+          timestamp: nowIso,
+          actor: channel || 'Online Store',
+          message: `Order #${rawOrderId} created for ${customerName}.`,
+          tone: 'neutral',
+        },
+      ],
+    },
   };
+}
+
+export function sanitizeNewOrderPayload(
+  raw: unknown,
+  fallbackOrderId?: string
+): CustomerOrderRecord | null {
+  const result = validateNewOrderPayload(raw, fallbackOrderId);
+  return result.ok ? result.order : null;
 }
 
 export function createOrderStore(options: OrderStoreOptions = {}) {
@@ -542,7 +604,7 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
   const syncToGitHub = async (commitMessage?: string) =>
     syncOrdersToGitHubIfConfigured(orders, env, fetchImpl, commitMessage);
 
-  const createOrder = (rawPayload: unknown): CustomerOrderRecord | null => {
+  const createOrderWithError = (rawPayload: unknown): NewOrderValidationResult => {
     const existingIds = orders.map((o) => normalizeOrderId(o.orderId));
     const existingSet = new Set(existingIds);
     const incomingRaw =
@@ -568,11 +630,16 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
           }
         : rawPayload;
 
-    const sanitized = sanitizeNewOrderPayload(payloadWithSafeId);
-    if (!sanitized) return null;
-    orders = [sanitized, ...orders];
+    const validated = validateNewOrderPayload(payloadWithSafeId);
+    if (!validated.ok) return validated;
+    orders = [validated.order, ...orders];
     persist();
-    return sanitized;
+    return validated;
+  };
+
+  const createOrder = (rawPayload: unknown): CustomerOrderRecord | null => {
+    const result = createOrderWithError(rawPayload);
+    return result.ok ? result.order : null;
   };
 
   const listAllOrders = (query = ''): CustomerOrderRecord[] => {
@@ -1261,6 +1328,7 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
 
   return {
     createOrder,
+    createOrderWithError,
     listAllOrders,
     findByOrderId,
     findByConsignmentId,

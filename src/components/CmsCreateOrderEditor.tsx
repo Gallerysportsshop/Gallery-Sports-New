@@ -27,6 +27,7 @@ import {
   type ShippingLabelSettings,
   calculateDraftTotals,
   formatBdt,
+  isValidAdminBdPhone,
   nextDraftNumber,
   suggestProductSkuForDraft,
 } from '../data/ordersWorkflowLogic';
@@ -234,10 +235,10 @@ export function CmsCreateOrderEditor({
     return {
       id: draftId,
       draftNumber,
-      customerName: customerName.trim() || 'Walk-in Customer',
-      email: email.trim() || 'orders@gallerysports.club',
+      customerName: customerName.trim(),
+      email: email.trim(),
       phone: phone.trim(),
-      address: address.trim() || 'Dhaka',
+      address: address.trim(),
       city: city.trim() || 'Dhaka',
       channel,
       items,
@@ -358,11 +359,33 @@ export function CmsCreateOrderEditor({
 
   const handleCreateOrCollect = async (markAsPaid: boolean) => {
     if (items.length === 0) {
-      setErrorMsg('Please add at least one product before creating an order.');
+      setErrorMsg('Please add at least one product or custom item before creating an order.');
       return;
     }
     if (!customerName.trim()) {
       setErrorMsg('Please enter or select a customer name.');
+      setEditingCustomerFields(true);
+      return;
+    }
+    const trimmedPhone = phone.trim();
+    const trimmedEmail = email.trim();
+    if (!trimmedPhone) {
+      setErrorMsg('Please enter a customer phone number (01XXXXXXXXX or +8801XXXXXXXXX).');
+      setEditingCustomerFields(true);
+      return;
+    }
+    if (!isValidAdminBdPhone(trimmedPhone)) {
+      setErrorMsg('Please enter a valid Bangladesh phone number (01XXXXXXXXX or +8801XXXXXXXXX).');
+      setEditingCustomerFields(true);
+      return;
+    }
+    if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setErrorMsg('Please enter a valid email address or leave email blank.');
+      setEditingCustomerFields(true);
+      return;
+    }
+    if (!address.trim()) {
+      setErrorMsg('Please enter a street address.');
       setEditingCustomerFields(true);
       return;
     }
@@ -1043,12 +1066,14 @@ export function CmsCreateOrderEditor({
                 </div>
                 <div className="border-t border-[#EFEFEF] pt-2 text-[12px] text-[#4A4A4A] space-y-1">
                   <p className="font-semibold text-[#1A1A1A]">Contact information</p>
-                  <p className="text-[#005BD3] break-all">{email || 'orders@gallerysports.club'}</p>
+                  <p className={email ? 'text-[#005BD3] break-all' : 'text-[#8A8A8A]'}>
+                    {email || 'No email provided'}
+                  </p>
                   <p className="tabular-nums">{phone || 'N/A'}</p>
                 </div>
                 <div className="border-t border-[#EFEFEF] pt-2 text-[12px] text-[#4A4A4A] space-y-0.5">
                   <p className="font-semibold text-[#1A1A1A]">Shipping address</p>
-                  <p>{address || 'Dhaka'}</p>
+                  <p>{address || 'No street address'}</p>
                   <p>{city || 'Dhaka'}, Bangladesh</p>
                 </div>
               </div>
@@ -1078,7 +1103,7 @@ export function CmsCreateOrderEditor({
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Email address"
+                  placeholder="Email address (optional)"
                   className="w-full h-8 px-2.5 rounded-[7px] border border-[#D4D4D4] text-[12.5px]"
                 />
                 <input
