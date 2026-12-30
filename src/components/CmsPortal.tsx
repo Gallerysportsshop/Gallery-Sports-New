@@ -113,6 +113,7 @@ import {
   saveGitHubSettings,
   validateGitHubSettings,
 } from '../data/githubSync';
+import { AdminOfflineBanner, AdminPwaInstallButton } from './AdminPwaInstallButton';
 import {
   DEFAULT_POLICIES,
   normalizePoliciesList,
@@ -4568,8 +4569,9 @@ export function CmsPortal({
           </button>
         </div>
 
-        {/* Right: Auto-Publish Status + Bell Tools Popover + Admin Role Switcher */}
+        {/* Right: Install App + Auto-Publish Status + Bell Tools Popover + Admin Role Switcher */}
         <div className="flex items-center gap-2 shrink-0 relative">
+          <AdminPwaInstallButton />
           {isOwnerRole &&
             (publishStatus.kind === 'error' ? (
               <button
@@ -5058,17 +5060,36 @@ export function CmsPortal({
       </AnimatePresence>
 
       {/* Main Split Shell: #EBEBEB Left Nested Sidebar + #F1F1F1 Canvas */}
-      <div className="flex-1 flex flex-col md:flex-row min-h-0 md:overflow-hidden">
+      <div className="flex-1 flex flex-col md:flex-row min-h-0 md:overflow-hidden relative">
+        {/* Mobile Slide-Over Drawer Backdrop */}
+        <AnimatePresence>
+          {mobileSidebarOpen && (
+            <motion.button
+              type="button"
+              aria-label="Close admin menu"
+              data-testid="mobile-sidebar-backdrop"
+              initial={prefersReducedMotion ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0 }}
+              transition={{ duration: 0.18, ease: SELVO_EASE }}
+              onClick={() => setMobileSidebarOpen(false)}
+              className="md:hidden fixed inset-0 top-[56px] z-40 bg-black/45 cursor-pointer"
+            />
+          )}
+        </AnimatePresence>
+
         <aside
           aria-label="Admin sidebar navigation"
           data-collapsed={sidebarCollapsed ? 'true' : 'false'}
           className={`cms-sb-aside ${
-            mobileSidebarOpen ? 'flex' : 'hidden md:flex'
-          } w-full ${
+            mobileSidebarOpen
+              ? 'flex fixed top-[56px] bottom-0 left-0 z-50 w-[264px] max-w-[82vw] overflow-y-auto shadow-2xl md:static md:inset-auto md:top-auto md:z-auto md:shadow-none md:overflow-hidden'
+              : 'hidden md:flex'
+          } ${
             sidebarCollapsed ? 'md:w-[58px] md:px-2' : 'md:w-[240px] md:px-3'
-          } px-3 py-3.5 shrink-0 bg-[#EBEBEB] flex-col justify-between border-b md:border-b-0 border-[#DCDCDC] md:h-full md:overflow-hidden overflow-x-hidden`}
+          } px-3 py-3.5 shrink-0 bg-[#EBEBEB] flex-col justify-between border-r md:border-r-0 border-[#DCDCDC] md:h-full overflow-x-hidden`}
         >
-          <nav className="space-y-0.5 md:flex-1 md:min-h-0 md:overflow-y-auto overflow-x-hidden">
+          <nav className="space-y-0.5 md:flex-1 md:min-h-0 md:overflow-y-auto overflow-x-hidden pb-[env(safe-area-inset-bottom)] md:pb-0">
             {/* Home */}
             {canViewHome && (
               <button
@@ -5699,7 +5720,7 @@ export function CmsPortal({
         </aside>
 
         {/* Main Workspace Canvas (#F1F1F1 with rounded-tl-[12px] meeting #1A1A1A header) */}
-        <main className="flex-1 min-w-0 min-h-0 bg-[#F1F1F1] md:rounded-tl-[12px] md:h-full overflow-y-auto px-4 sm:px-7 py-5 sm:py-6 space-y-5">
+        <main className="flex-1 min-w-0 min-h-0 bg-[#F1F1F1] md:rounded-tl-[12px] md:h-full overflow-y-auto px-4 sm:px-7 py-5 sm:py-6 pb-[calc(76px+env(safe-area-inset-bottom))] md:pb-6 space-y-5">
           {/* Active Manager Mode & Permission Banner */}
           <AnimatePresence initial={false}>
             {activeRole === 'manager' && (
@@ -6606,6 +6627,79 @@ export function CmsPortal({
           </AnimatePresence>
         </main>
       </div>
+
+      {/* Mobile Bottom Navigation Bar (hidden on desktop md+) */}
+      <nav
+        aria-label="Mobile admin navigation"
+        data-testid="mobile-admin-bottom-nav"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#1A1A1A] border-t border-white/10 pb-[env(safe-area-inset-bottom)]"
+      >
+        <div className="flex items-stretch justify-around h-[58px] px-1">
+          {canViewHome && (
+            <button
+              type="button"
+              onClick={() => navigateTo('overview', 'summary')}
+              className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium cursor-pointer transition-colors ${
+                isHomeActive ? 'text-[#FFFE54]' : 'text-[#B5B5B5]'
+              }`}
+            >
+              <Home className="w-[18px] h-[18px]" />
+              <span>Home</span>
+            </button>
+          )}
+          {canViewOrders && (
+            <button
+              type="button"
+              onClick={() => navigateTo('commerce', 'orders')}
+              className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium cursor-pointer transition-colors ${
+                isOrdersActive ? 'text-[#FFFE54]' : 'text-[#B5B5B5]'
+              }`}
+            >
+              <Package className="w-[18px] h-[18px]" />
+              <span>Orders</span>
+            </button>
+          )}
+          {canViewProducts && (
+            <button
+              type="button"
+              onClick={() => navigateTo('commerce', 'catalog')}
+              className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium cursor-pointer transition-colors ${
+                isProductsActive ? 'text-[#FFFE54]' : 'text-[#B5B5B5]'
+              }`}
+            >
+              <Tag className="w-[18px] h-[18px]" />
+              <span>Products</span>
+            </button>
+          )}
+          {canViewCustomerInfo && (
+            <button
+              type="button"
+              onClick={() => navigateTo('commerce', 'customers')}
+              className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium cursor-pointer transition-colors ${
+                isPeopleActive ? 'text-[#FFFE54]' : 'text-[#B5B5B5]'
+              }`}
+            >
+              <Users className="w-[18px] h-[18px]" />
+              <span>Customers</span>
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label="Open full admin menu"
+            aria-expanded={mobileSidebarOpen}
+            onClick={() => setMobileSidebarOpen((v) => !v)}
+            className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium cursor-pointer transition-colors ${
+              mobileSidebarOpen ? 'text-[#FFFE54]' : 'text-[#B5B5B5]'
+            }`}
+          >
+            <Menu className="w-[18px] h-[18px]" />
+            <span>Menu</span>
+          </button>
+        </div>
+      </nav>
+
+      {/* Non-intrusive offline indicator (only shown when network drops) */}
+      <AdminOfflineBanner />
 
       {/* Right Slide-Over Editor Drawer (for non-product cards: Storefront, Brands, Policies, Categories) */}
       <AnimatePresence>

@@ -14,6 +14,21 @@ async function startServer() {
 
   registerApiRoutes(app, { dataDir });
 
+  // Proper MIME & scope headers for Gallery Sports Admin PWA assets
+  app.use((req, res, next) => {
+    if (req.path === '/admin-manifest.webmanifest') {
+      res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache');
+    } else if (req.path === '/sw.js') {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Service-Worker-Allowed', '/');
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    } else if (req.path === '/offline.html') {
+      res.setHeader('Cache-Control', 'no-cache');
+    }
+    next();
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

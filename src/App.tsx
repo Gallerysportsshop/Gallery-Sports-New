@@ -281,7 +281,12 @@ function AppShell() {
     };
 
     ensureIconLink('site-favicon', 'icon');
-    ensureIconLink('site-apple-touch-icon', 'apple-touch-icon');
+    if (route === 'cms') {
+      const appleIcon = document.getElementById('site-apple-touch-icon') as HTMLLinkElement | null;
+      if (appleIcon) appleIcon.href = '/icons/apple-touch-icon.png';
+    } else {
+      ensureIconLink('site-apple-touch-icon', 'apple-touch-icon');
+    }
   }, [
     route,
     activeProductId,

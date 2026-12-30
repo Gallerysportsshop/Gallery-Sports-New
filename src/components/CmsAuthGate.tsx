@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useCms } from '../context/CmsContext';
 import { mergeAuthShowcaseConfig } from '../data/authShowcaseData';
 import type { ManagerPermissionMap } from '../data/peopleRoleLogic';
+import { useAdminPwa } from '../hooks/useAdminPwa';
 import { useGoogleSignIn } from '../hooks/useGoogleSignIn';
 import type { AuthMode, SessionRole } from '../server/cmsAuth';
 import {
@@ -47,6 +48,7 @@ export function CmsAuthGate({
   onBackToSite,
   children,
 }: CmsAuthGateProps) {
+  useAdminPwa();
   const { content } = useCms();
   const adminShowcase = mergeAuthShowcaseConfig(content.authShowcase).admin;
   const [authMode, setAuthMode] = useState<AuthMode | null>(null);

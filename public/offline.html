@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#1A1A1A" />
+    <title>Offline — Gallery Sports Admin</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: #F1F1F1;
+        color: #1A1A1A;
+        display: flex;
+        flex-direction: column;
+      }
+      header {
+        height: 56px;
+        background: #1A1A1A;
+        color: #FFFFFF;
+        padding: 0 18px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      header img {
+        width: 28px;
+        height: 28px;
+        border-radius: 7px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+      }
+      header span {
+        font-size: 14px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+      }
+      main {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+      }
+      .card {
+        width: 100%;
+        max-width: 420px;
+        background: #FFFFFF;
+        border: 1px solid #E3E3E3;
+        border-radius: 14px;
+        padding: 28px 24px;
+        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.06);
+        text-align: center;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: #FEF3C7;
+        color: #92400E;
+        font-size: 12px;
+        font-weight: 600;
+        margin-bottom: 14px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 20px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+      p {
+        margin: 0 0 20px;
+        font-size: 13.5px;
+        line-height: 1.5;
+        color: #555555;
+      }
+      button {
+        appearance: none;
+        border: 0;
+        border-radius: 9px;
+        background: #1A1A1A;
+        color: #FFFFFF;
+        padding: 10px 18px;
+        font-size: 13.5px;
+        font-weight: 600;
+        cursor: pointer;
+        width: 100%;
+      }
+      button:hover {
+        background: #303030;
+      }
+      .note {
+        margin: 14px 0 0;
+        font-size: 11.5px;
+        color: #777777;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <img src="/icons/gs-admin-192.png" alt="Gallery Sports Admin" />
+      <span>Gallery Sports Admin</span>
+    </header>
+    <main>
+      <div class="card">
+        <div class="badge">You're offline</div>
+        <h1>No internet connection</h1>
+        <p>
+          Gallery Sports Admin needs a live connection to load orders, customer records,
+          and store settings. For security, admin data is never cached offline.
+        </p>
+        <button type="button" onclick="window.location.reload()">Try again</button>
+        <p class="note">Check your Wi-Fi or mobile data and retry.</p>
+      </div>
+    </main>
+  </body>
+</html>
