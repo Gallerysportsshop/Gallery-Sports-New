@@ -1,5 +1,6 @@
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
+import '../styles/cmsAdminMotion.css';
 import {
   Activity,
   AlertCircle,
@@ -4347,6 +4348,7 @@ export function CmsPortal({
   );
 
   return (
+    <MotionConfig reducedMotion="user">
     <div
       data-testid="cms-portal"
       className="min-h-screen bg-[#1A1A1A] text-[#1A1A1A] flex flex-col"
@@ -4364,8 +4366,8 @@ export function CmsPortal({
       <header className="h-[56px] bg-[#1A1A1A] text-white px-2.5 sm:px-4 flex items-center justify-between gap-2 sm:gap-3 shrink-0 relative z-40">
         {/* Left: Mobile Menu + Gallery Sports Brand Logo + Sidebar Minimize Toggle */}
         <div
-          className={`flex items-center justify-between gap-2 shrink-0 transition-[width] duration-200 ${
-            sidebarCollapsed ? 'md:w-auto' : 'md:w-[224px]'
+          className={`cms-sb-header-slot flex items-center justify-between gap-2 shrink-0 ${
+            sidebarCollapsed ? 'md:w-[186px]' : 'md:w-[224px]'
           }`}
         >
           <div className="flex items-center gap-2 min-w-0">
@@ -4412,13 +4414,24 @@ export function CmsPortal({
             aria-expanded={!sidebarCollapsed}
             title={sidebarCollapsed ? 'Expand navigation' : 'Collapse navigation'}
             onClick={toggleSidebarCollapsed}
-            className="hidden md:inline-flex items-center justify-center w-7 h-7 rounded-[7px] text-[#B5B5B5] hover:text-white hover:bg-[#303030] transition-colors cursor-pointer shrink-0"
+            className="hidden md:inline-flex items-center justify-center w-7 h-7 rounded-[7px] text-[#B5B5B5] hover:text-white hover:bg-[#303030] transition-colors cursor-pointer shrink-0 overflow-hidden"
           >
-            {sidebarCollapsed ? (
-              <PanelLeft className="w-4 h-4" />
-            ) : (
-              <PanelLeftClose className="w-4 h-4" />
-            )}
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={sidebarCollapsed ? 'expand' : 'collapse'}
+                initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.8, rotate: -10 }}
+                animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.8, rotate: 10 }}
+                transition={{ duration: 0.14, ease: SELVO_EASE }}
+                className="inline-flex items-center justify-center"
+              >
+                {sidebarCollapsed ? (
+                  <PanelLeft className="w-4 h-4" />
+                ) : (
+                  <PanelLeftClose className="w-4 h-4" />
+                )}
+              </motion.span>
+            </AnimatePresence>
           </button>
         </div>
 
@@ -4920,11 +4933,11 @@ export function CmsPortal({
         <aside
           aria-label="Admin sidebar navigation"
           data-collapsed={sidebarCollapsed ? 'true' : 'false'}
-          className={`${
+          className={`cms-sb-aside ${
             mobileSidebarOpen ? 'flex' : 'hidden md:flex'
           } w-full ${
             sidebarCollapsed ? 'md:w-[58px] md:px-2' : 'md:w-[240px] md:px-3'
-          } px-3 py-3.5 shrink-0 bg-[#EBEBEB] flex-col justify-between border-b md:border-b-0 border-[#DCDCDC] md:sticky md:top-0 md:h-[calc(100vh-56px)] md:overflow-y-auto transition-[width,padding] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]`}
+          } px-3 py-3.5 shrink-0 bg-[#EBEBEB] flex-col justify-between border-b md:border-b-0 border-[#DCDCDC] md:sticky md:top-0 md:h-[calc(100vh-56px)] md:overflow-y-auto overflow-x-hidden`}
         >
           <nav className="space-y-0.5">
             {/* Home */}
@@ -4935,18 +4948,14 @@ export function CmsPortal({
                 title={sidebarCollapsed ? 'Home' : undefined}
                 aria-label="Home"
                 onClick={() => navigateTo('overview', 'summary')}
-                className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] transition-colors cursor-pointer ${
-                  sidebarCollapsed ? 'md:justify-center md:px-0' : ''
-                } ${
+                className={`cms-sb-row w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] cursor-pointer ${
                   isHomeActive
                     ? 'bg-white text-[#1A1A1A] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
                     : 'text-[#303030] font-medium hover:bg-black/[0.05]'
                 }`}
               >
                 <Home className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
-                <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
-                  Home
-                </span>
+                <span className="cms-sb-label">Home</span>
               </button>
             )}
 
@@ -4954,9 +4963,7 @@ export function CmsPortal({
             {canViewOrders && (
               <div>
                 <div
-                  className={`w-full flex items-center rounded-[8px] transition-colors ${
-                    sidebarCollapsed ? 'md:justify-center' : ''
-                  } ${
+                  className={`cms-sb-row w-full flex items-center rounded-[8px] ${
                     isOrdersActive
                       ? 'bg-white text-[#1A1A1A] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
                       : 'text-[#303030] hover:bg-black/[0.05]'
@@ -4968,14 +4975,12 @@ export function CmsPortal({
                     title={sidebarCollapsed ? 'Orders' : undefined}
                     aria-label="Orders"
                     onClick={() => navigateTo('commerce', 'orders')}
-                    className={`flex-1 min-w-0 flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] cursor-pointer text-left ${
-                      sidebarCollapsed ? 'md:justify-center md:px-0' : ''
-                    } ${isOrdersActive ? 'font-semibold' : 'font-medium'}`}
+                    className={`cms-sb-row flex-1 min-w-0 flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] cursor-pointer text-left ${
+                      isOrdersActive ? 'font-semibold' : 'font-medium'
+                    }`}
                   >
                     <Package className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
-                    <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
-                      Orders
-                    </span>
+                    <span className="cms-sb-label">Orders</span>
                   </button>
                   <button
                     type="button"
@@ -4992,48 +4997,59 @@ export function CmsPortal({
                         toggleSidebarGroupExpanded(prev, 'orders')
                       )
                     }
-                    className={`${
-                      sidebarCollapsed ? 'md:hidden ' : ''
-                    }mr-1 w-6 h-6 rounded-[6px] flex items-center justify-center text-[#616161] hover:text-[#1A1A1A] hover:bg-black/[0.06] shrink-0 cursor-pointer transition-colors`}
+                    className="cms-sb-toggle mr-1 w-6 h-6 rounded-[6px] flex items-center justify-center text-[#616161] hover:text-[#1A1A1A] hover:bg-black/[0.06] shrink-0 cursor-pointer"
                   >
-                    {expandedSidebarGroups.orders ? (
-                      <Minus className="w-3.5 h-3.5" />
-                    ) : (
-                      <Plus className="w-3.5 h-3.5" />
-                    )}
+                    <span
+                      className={`cms-sb-submenu-chevron inline-flex ${
+                        expandedSidebarGroups.orders ? 'rotate-180' : 'rotate-0'
+                      }`}
+                    >
+                      {expandedSidebarGroups.orders ? (
+                        <Minus className="w-3.5 h-3.5" />
+                      ) : (
+                        <Plus className="w-3.5 h-3.5" />
+                      )}
+                    </span>
                   </button>
                 </div>
 
-                {expandedSidebarGroups.orders && (
-                  <div
-                    data-testid="sidebar-submenu-orders"
-                    className={`${
-                      sidebarCollapsed ? 'md:hidden ' : ''
-                    }mt-0.5 pl-8 pr-1 space-y-0.5`}
-                  >
-                    {(
-                      [
-                        { id: 'orders', label: 'All Orders' },
-                        { id: 'drafts', label: 'Drafts' },
-                        { id: 'shipping-labels', label: 'Shipping labels' },
-                      ] as const
-                    ).map((child) => (
-                      <button
-                        key={child.id}
-                        type="button"
-                        data-testid={`sidebar-subtab-${child.id}`}
-                        onClick={() => navigateTo('commerce', child.id)}
-                        className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                          activeModule === 'commerce' && activeSubtab === child.id
-                            ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
-                            : 'text-[#616161] hover:text-[#1A1A1A]'
-                        }`}
-                      >
-                        {child.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <AnimatePresence initial={false}>
+                  {expandedSidebarGroups.orders && !sidebarCollapsed && (
+                    <motion.div
+                      key="submenu-orders"
+                      data-testid="sidebar-submenu-orders"
+                      initial={prefersReducedMotion ? false : { height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={prefersReducedMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+                      transition={{ duration: 0.22, ease: SELVO_EASE }}
+                      className="overflow-hidden"
+                    >
+                      <div className="mt-0.5 pl-8 pr-1 space-y-0.5">
+                        {(
+                          [
+                            { id: 'orders', label: 'All Orders' },
+                            { id: 'drafts', label: 'Drafts' },
+                            { id: 'shipping-labels', label: 'Shipping labels' },
+                          ] as const
+                        ).map((child) => (
+                          <button
+                            key={child.id}
+                            type="button"
+                            data-testid={`sidebar-subtab-${child.id}`}
+                            onClick={() => navigateTo('commerce', child.id)}
+                            className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                              activeModule === 'commerce' && activeSubtab === child.id
+                                ? 'text-[#1A1A1A] font-semibold bg-black/[0.04]'
+                                : 'text-[#616161] hover:text-[#1A1A1A]'
+                            }`}
+                          >
+                            {child.label}
+                          </button>
+                        ))}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             )}
 
@@ -5041,9 +5057,7 @@ export function CmsPortal({
             {canViewProducts && (
               <div>
                 <div
-                  className={`w-full flex items-center rounded-[8px] transition-colors ${
-                    sidebarCollapsed ? 'md:justify-center' : ''
-                  } ${
+                  className={`cms-sb-row w-full flex items-center rounded-[8px] ${
                     isProductsActive
                       ? 'bg-white text-[#1A1A1A] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
                       : 'text-[#303030] hover:bg-black/[0.05]'
@@ -5055,14 +5069,12 @@ export function CmsPortal({
                     title={sidebarCollapsed ? 'Products' : undefined}
                     aria-label="Products"
                     onClick={() => navigateTo('commerce', 'catalog')}
-                    className={`flex-1 min-w-0 flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] cursor-pointer text-left ${
-                      sidebarCollapsed ? 'md:justify-center md:px-0' : ''
-                    } ${isProductsActive ? 'font-semibold' : 'font-medium'}`}
+                    className={`cms-sb-row flex-1 min-w-0 flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] cursor-pointer text-left ${
+                      isProductsActive ? 'font-semibold' : 'font-medium'
+                    }`}
                   >
                     <Tag className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
-                    <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
-                      Products
-                    </span>
+                    <span className="cms-sb-label">Products</span>
                   </button>
                   <button
                     type="button"
@@ -5081,86 +5093,97 @@ export function CmsPortal({
                         toggleSidebarGroupExpanded(prev, 'products')
                       )
                     }
-                    className={`${
-                      sidebarCollapsed ? 'md:hidden ' : ''
-                    }mr-1 w-6 h-6 rounded-[6px] flex items-center justify-center text-[#616161] hover:text-[#1A1A1A] hover:bg-black/[0.06] shrink-0 cursor-pointer transition-colors`}
+                    className="cms-sb-toggle mr-1 w-6 h-6 rounded-[6px] flex items-center justify-center text-[#616161] hover:text-[#1A1A1A] hover:bg-black/[0.06] shrink-0 cursor-pointer"
                   >
-                    {expandedSidebarGroups.products ? (
-                      <Minus className="w-3.5 h-3.5" />
-                    ) : (
-                      <Plus className="w-3.5 h-3.5" />
-                    )}
+                    <span
+                      className={`cms-sb-submenu-chevron inline-flex ${
+                        expandedSidebarGroups.products ? 'rotate-180' : 'rotate-0'
+                      }`}
+                    >
+                      {expandedSidebarGroups.products ? (
+                        <Minus className="w-3.5 h-3.5" />
+                      ) : (
+                        <Plus className="w-3.5 h-3.5" />
+                      )}
+                    </span>
                   </button>
                 </div>
 
-                {expandedSidebarGroups.products && (
-                  <div
-                    data-testid="sidebar-submenu-products"
-                    className={`${
-                      sidebarCollapsed ? 'md:hidden ' : ''
-                    }mt-0.5 pl-8 pr-1 space-y-0.5`}
-                  >
-                    <button
-                      type="button"
-                      data-testid="sidebar-nav-all-product"
-                      onClick={() => {
-                        navigateTo('commerce', 'catalog');
-                        setEditingCardId(null);
-                        setLastAddedProductId(null);
-                      }}
-                      className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                        activeModule === 'commerce' &&
-                        (activeSubtab === 'catalog' || Boolean(activeProductForEditor))
-                          ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
-                          : 'text-[#616161] hover:text-[#1A1A1A]'
-                      }`}
+                <AnimatePresence initial={false}>
+                  {expandedSidebarGroups.products && !sidebarCollapsed && (
+                    <motion.div
+                      key="submenu-products"
+                      data-testid="sidebar-submenu-products"
+                      initial={prefersReducedMotion ? false : { height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={prefersReducedMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+                      transition={{ duration: 0.22, ease: SELVO_EASE }}
+                      className="overflow-hidden"
                     >
-                      All Products
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="sidebar-nav-inventory"
-                      onClick={() => navigateTo('commerce', 'hubs')}
-                      className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                        activeModule === 'commerce' &&
-                        activeSubtab === 'hubs' &&
-                        !activeProductForEditor
-                          ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
-                          : 'text-[#616161] hover:text-[#1A1A1A]'
-                      }`}
-                    >
-                      Inventory and Hubs
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="sidebar-nav-purchase-orders"
-                      onClick={() => navigateTo('commerce', 'purchase-orders')}
-                      className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                        activeModule === 'commerce' &&
-                        activeSubtab === 'purchase-orders' &&
-                        !activeProductForEditor
-                          ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
-                          : 'text-[#616161] hover:text-[#1A1A1A]'
-                      }`}
-                    >
-                      Purchase Order
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="sidebar-nav-transfers"
-                      onClick={() => navigateTo('commerce', 'transfers')}
-                      className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                        activeModule === 'commerce' &&
-                        activeSubtab === 'transfers' &&
-                        !activeProductForEditor
-                          ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
-                          : 'text-[#616161] hover:text-[#1A1A1A]'
-                      }`}
-                    >
-                      Transfer Products
-                    </button>
-                  </div>
-                )}
+                      <div className="mt-0.5 pl-8 pr-1 space-y-0.5">
+                        <button
+                          type="button"
+                          data-testid="sidebar-nav-all-product"
+                          onClick={() => {
+                            navigateTo('commerce', 'catalog');
+                            setEditingCardId(null);
+                            setLastAddedProductId(null);
+                          }}
+                          className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                            activeModule === 'commerce' &&
+                            (activeSubtab === 'catalog' || Boolean(activeProductForEditor))
+                              ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
+                              : 'text-[#616161] hover:text-[#1A1A1A]'
+                          }`}
+                        >
+                          All Products
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="sidebar-nav-inventory"
+                          onClick={() => navigateTo('commerce', 'hubs')}
+                          className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                            activeModule === 'commerce' &&
+                            activeSubtab === 'hubs' &&
+                            !activeProductForEditor
+                              ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
+                              : 'text-[#616161] hover:text-[#1A1A1A]'
+                          }`}
+                        >
+                          Inventory and Hubs
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="sidebar-nav-purchase-orders"
+                          onClick={() => navigateTo('commerce', 'purchase-orders')}
+                          className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                            activeModule === 'commerce' &&
+                            activeSubtab === 'purchase-orders' &&
+                            !activeProductForEditor
+                              ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
+                              : 'text-[#616161] hover:text-[#1A1A1A]'
+                          }`}
+                        >
+                          Purchase Order
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="sidebar-nav-transfers"
+                          onClick={() => navigateTo('commerce', 'transfers')}
+                          className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                            activeModule === 'commerce' &&
+                            activeSubtab === 'transfers' &&
+                            !activeProductForEditor
+                              ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
+                              : 'text-[#616161] hover:text-[#1A1A1A]'
+                          }`}
+                        >
+                          Transfer Products
+                        </button>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             )}
 
@@ -5168,9 +5191,7 @@ export function CmsPortal({
             {canViewPeopleGroup && (
               <div>
                 <div
-                  className={`w-full flex items-center rounded-[8px] transition-colors ${
-                    sidebarCollapsed ? 'md:justify-center' : ''
-                  } ${
+                  className={`cms-sb-row w-full flex items-center rounded-[8px] ${
                     isPeopleActive
                       ? 'bg-white text-[#1A1A1A] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
                       : 'text-[#303030] hover:bg-black/[0.05]'
@@ -5187,14 +5208,12 @@ export function CmsPortal({
                         canViewCustomerInfo ? 'customers' : 'team-roles'
                       )
                     }
-                    className={`flex-1 min-w-0 flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] cursor-pointer text-left ${
-                      sidebarCollapsed ? 'md:justify-center md:px-0' : ''
-                    } ${isPeopleActive ? 'font-semibold' : 'font-medium'}`}
+                    className={`cms-sb-row flex-1 min-w-0 flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] cursor-pointer text-left ${
+                      isPeopleActive ? 'font-semibold' : 'font-medium'
+                    }`}
                   >
                     <Users className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
-                    <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
-                      People
-                    </span>
+                    <span className="cms-sb-label">People</span>
                   </button>
                   <button
                     type="button"
@@ -5211,55 +5230,66 @@ export function CmsPortal({
                         toggleSidebarGroupExpanded(prev, 'people')
                       )
                     }
-                    className={`${
-                      sidebarCollapsed ? 'md:hidden ' : ''
-                    }mr-1 w-6 h-6 rounded-[6px] flex items-center justify-center text-[#616161] hover:text-[#1A1A1A] hover:bg-black/[0.06] shrink-0 cursor-pointer transition-colors`}
+                    className="cms-sb-toggle mr-1 w-6 h-6 rounded-[6px] flex items-center justify-center text-[#616161] hover:text-[#1A1A1A] hover:bg-black/[0.06] shrink-0 cursor-pointer"
                   >
-                    {expandedSidebarGroups.people ? (
-                      <Minus className="w-3.5 h-3.5" />
-                    ) : (
-                      <Plus className="w-3.5 h-3.5" />
-                    )}
+                    <span
+                      className={`cms-sb-submenu-chevron inline-flex ${
+                        expandedSidebarGroups.people ? 'rotate-180' : 'rotate-0'
+                      }`}
+                    >
+                      {expandedSidebarGroups.people ? (
+                        <Minus className="w-3.5 h-3.5" />
+                      ) : (
+                        <Plus className="w-3.5 h-3.5" />
+                      )}
+                    </span>
                   </button>
                 </div>
 
-                {expandedSidebarGroups.people && (
-                  <div
-                    data-testid="sidebar-submenu-people"
-                    className={`${
-                      sidebarCollapsed ? 'md:hidden ' : ''
-                    }mt-0.5 pl-8 pr-1 space-y-0.5`}
-                  >
-                    {canViewCustomerInfo && (
-                      <button
-                        type="button"
-                        data-testid="sidebar-nav-customers"
-                        onClick={() => navigateTo('commerce', 'customers')}
-                        className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                          activeModule === 'commerce' && activeSubtab === 'customers'
-                            ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
-                            : 'text-[#616161] hover:text-[#1A1A1A]'
-                        }`}
-                      >
-                        Customer Info
-                      </button>
-                    )}
-                    {isOwnerRole && (
-                      <button
-                        type="button"
-                        data-testid="sidebar-nav-team-roles"
-                        onClick={() => navigateTo('commerce', 'team-roles')}
-                        className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                          activeModule === 'commerce' && activeSubtab === 'team-roles'
-                            ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
-                            : 'text-[#616161] hover:text-[#1A1A1A]'
-                        }`}
-                      >
-                        Team &amp; Roles
-                      </button>
-                    )}
-                  </div>
-                )}
+                <AnimatePresence initial={false}>
+                  {expandedSidebarGroups.people && !sidebarCollapsed && (
+                    <motion.div
+                      key="submenu-people"
+                      data-testid="sidebar-submenu-people"
+                      initial={prefersReducedMotion ? false : { height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={prefersReducedMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+                      transition={{ duration: 0.22, ease: SELVO_EASE }}
+                      className="overflow-hidden"
+                    >
+                      <div className="mt-0.5 pl-8 pr-1 space-y-0.5">
+                        {canViewCustomerInfo && (
+                          <button
+                            type="button"
+                            data-testid="sidebar-nav-customers"
+                            onClick={() => navigateTo('commerce', 'customers')}
+                            className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                              activeModule === 'commerce' && activeSubtab === 'customers'
+                                ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
+                                : 'text-[#616161] hover:text-[#1A1A1A]'
+                            }`}
+                          >
+                            Customer Info
+                          </button>
+                        )}
+                        {isOwnerRole && (
+                          <button
+                            type="button"
+                            data-testid="sidebar-nav-team-roles"
+                            onClick={() => navigateTo('commerce', 'team-roles')}
+                            className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                              activeModule === 'commerce' && activeSubtab === 'team-roles'
+                                ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
+                                : 'text-[#616161] hover:text-[#1A1A1A]'
+                            }`}
+                          >
+                            Team &amp; Roles
+                          </button>
+                        )}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             )}
 
@@ -5267,9 +5297,7 @@ export function CmsPortal({
             {canViewPromotions && (
               <div>
                 <div
-                  className={`w-full flex items-center rounded-[8px] transition-colors ${
-                    sidebarCollapsed ? 'md:justify-center' : ''
-                  } ${
+                  className={`cms-sb-row w-full flex items-center rounded-[8px] ${
                     isPromotionsActive
                       ? 'bg-white text-[#1A1A1A] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
                       : 'text-[#303030] hover:bg-black/[0.05]'
@@ -5281,14 +5309,12 @@ export function CmsPortal({
                     title={sidebarCollapsed ? 'Promotions' : undefined}
                     aria-label="Promotions"
                     onClick={() => navigateTo('commerce', 'discounts')}
-                    className={`flex-1 min-w-0 flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] cursor-pointer text-left ${
-                      sidebarCollapsed ? 'md:justify-center md:px-0' : ''
-                    } ${isPromotionsActive ? 'font-semibold' : 'font-medium'}`}
+                    className={`cms-sb-row flex-1 min-w-0 flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] cursor-pointer text-left ${
+                      isPromotionsActive ? 'font-semibold' : 'font-medium'
+                    }`}
                   >
                     <Percent className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
-                    <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
-                      Promotions
-                    </span>
+                    <span className="cms-sb-label">Promotions</span>
                   </button>
                   <button
                     type="button"
@@ -5309,49 +5335,60 @@ export function CmsPortal({
                         toggleSidebarGroupExpanded(prev, 'promotions')
                       )
                     }
-                    className={`${
-                      sidebarCollapsed ? 'md:hidden ' : ''
-                    }mr-1 w-6 h-6 rounded-[6px] flex items-center justify-center text-[#616161] hover:text-[#1A1A1A] hover:bg-black/[0.06] shrink-0 cursor-pointer transition-colors`}
+                    className="cms-sb-toggle mr-1 w-6 h-6 rounded-[6px] flex items-center justify-center text-[#616161] hover:text-[#1A1A1A] hover:bg-black/[0.06] shrink-0 cursor-pointer"
                   >
-                    {expandedSidebarGroups.promotions ? (
-                      <Minus className="w-3.5 h-3.5" />
-                    ) : (
-                      <Plus className="w-3.5 h-3.5" />
-                    )}
+                    <span
+                      className={`cms-sb-submenu-chevron inline-flex ${
+                        expandedSidebarGroups.promotions ? 'rotate-180' : 'rotate-0'
+                      }`}
+                    >
+                      {expandedSidebarGroups.promotions ? (
+                        <Minus className="w-3.5 h-3.5" />
+                      ) : (
+                        <Plus className="w-3.5 h-3.5" />
+                      )}
+                    </span>
                   </button>
                 </div>
 
-                {expandedSidebarGroups.promotions && (
-                  <div
-                    data-testid="sidebar-submenu-promotions"
-                    className={`${
-                      sidebarCollapsed ? 'md:hidden ' : ''
-                    }mt-0.5 pl-8 pr-1 space-y-0.5`}
-                  >
-                    {(
-                      [
-                        { id: 'discounts', label: 'Discounts' },
-                        { id: 'coupons', label: 'Coupons' },
-                        { id: 'bundles', label: 'Bundles & Combos' },
-                        { id: 'flash-campaigns', label: 'Flash Campaigns' },
-                      ] as const
-                    ).map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        data-testid={`sidebar-subtab-${item.id}`}
-                        onClick={() => navigateTo('commerce', item.id)}
-                        className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                          activeModule === 'commerce' && activeSubtab === item.id
-                            ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
-                            : 'text-[#616161] hover:text-[#1A1A1A]'
-                        }`}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <AnimatePresence initial={false}>
+                  {expandedSidebarGroups.promotions && !sidebarCollapsed && (
+                    <motion.div
+                      key="submenu-promotions"
+                      data-testid="sidebar-submenu-promotions"
+                      initial={prefersReducedMotion ? false : { height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={prefersReducedMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+                      transition={{ duration: 0.22, ease: SELVO_EASE }}
+                      className="overflow-hidden"
+                    >
+                      <div className="mt-0.5 pl-8 pr-1 space-y-0.5">
+                        {(
+                          [
+                            { id: 'discounts', label: 'Discounts' },
+                            { id: 'coupons', label: 'Coupons' },
+                            { id: 'bundles', label: 'Bundles & Combos' },
+                            { id: 'flash-campaigns', label: 'Flash Campaigns' },
+                          ] as const
+                        ).map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            data-testid={`sidebar-subtab-${item.id}`}
+                            onClick={() => navigateTo('commerce', item.id)}
+                            className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                              activeModule === 'commerce' && activeSubtab === item.id
+                                ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
+                                : 'text-[#616161] hover:text-[#1A1A1A]'
+                            }`}
+                          >
+                            {item.label}
+                          </button>
+                        ))}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             )}
 
@@ -5363,18 +5400,14 @@ export function CmsPortal({
                 title={sidebarCollapsed ? 'Analytics' : undefined}
                 aria-label="Analytics"
                 onClick={() => navigateTo('overview', 'analytics')}
-                className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] transition-colors cursor-pointer ${
-                  sidebarCollapsed ? 'md:justify-center md:px-0' : ''
-                } ${
+                className={`cms-sb-row w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] cursor-pointer ${
                   isAnalyticsActive
                     ? 'bg-white text-[#1A1A1A] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
                     : 'text-[#303030] font-medium hover:bg-black/[0.05]'
                 }`}
               >
                 <LineChart className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
-                <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
-                  Analytics
-                </span>
+                <span className="cms-sb-label">Analytics</span>
               </button>
             )}
 
@@ -5382,9 +5415,7 @@ export function CmsPortal({
             {canViewLogistics && (
               <div>
                 <div
-                  className={`w-full flex items-center rounded-[8px] transition-colors ${
-                    sidebarCollapsed ? 'md:justify-center' : ''
-                  } ${
+                  className={`cms-sb-row w-full flex items-center rounded-[8px] ${
                     isLogisticsActive
                       ? 'bg-white text-[#1A1A1A] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
                       : 'text-[#303030] hover:bg-black/[0.05]'
@@ -5396,14 +5427,12 @@ export function CmsPortal({
                     title={sidebarCollapsed ? 'Logistics' : undefined}
                     aria-label="Logistics"
                     onClick={() => navigateTo('commerce', 'pathao-courier')}
-                    className={`flex-1 min-w-0 flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] cursor-pointer text-left ${
-                      sidebarCollapsed ? 'md:justify-center md:px-0' : ''
-                    } ${isLogisticsActive ? 'font-semibold' : 'font-medium'}`}
+                    className={`cms-sb-row flex-1 min-w-0 flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] cursor-pointer text-left ${
+                      isLogisticsActive ? 'font-semibold' : 'font-medium'
+                    }`}
                   >
                     <Truck className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
-                    <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
-                      Logistics
-                    </span>
+                    <span className="cms-sb-label">Logistics</span>
                   </button>
                   <button
                     type="button"
@@ -5424,63 +5453,68 @@ export function CmsPortal({
                         toggleSidebarGroupExpanded(prev, 'logistics')
                       )
                     }
-                    className={`${
-                      sidebarCollapsed ? 'md:hidden ' : ''
-                    }mr-1 w-6 h-6 rounded-[6px] flex items-center justify-center text-[#616161] hover:text-[#1A1A1A] hover:bg-black/[0.06] shrink-0 cursor-pointer transition-colors`}
+                    className="cms-sb-toggle mr-1 w-6 h-6 rounded-[6px] flex items-center justify-center text-[#616161] hover:text-[#1A1A1A] hover:bg-black/[0.06] shrink-0 cursor-pointer"
                   >
-                    {expandedSidebarGroups.logistics ? (
-                      <Minus className="w-3.5 h-3.5" />
-                    ) : (
-                      <Plus className="w-3.5 h-3.5" />
-                    )}
+                    <span
+                      className={`cms-sb-submenu-chevron inline-flex ${
+                        expandedSidebarGroups.logistics ? 'rotate-180' : 'rotate-0'
+                      }`}
+                    >
+                      {expandedSidebarGroups.logistics ? (
+                        <Minus className="w-3.5 h-3.5" />
+                      ) : (
+                        <Plus className="w-3.5 h-3.5" />
+                      )}
+                    </span>
                   </button>
                 </div>
 
-                {expandedSidebarGroups.logistics && (
-                  <div
-                    data-testid="sidebar-submenu-logistics"
-                    className={`${
-                      sidebarCollapsed ? 'md:hidden ' : ''
-                    }mt-0.5 pl-8 pr-1 space-y-0.5`}
-                  >
-                    {(
-                      [
-                        { id: 'pathao-courier', label: 'Pathao Courier' },
-                        { id: 'redx-courier', label: 'RedX Courier' },
-                      ] as const
-                    ).map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        data-testid={`sidebar-subtab-${item.id}`}
-                        onClick={() => navigateTo('commerce', item.id)}
-                        className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
-                          activeModule === 'commerce' && activeSubtab === item.id
-                            ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
-                            : 'text-[#616161] hover:text-[#1A1A1A]'
-                        }`}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <AnimatePresence initial={false}>
+                  {expandedSidebarGroups.logistics && !sidebarCollapsed && (
+                    <motion.div
+                      key="submenu-logistics"
+                      data-testid="sidebar-submenu-logistics"
+                      initial={prefersReducedMotion ? false : { height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={prefersReducedMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+                      transition={{ duration: 0.22, ease: SELVO_EASE }}
+                      className="overflow-hidden"
+                    >
+                      <div className="mt-0.5 pl-8 pr-1 space-y-0.5">
+                        {(
+                          [
+                            { id: 'pathao-courier', label: 'Pathao Courier' },
+                            { id: 'redx-courier', label: 'RedX Courier' },
+                          ] as const
+                        ).map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            data-testid={`sidebar-subtab-${item.id}`}
+                            onClick={() => navigateTo('commerce', item.id)}
+                            className={`w-full text-left px-2 py-1 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
+                              activeModule === 'commerce' && activeSubtab === item.id
+                                ? 'text-[#1A1A1A] font-semibold bg-black/[0.05]'
+                                : 'text-[#616161] hover:text-[#1A1A1A]'
+                            }`}
+                          >
+                            {item.label}
+                          </button>
+                        ))}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             )}
 
             {/* Sales channels section (Matches Shopify sidebar) */}
             {canViewSalesChannels && (
               <div className="pt-4">
-                {sidebarCollapsed && (
-                  <div className="hidden md:block mb-2 border-t border-[#DCDCDC]" />
-                )}
-                <div
-                  className={`${
-                    sidebarCollapsed ? 'md:hidden ' : ''
-                  }px-2.5 py-1 flex items-center justify-between text-[11.5px] font-medium text-[#616161]`}
-                >
-                  <span>Sales channels</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-[#8A8A8A]" />
+                <div className="cms-sb-collapsed-divider hidden md:block border-t border-[#DCDCDC]" />
+                <div className="cms-sb-section-head px-2.5 py-1 flex items-center justify-between text-[11.5px] font-medium text-[#616161]">
+                  <span className="truncate whitespace-nowrap">Sales channels</span>
+                  <ChevronRight className="w-3.5 h-3.5 text-[#8A8A8A] shrink-0" />
                 </div>
                 <div className="mt-0.5 space-y-0.5">
                   <a
@@ -5490,14 +5524,10 @@ export function CmsPortal({
                     data-testid="sidebar-online-store-link"
                     title={sidebarCollapsed ? 'Online Store' : undefined}
                     aria-label="Online Store (opens in a new tab)"
-                    className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] font-medium text-[#303030] hover:bg-black/[0.05] transition-colors cursor-pointer ${
-                      sidebarCollapsed ? 'md:justify-center md:px-0' : ''
-                    }`}
+                    className="cms-sb-row w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-[8px] text-[13px] font-medium text-[#303030] hover:bg-black/[0.05] transition-colors cursor-pointer"
                   >
                     <Store className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
-                    <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
-                      Online Store
-                    </span>
+                    <span className="cms-sb-label">Online Store</span>
                   </a>
                 </div>
               </div>
@@ -5513,35 +5543,25 @@ export function CmsPortal({
                 title={sidebarCollapsed ? 'Settings' : undefined}
                 aria-label="Settings"
                 onClick={() => navigateTo('system', 'store-settings')}
-                className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[8px] text-[13px] transition-colors cursor-pointer relative ${
-                  sidebarCollapsed ? 'md:justify-center md:px-0' : ''
-                } ${
+                className={`cms-sb-row w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[8px] text-[13px] cursor-pointer relative ${
                   isSettingsActive
                     ? 'bg-white text-[#1A1A1A] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
                     : 'text-[#303030] font-medium hover:bg-black/[0.05]'
                 }`}
               >
-                <span className="flex items-center gap-2.5 min-w-0">
+                <span className="cms-sb-row flex items-center gap-2.5 min-w-0">
                   <Settings className="w-4 h-4 shrink-0 text-[#4A4A4A]" />
-                  <span className={sidebarCollapsed ? 'md:hidden truncate' : 'truncate'}>
-                    Settings
-                  </span>
+                  <span className="cms-sb-label">Settings</span>
                 </span>
                 {hasUnsavedChanges && (
                   <>
-                    <span
-                      className={`${
-                        sidebarCollapsed ? 'md:hidden ' : ''
-                      }px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-semibold leading-none`}
-                    >
+                    <span className="cms-sb-badge px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-semibold leading-none whitespace-nowrap">
                       Draft
                     </span>
-                    {sidebarCollapsed && (
-                      <span
-                        aria-hidden="true"
-                        className="hidden md:block w-2 h-2 rounded-full bg-amber-500 absolute top-1.5 right-1.5"
-                      />
-                    )}
+                    <span
+                      aria-hidden="true"
+                      className="cms-sb-icon-dot hidden md:block w-2 h-2 rounded-full bg-amber-500 absolute top-1.5 right-1.5"
+                    />
                   </>
                 )}
               </button>
@@ -5552,61 +5572,82 @@ export function CmsPortal({
         {/* Main Workspace Canvas (#F1F1F1 with rounded-tl-[12px] meeting #1A1A1A header) */}
         <main className="flex-1 min-w-0 bg-[#F1F1F1] md:rounded-tl-[12px] overflow-y-auto px-4 sm:px-7 py-5 sm:py-6 space-y-5">
           {/* Active Manager Mode & Permission Banner */}
-          {activeRole === 'manager' && (
-            <div
-              data-testid="manager-mode-banner"
-              className="rounded-[12px] border border-[#D3E3FD] bg-[#F0F6FF] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px]"
-            >
-              <div className="flex items-center gap-2 min-w-0 text-[#1A1A1A]">
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#E8F2FF] text-[#005BD3] text-[11px] font-semibold shrink-0">
-                  {isReadOnlyAccess ? '• View only' : '• Manager active'}
-                </span>
-                <span className="truncate text-[#303030]">
-                  {isRealOwner ? 'Previewing as ' : 'Signed in as '}
-                  <strong>
-                    {isRealOwner
-                      ? 'Manager'
-                      : sessionName?.trim() || adminEmail || 'Manager'}
-                  </strong>{' '}
-                  ({isReadOnlyAccess ? 'read-only access in this area' : 'edit access enabled'}).
-                </span>
-              </div>
-              {isRealOwner && (
-                <button
-                  type="button"
-                  data-testid="exit-manager-preview-btn"
-                  onClick={() => handleSwitchActiveRole('owner')}
-                  className="h-7 px-3 rounded-[7px] bg-[#1A1A1A] hover:bg-[#303030] text-white text-[11.5px] font-medium whitespace-nowrap cursor-pointer"
-                >
-                  Switch back to Admin
-                </button>
-              )}
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {activeRole === 'manager' && (
+              <motion.div
+                key="manager-mode-banner"
+                data-testid="manager-mode-banner"
+                initial={prefersReducedMotion ? false : { opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                transition={{ duration: 0.2, ease: SELVO_EASE }}
+                className="rounded-[12px] border border-[#D3E3FD] bg-[#F0F6FF] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px]"
+              >
+                <div className="flex items-center gap-2 min-w-0 text-[#1A1A1A]">
+                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#E8F2FF] text-[#005BD3] text-[11px] font-semibold shrink-0">
+                    {isReadOnlyAccess ? '• View only' : '• Manager active'}
+                  </span>
+                  <span className="truncate text-[#303030]">
+                    {isRealOwner ? 'Previewing as ' : 'Signed in as '}
+                    <strong>
+                      {isRealOwner
+                        ? 'Manager'
+                        : sessionName?.trim() || adminEmail || 'Manager'}
+                    </strong>{' '}
+                    ({isReadOnlyAccess ? 'read-only access in this area' : 'edit access enabled'}).
+                  </span>
+                </div>
+                {isRealOwner && (
+                  <button
+                    type="button"
+                    data-testid="exit-manager-preview-btn"
+                    onClick={() => handleSwitchActiveRole('owner')}
+                    className="h-7 px-3 rounded-[7px] bg-[#1A1A1A] hover:bg-[#303030] text-white text-[11.5px] font-medium whitespace-nowrap cursor-pointer"
+                  >
+                    Switch back to Admin
+                  </button>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {/* Status Notifications */}
-          {(importStatus || storageError) && (
-            <div className="flex flex-wrap items-center gap-2">
-              {importStatus && (
-                <span className="px-2.5 py-1 rounded-[8px] bg-[#E3F5EE] border border-[#B7E1D2] text-[#008060] text-[12px] font-medium">
-                  {importStatus}
-                </span>
-              )}
-              {storageError && (
-                <span className="px-2.5 py-1 rounded-[8px] bg-red-50 border border-red-200 text-red-700 text-[12px] font-medium">
-                  {storageError}
-                </span>
-              )}
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {(importStatus || storageError) && (
+              <motion.div
+                key="status-notifications"
+                initial={prefersReducedMotion ? false : { opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                transition={{ duration: 0.18, ease: SELVO_EASE }}
+                className="flex flex-wrap items-center gap-2"
+              >
+                {importStatus && (
+                  <span className="px-2.5 py-1 rounded-[8px] bg-[#E3F5EE] border border-[#B7E1D2] text-[#008060] text-[12px] font-medium">
+                    {importStatus}
+                  </span>
+                )}
+                {storageError && (
+                  <span className="px-2.5 py-1 rounded-[8px] bg-red-50 border border-red-200 text-red-700 text-[12px] font-medium">
+                    {storageError}
+                  </span>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {/* Global Publish Status Banner */}
-          {publishStatus.kind !== 'idle' &&
-            activeModule !== 'system' && (
-              <div
+          <AnimatePresence initial={false}>
+            {publishStatus.kind !== 'idle' && activeModule !== 'system' && (
+              <motion.div
+                key="topbar-publish-status"
                 role="status"
                 aria-live="polite"
                 data-testid="topbar-publish-status"
+                initial={prefersReducedMotion ? false : { opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                transition={{ duration: 0.2, ease: SELVO_EASE }}
                 className={`rounded-[12px] px-4 py-2.5 border text-[12.5px] flex flex-wrap items-center justify-between gap-2 ${
                   publishStatus.kind === 'loading'
                     ? 'bg-blue-50 border-blue-200 text-blue-900'
@@ -5658,9 +5699,23 @@ export function CmsPortal({
                     </button>
                   )}
                 </div>
-              </div>
+              </motion.div>
             )}
+          </AnimatePresence>
 
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={`${activeModule}:${activeSubtab}:${activeProductForEditor?.id ?? ''}:${
+                createOrderMode.active ? createOrderMode.draftId ?? 'new-order' : ''
+              }:${showSearchCardsOverride ? 'search' : ''}:${
+                effectiveAreaPermission === 'hidden' ? 'hidden' : 'view'
+              }`}
+              data-testid="cms-page-transition"
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+              transition={{ duration: 0.18, ease: SELVO_EASE }}
+            >
           {effectiveAreaPermission === 'hidden' ? (
             <div
               data-testid="restricted-area-card"
@@ -6408,6 +6463,8 @@ export function CmsPortal({
               )}
             </div>
           )}
+            </motion.div>
+          </AnimatePresence>
         </main>
       </div>
 
@@ -6498,5 +6555,6 @@ export function CmsPortal({
         )}
       </AnimatePresence>
     </div>
+    </MotionConfig>
   );
 }

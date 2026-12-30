@@ -199,7 +199,7 @@ export function ShippingLabelModal({
       aria-modal="true"
       aria-label={`Shipping label ${label.labelId}`}
       data-testid="shipping-label-print-modal"
-      className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+      className="cms-modal-backdrop fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
       onClick={onClose}
     >
       <motion.div
@@ -386,7 +386,7 @@ export function PackingSlipsModal({
       aria-modal="true"
       aria-label="Packing slips preview"
       data-testid="packing-slips-modal"
-      className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+      className="cms-modal-backdrop fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
       onClick={onClose}
     >
       <motion.div

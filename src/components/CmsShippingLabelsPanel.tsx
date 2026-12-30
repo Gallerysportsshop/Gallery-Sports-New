@@ -551,12 +551,12 @@ export function CmsShippingLabelsPanel({
           role="dialog"
           aria-modal="true"
           aria-label="Shipping settings"
-          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+          className="cms-modal-backdrop fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
           onClick={() => setShowSettingsModal(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[460px] rounded-[14px] border border-[#E3E3E3] bg-white shadow-2xl overflow-hidden"
+            className="cms-modal-panel w-full max-w-[460px] rounded-[14px] border border-[#E3E3E3] bg-white shadow-2xl overflow-hidden"
           >
             <div className="px-5 py-3.5 border-b border-[#EAEAEA] flex items-center justify-between">
               <h2 className="text-[15px] font-semibold text-[#1A1A1A]">
@@ -714,12 +714,12 @@ export function CmsShippingLabelsPanel({
           role="dialog"
           aria-modal="true"
           aria-label="Create labels in bulk"
-          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+          className="cms-modal-backdrop fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
           onClick={() => setShowBulkModal(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[520px] rounded-[14px] border border-[#E3E3E3] bg-white shadow-2xl overflow-hidden"
+            className="cms-modal-panel w-full max-w-[520px] rounded-[14px] border border-[#E3E3E3] bg-white shadow-2xl overflow-hidden"
           >
             <div className="px-5 py-3.5 border-b border-[#EAEAEA] flex items-center justify-between">
               <h2 className="text-[15px] font-semibold text-[#1A1A1A]">

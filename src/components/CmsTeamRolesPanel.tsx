@@ -1313,12 +1313,12 @@ export function CmsTeamRolesPanel({
           role="dialog"
           aria-modal="true"
           aria-label="Reset team member password"
-          className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+          className="cms-modal-backdrop fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
         >
           <form
             onSubmit={handlePasswordResetSubmit}
             data-testid="team-reset-modal"
-            className="w-full max-w-[440px] rounded-[14px] border border-[#E3E3E3] bg-white shadow-[0_20px_50px_rgba(0,0,0,0.25)] overflow-hidden"
+            className="cms-modal-panel w-full max-w-[440px] rounded-[14px] border border-[#E3E3E3] bg-white shadow-[0_20px_50px_rgba(0,0,0,0.25)] overflow-hidden"
           >
             <div className="px-5 py-4 border-b border-[#EAEAEA] flex items-center justify-between gap-2">
               <div>

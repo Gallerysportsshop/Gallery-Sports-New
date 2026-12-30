@@ -1746,13 +1746,13 @@ export function CmsPromotionsPanel({
           aria-modal="true"
           aria-label="Automatic Discount Rule"
           data-testid="discount-editor-modal"
-          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+          className="cms-modal-backdrop fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
           onClick={() => setDiscountModalOpen(false)}
         >
           <form
             onSubmit={handleSaveDiscount}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[520px] max-h-[90vh] overflow-y-auto rounded-[14px] border border-[#E3E3E3] bg-white shadow-[0_24px_60px_rgba(0,0,0,0.22)] p-5 space-y-4"
+            className="cms-modal-panel w-full max-w-[520px] max-h-[90vh] overflow-y-auto rounded-[14px] border border-[#E3E3E3] bg-white shadow-[0_24px_60px_rgba(0,0,0,0.22)] p-5 space-y-4"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-[16px] font-semibold text-[#1A1A1A]">
@@ -1954,13 +1954,13 @@ export function CmsPromotionsPanel({
           aria-modal="true"
           aria-label="Coupon Rule"
           data-testid="coupon-editor-modal"
-          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+          className="cms-modal-backdrop fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
           onClick={() => setCouponModalOpen(false)}
         >
           <form
             onSubmit={handleSaveCoupon}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[520px] max-h-[90vh] overflow-y-auto rounded-[14px] border border-[#E3E3E3] bg-white shadow-[0_24px_60px_rgba(0,0,0,0.22)] p-5 space-y-4"
+            className="cms-modal-panel w-full max-w-[520px] max-h-[90vh] overflow-y-auto rounded-[14px] border border-[#E3E3E3] bg-white shadow-[0_24px_60px_rgba(0,0,0,0.22)] p-5 space-y-4"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-[16px] font-semibold text-[#1A1A1A]">
@@ -2133,13 +2133,13 @@ export function CmsPromotionsPanel({
           aria-modal="true"
           aria-label="Bundle Combo"
           data-testid="bundle-editor-modal"
-          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+          className="cms-modal-backdrop fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
           onClick={() => setBundleModalOpen(false)}
         >
           <form
             onSubmit={handleSaveBundle}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[540px] max-h-[90vh] overflow-y-auto rounded-[14px] border border-[#E3E3E3] bg-white shadow-[0_24px_60px_rgba(0,0,0,0.22)] p-5 space-y-4"
+            className="cms-modal-panel w-full max-w-[540px] max-h-[90vh] overflow-y-auto rounded-[14px] border border-[#E3E3E3] bg-white shadow-[0_24px_60px_rgba(0,0,0,0.22)] p-5 space-y-4"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-[16px] font-semibold text-[#1A1A1A]">
@@ -2293,13 +2293,13 @@ export function CmsPromotionsPanel({
           aria-modal="true"
           aria-label="Flash Campaign"
           data-testid="flash-editor-modal"
-          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+          className="cms-modal-backdrop fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
           onClick={() => setFlashModalOpen(false)}
         >
           <form
             onSubmit={handleSaveFlash}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[520px] max-h-[90vh] overflow-y-auto rounded-[14px] border border-[#E3E3E3] bg-white shadow-[0_24px_60px_rgba(0,0,0,0.22)] p-5 space-y-4"
+            className="cms-modal-panel w-full max-w-[520px] max-h-[90vh] overflow-y-auto rounded-[14px] border border-[#E3E3E3] bg-white shadow-[0_24px_60px_rgba(0,0,0,0.22)] p-5 space-y-4"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-[16px] font-semibold text-[#1A1A1A]">

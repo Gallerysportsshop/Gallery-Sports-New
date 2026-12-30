@@ -1,0 +1,267 @@
+/* Smooth motion system strictly scoped to the Admin Panel (/cms).
+ * Zero changes to layout, colors, fonts, spacing, components, or the storefront.
+ */
+
+@keyframes cms-row-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes cms-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes cms-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes cms-card-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* Smooth icon-bar <-> full-menu sidebar choreography (desktop md+) */
+[data-testid="cms-portal"] .cms-sb-aside {
+  will-change: width;
+  transition:
+    width 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-testid="cms-portal"] .cms-sb-header-slot {
+  transition: width 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-testid="cms-portal"] .cms-sb-row {
+  transition:
+    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    gap 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-testid="cms-portal"] .cms-sb-label {
+  display: inline-block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 180px;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    max-width 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease 40ms,
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-testid="cms-portal"] .cms-sb-toggle {
+  overflow: hidden;
+  max-width: 28px;
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    max-width 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease,
+    margin 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+[data-testid="cms-portal"] .cms-sb-section-head {
+  overflow: hidden;
+  max-height: 28px;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    max-height 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease,
+    padding 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-testid="cms-portal"] .cms-sb-collapsed-divider {
+  overflow: hidden;
+  max-height: 0;
+  opacity: 0;
+  margin-bottom: 0;
+  transition:
+    max-height 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease,
+    margin 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-testid="cms-portal"] .cms-sb-badge {
+  overflow: hidden;
+  max-width: 60px;
+  opacity: 1;
+  transition:
+    max-width 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 150ms ease,
+    padding 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-testid="cms-portal"] .cms-sb-icon-dot {
+  opacity: 0;
+  transform: scale(0.5);
+  pointer-events: none;
+  transition:
+    opacity 180ms ease,
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (min-width: 768px) {
+  [data-testid="cms-portal"] .cms-sb-aside[data-collapsed="true"] .cms-sb-label {
+    max-width: 0;
+    opacity: 0;
+    transform: translate3d(-6px, 0, 0);
+    pointer-events: none;
+    transition:
+      max-width 260ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 120ms ease,
+      transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  [data-testid="cms-portal"] .cms-sb-aside[data-collapsed="true"] .cms-sb-toggle {
+    max-width: 0;
+    opacity: 0;
+    margin-right: 0;
+    transform: scale(0.8);
+    pointer-events: none;
+  }
+
+  [data-testid="cms-portal"] .cms-sb-aside[data-collapsed="true"] .cms-sb-section-head {
+    max-height: 0;
+    opacity: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    transform: translate3d(-4px, 0, 0);
+    pointer-events: none;
+  }
+
+  [data-testid="cms-portal"] .cms-sb-aside[data-collapsed="true"] .cms-sb-collapsed-divider {
+    max-height: 9px;
+    opacity: 1;
+    margin-bottom: 8px;
+  }
+
+  [data-testid="cms-portal"] .cms-sb-aside[data-collapsed="true"] .cms-sb-badge {
+    max-width: 0;
+    opacity: 0;
+    padding-left: 0;
+    padding-right: 0;
+    border-width: 0;
+    pointer-events: none;
+  }
+
+  [data-testid="cms-portal"] .cms-sb-aside[data-collapsed="true"] .cms-sb-icon-dot {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  [data-testid="cms-portal"] .cms-sb-aside[data-collapsed="true"] .cms-sb-row {
+    gap: 0;
+    padding-left: 0;
+    padding-right: 0;
+    justify-content: center;
+  }
+}
+
+/* Smooth mobile sidebar icon rotation for + / - submenu toggles */
+[data-testid="cms-portal"] .cms-sb-submenu-chevron {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Subtle button hover/press feedback (admin panel only, no layout/color shifts) */
+[data-testid="cms-portal"] button:not(:disabled) {
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+  transition-duration: 160ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-testid="cms-portal"] button:not(:disabled):active {
+  transform: scale(0.98);
+}
+
+[data-testid="cms-portal"] [data-testid^="cms-card-"]:not(:disabled):active {
+  transform: scale(0.99);
+}
+
+/* Keep sidebar rows and nav toggle clicks tactile without jitter */
+[data-testid="cms-portal"] .cms-sb-aside button:not(:disabled):active {
+  transform: scale(0.985);
+}
+
+/* Gentle enter animation for table/list rows (stagger capped at first 10 rows for perf) */
+[data-testid="cms-portal"] main tbody tr {
+  animation: cms-row-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+[data-testid="cms-portal"] main tbody tr:nth-child(2) { animation-delay: 20ms; }
+[data-testid="cms-portal"] main tbody tr:nth-child(3) { animation-delay: 40ms; }
+[data-testid="cms-portal"] main tbody tr:nth-child(4) { animation-delay: 60ms; }
+[data-testid="cms-portal"] main tbody tr:nth-child(5) { animation-delay: 80ms; }
+[data-testid="cms-portal"] main tbody tr:nth-child(6) { animation-delay: 100ms; }
+[data-testid="cms-portal"] main tbody tr:nth-child(7) { animation-delay: 120ms; }
+[data-testid="cms-portal"] main tbody tr:nth-child(8) { animation-delay: 140ms; }
+[data-testid="cms-portal"] main tbody tr:nth-child(9) { animation-delay: 160ms; }
+[data-testid="cms-portal"] main tbody tr:nth-child(n + 10) { animation-delay: 180ms; }
+
+/* Smooth backdrop & panel entrance for admin modals without altering modal styling */
+[data-testid="cms-portal"] .cms-modal-backdrop {
+  animation: cms-backdrop-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+[data-testid="cms-portal"] .cms-modal-panel {
+  animation: cms-dialog-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Subtle polish on native select dropdowns and panel focus states */
+[data-testid="cms-portal"] select {
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+/* Strict reduced-motion compliance inside the admin panel */
+@media (prefers-reduced-motion: reduce) {
+  [data-testid="cms-portal"],
+  [data-testid="cms-portal"] *,
+  [data-testid="cms-portal"] *::before,
+  [data-testid="cms-portal"] *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+
+  [data-testid="cms-portal"] button:not(:disabled):active,
+  [data-testid="cms-portal"] [data-testid^="cms-card-"]:not(:disabled):active,
+  [data-testid="cms-portal"] .cms-sb-aside button:not(:disabled):active {
+    transform: none !important;
+  }
+}
