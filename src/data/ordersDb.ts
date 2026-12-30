@@ -3,6 +3,62 @@ import type { CustomerOrderRecord } from './orderStatusCore.ts';
 // Live customer orders database synced automatically from the server (when GITHUB_TOKEN & GITHUB_REPO are set).
 export const ORDERS_DB: CustomerOrderRecord[] = [
   {
+    "orderId": "GS-3TCE6",
+    "customerName": "TEST CUSTOMER - DO NOT DISPATCH",
+    "email": "test@example.com",
+    "phone": "01700000000",
+    "address": "Test address, Badda, Dhaka",
+    "area": "Middle Badda",
+    "zone": "Badda",
+    "city": "Dhaka",
+    "pathaoCityId": 1,
+    "pathaoZoneId": 30,
+    "pathaoAreaId": 17094,
+    "paymentMethod": "cod",
+    "items": [
+      {
+        "key": "custom-product-1796910941065__Standard",
+        "productId": "custom-product-1796910941065",
+        "name": "UNO Regular Edition Card Game",
+        "category": "outdoor",
+        "variant": "Standard",
+        "price": 100,
+        "image": "",
+        "quantity": 1
+      }
+    ],
+    "subtotal": 100,
+    "shipping": 60,
+    "shippingSource": "pathao-api",
+    "shippingWeightKg": 0.5,
+    "total": 160,
+    "placedAt": "Dec 30, 2026",
+    "status": "Order Placed",
+    "stageDates": {
+      "Order Placed": "Dec 30 Wednesday",
+      "Order Processing": "Dec 30 Wednesday",
+      "In Transit": "Dec 31 Thursday",
+      "Out For Delivery": "Dec 31 Thursday",
+      "Delivered": "Jan 1 Friday"
+    },
+    "estimatedDelivery": "Jan 1 Friday",
+    "updatedAt": "2026-12-30T09:24:52.885Z",
+    "channel": "Online Store",
+    "paymentStatus": "Pending",
+    "fulfillmentStatus": "Unfulfilled",
+    "deliveryMethod": "Pathao Express",
+    "clientRequestId": "chk_2275a9d8e2e447ec9fef4ea9cd27ab24",
+    "activityLog": [
+      {
+        "id": "created-GS-3TCE6",
+        "timestamp": "2026-12-30T09:24:52.885Z",
+        "actor": "Online Store",
+        "message": "Order #GS-3TCE6 created for TEST CUSTOMER - DO NOT DISPATCH.",
+        "tone": "neutral"
+      }
+    ]
+  },
+  {
     "orderId": "GS-CHK01",
     "customerName": "TEST CUSTOMER - DO NOT DISPATCH",
     "email": "test-preview@example.com",
