@@ -34,6 +34,7 @@ import {
   resolveOrderFulfillmentStatus,
   resolveOrderPaymentStatus,
 } from '../data/ordersWorkflowLogic';
+import type { ShopProduct } from '../data/shopData';
 import { extractSafeErrorMessage } from '../data/githubSync';
 import { CmsMetricCounter, SELVO_EASE } from './CmsMotionPrimitives';
 import { CmsOrderDetailSplitView } from './CmsOrderDetailSplitView';
@@ -42,6 +43,7 @@ import { PackingSlipsModal } from './CmsPrintableDocuments';
 interface CmsOrdersPanelProps {
   adminToken?: string;
   brandName?: string;
+  products?: readonly ShopProduct[];
   readOnly?: boolean;
   initialSelectedOrderId?: string | null;
   onClearInitialSelectedOrder?: () => void;
@@ -52,6 +54,7 @@ interface CmsOrdersPanelProps {
 export function CmsOrdersPanel({
   adminToken,
   brandName = 'Gallery Sports',
+  products,
   readOnly = false,
   initialSelectedOrderId,
   onClearInitialSelectedOrder,
@@ -523,6 +526,7 @@ export function CmsOrdersPanel({
       <CmsOrderDetailSplitView
         key={normalizeOrderId(selectedOrder.orderId)}
         order={selectedOrder}
+        products={products}
         adminToken={adminToken}
         autoSendWhatsApp
         readOnly={readOnly}

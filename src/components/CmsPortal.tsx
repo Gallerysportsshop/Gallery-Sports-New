@@ -5773,6 +5773,7 @@ export function CmsPortal({
             <CmsOrdersPanel
               adminToken={adminToken}
               brandName={content.global.brandName}
+              products={content.shopPage.products}
               readOnly={isReadOnlyAccess}
               initialSelectedOrderId={initialOrderDetailId}
               onClearInitialSelectedOrder={() => setInitialOrderDetailId(null)}

@@ -1594,7 +1594,8 @@ export function registerApiRoutes(
       res.status(400).json({ error: 'Coupon code is required.' });
       return;
     }
-    const email = typeof req.query.email === 'string' ? req.query.email.trim().toLowerCase() : '';
+    const rawQueryEmail = typeof req.query.email === 'string' ? req.query.email.trim().toLowerCase() : '';
+    const email = rawQueryEmail === 'null' ? '' : rawQueryEmail;
     const phone =
       typeof req.query.phone === 'string'
         ? req.query.phone.replace(/\D+/g, '').slice(-10)
@@ -1607,9 +1608,10 @@ export function registerApiRoutes(
       const orderCode = (order.couponCode ?? '').trim().toUpperCase().replace(/\s+/g, '');
       if (!orderCode || orderCode !== cleanCode) continue;
       totalUsed += 1;
-      const orderEmail = (order.email ?? '').trim().toLowerCase();
+      const rawOrderEmail = (order.email ?? '').trim().toLowerCase();
+      const orderEmail = rawOrderEmail === 'null' ? '' : rawOrderEmail;
       const orderPhone = (order.phone ?? '').replace(/\D+/g, '').slice(-10);
-      if ((email && orderEmail === email) || (phone.length >= 6 && orderPhone === phone)) {
+      if ((email && orderEmail && orderEmail === email) || (phone.length >= 6 && orderPhone === phone)) {
         customerUsed += 1;
       }
     }

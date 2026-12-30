@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   ArrowLeft,
@@ -25,9 +25,12 @@ import {
   ORDER_CHANNELS,
   type OrderChannel,
   type ShippingLabelSettings,
+  areAllCustomerFieldsFilled,
   calculateDraftTotals,
   formatBdt,
+  isNoEmailPlaceholder,
   isValidAdminBdPhone,
+  isValidAdminOptionalEmail,
   nextDraftNumber,
   suggestProductSkuForDraft,
 } from '../data/ordersWorkflowLogic';
@@ -93,6 +96,9 @@ export function CmsCreateOrderEditor({
   const [discountAmount, setDiscountAmount] = useState<number>(
     initialDraft?.discountAmount ?? 0
   );
+  const [discountInputText, setDiscountInputText] = useState<string>(() =>
+    initialDraft?.discountAmount ? String(initialDraft.discountAmount) : '0'
+  );
   const [shippingLabel, setShippingLabel] = useState(
     initialDraft?.shippingLabel ?? `Inside Dhaka (${formatBdt(shippingSettings.insideDhakaRate)})`
   );
@@ -141,6 +147,53 @@ export function CmsCreateOrderEditor({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [invoiceReadyUrl, setInvoiceReadyUrl] = useState<string | null>(null);
   const [draftSavedBanner, setDraftSavedBanner] = useState<string | null>(null);
+
+  type CustomerFieldKey = 'name' | 'phone' | 'email' | 'address' | 'city';
+  const catalogBoxRef = useRef<HTMLDivElement | null>(null);
+  const customerEditBoxRef = useRef<HTMLDivElement | null>(null);
+  const customerFieldRefs = {
+    name: useRef<HTMLInputElement | null>(null),
+    phone: useRef<HTMLInputElement | null>(null),
+    email: useRef<HTMLInputElement | null>(null),
+    address: useRef<HTMLInputElement | null>(null),
+    city: useRef<HTMLInputElement | null>(null),
+  };
+  const pendingFocusFieldRef = useRef<CustomerFieldKey | null>(null);
+
+  const reopenCustomerField = (field: CustomerFieldKey) => {
+    pendingFocusFieldRef.current = field;
+    setEditingCustomerFields(true);
+  };
+
+  useEffect(() => {
+    if (!editingCustomerFields) return;
+    const field = pendingFocusFieldRef.current;
+    if (!field) return;
+    pendingFocusFieldRef.current = null;
+    const target = customerFieldRefs[field].current;
+    if (target) {
+      target.focus();
+      target.select();
+    }
+  }, [editingCustomerFields]);
+
+  useEffect(() => {
+    if (!showCatalogPicker) return;
+    const handleOutside = (event: MouseEvent | TouchEvent) => {
+      if (
+        catalogBoxRef.current &&
+        !catalogBoxRef.current.contains(event.target as Node)
+      ) {
+        setShowCatalogPicker(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+    };
+  }, [showCatalogPicker]);
 
   useEffect(() => {
     if (!adminToken) return;
@@ -379,9 +432,9 @@ export function CmsCreateOrderEditor({
       setEditingCustomerFields(true);
       return;
     }
-    if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-      setErrorMsg('Please enter a valid email address or leave email blank.');
-      setEditingCustomerFields(true);
+    if (trimmedEmail && !isValidAdminOptionalEmail(trimmedEmail)) {
+      setErrorMsg('Please enter a valid email address, type "Null", or leave email blank.');
+      reopenCustomerField('email');
       return;
     }
     if (!address.trim()) {
@@ -518,37 +571,38 @@ export function CmsCreateOrderEditor({
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative flex-1 min-w-[200px]">
-                <Search className="w-3.5 h-3.5 text-[#8A8A8A] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  data-testid="create-order-product-search"
-                  value={productSearch}
-                  onChange={(e) => {
-                    setProductSearch(e.target.value);
-                    setShowCatalogPicker(true);
-                  }}
-                  onFocus={() => setShowCatalogPicker(true)}
-                  placeholder="Search products by title, SKU, or category..."
-                  className="w-full h-9 pl-8 pr-3 rounded-[8px] border border-[#D4D4D4] bg-white text-[12.5px] text-[#1A1A1A] placeholder:text-[#8A8A8A]"
-                />
+            <div ref={catalogBoxRef} className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="w-3.5 h-3.5 text-[#8A8A8A] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    data-testid="create-order-product-search"
+                    value={productSearch}
+                    onChange={(e) => {
+                      setProductSearch(e.target.value);
+                      setShowCatalogPicker(true);
+                    }}
+                    onFocus={() => setShowCatalogPicker(true)}
+                    placeholder="Search products by title, SKU, or category..."
+                    className="w-full h-9 pl-8 pr-3 rounded-[8px] border border-[#D4D4D4] bg-white text-[12.5px] text-[#1A1A1A] placeholder:text-[#8A8A8A]"
+                  />
+                </div>
+                <button
+                  type="button"
+                  data-testid="create-order-browse-catalog-btn"
+                  onClick={() => setShowCatalogPicker((v) => !v)}
+                  className="h-9 px-3.5 rounded-[8px] border border-[#D4D4D4] bg-white hover:bg-[#FAFAFA] text-[12.5px] font-medium text-[#1A1A1A] cursor-pointer"
+                >
+                  {showCatalogPicker ? 'Hide catalog' : 'Browse'}
+                </button>
               </div>
-              <button
-                type="button"
-                data-testid="create-order-browse-catalog-btn"
-                onClick={() => setShowCatalogPicker((v) => !v)}
-                className="h-9 px-3.5 rounded-[8px] border border-[#D4D4D4] bg-white hover:bg-[#FAFAFA] text-[12.5px] font-medium text-[#1A1A1A] cursor-pointer"
-              >
-                {showCatalogPicker ? 'Hide catalog' : 'Browse'}
-              </button>
-            </div>
 
-            {showCatalogPicker && (
-              <div
-                data-testid="create-order-catalog-picker"
-                className="rounded-[10px] border border-[#E3E3E3] bg-[#FAFAFA] p-2.5 max-h-[240px] overflow-y-auto divide-y divide-[#EAEAEA]"
-              >
+              {showCatalogPicker && (
+                <div
+                  data-testid="create-order-catalog-picker"
+                  className="rounded-[10px] border border-[#E3E3E3] bg-[#FAFAFA] p-2.5 max-h-[240px] overflow-y-auto divide-y divide-[#EAEAEA]"
+                >
                 {matchingCatalogProducts.length === 0 ? (
                   <p className="py-4 text-center text-[12px] text-[#616161]">
                     No catalog products matched "{productSearch}".
@@ -585,8 +639,9 @@ export function CmsCreateOrderEditor({
                     </div>
                   ))
                 )}
-              </div>
-            )}
+                </div>
+              )}
+            </div>
 
             {showCustomItemForm && (
               <div className="rounded-[10px] border border-[#E3E3E3] bg-[#FAFAFA] p-3 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
@@ -830,13 +885,34 @@ export function CmsCreateOrderEditor({
                       className="sm:col-span-7 h-8 px-2.5 rounded-[7px] border border-[#D4D4D4] text-[12px]"
                     />
                     <input
-                      type="number"
-                      min={0}
-                      value={discountAmount}
-                      onChange={(e) =>
-                        setDiscountAmount(Math.max(0, Number(e.target.value) || 0))
-                      }
-                      placeholder="Amount ৳"
+                      type="text"
+                      inputMode="numeric"
+                      data-testid="create-order-discount-amount"
+                      value={discountInputText}
+                      onFocus={(e) => {
+                        if (discountInputText === '0') {
+                          setDiscountInputText('');
+                        }
+                        e.currentTarget.select();
+                      }}
+                      onChange={(e) => {
+                        const digitsOnly = e.target.value.replace(/[^\d]/g, '');
+                        if (!digitsOnly) {
+                          setDiscountInputText('');
+                          setDiscountAmount(0);
+                          return;
+                        }
+                        const normalized = digitsOnly.replace(/^0+(?=\d)/, '');
+                        setDiscountInputText(normalized);
+                        setDiscountAmount(Math.max(0, Number(normalized) || 0));
+                      }}
+                      onBlur={() => {
+                        if (!discountInputText.trim()) {
+                          setDiscountInputText('0');
+                          setDiscountAmount(0);
+                        }
+                      }}
+                      placeholder="0"
                       className="sm:col-span-5 h-8 px-2.5 rounded-[7px] border border-[#D4D4D4] text-[12px] tabular-nums"
                     />
                   </div>
@@ -1047,7 +1123,7 @@ export function CmsCreateOrderEditor({
             )}
 
             {customerName.trim() && !editingCustomerFields ? (
-              <div className="space-y-2.5">
+              <div className="space-y-2.5" data-testid="create-order-customer-summary">
                 <div className="flex items-center gap-2.5">
                   <span className="w-8 h-8 rounded-[8px] bg-[#EEF4FF] text-[#005BD3] text-[12px] font-semibold flex items-center justify-center shrink-0">
                     {customerName
@@ -1057,33 +1133,103 @@ export function CmsCreateOrderEditor({
                       .map((w) => w[0]?.toUpperCase() ?? '')
                       .join('')}
                   </span>
-                  <div className="min-w-0">
-                    <p className="text-[13px] font-semibold text-[#005BD3] truncate">
+                  <div className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      data-testid="create-order-summary-name"
+                      aria-label="Edit customer name"
+                      onClick={() => reopenCustomerField('name')}
+                      className="block w-full text-left text-[13px] font-semibold text-[#005BD3] hover:underline truncate cursor-pointer"
+                    >
                       {customerName}
-                    </p>
-                    <p className="text-[11.5px] text-[#616161]">{phone || 'No phone'}</p>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="create-order-summary-phone-top"
+                      aria-label="Edit customer phone"
+                      onClick={() => reopenCustomerField('phone')}
+                      className="block text-left text-[11.5px] text-[#616161] hover:text-[#1A1A1A] hover:underline cursor-pointer"
+                    >
+                      {phone || 'No phone'}
+                    </button>
                   </div>
                 </div>
                 <div className="border-t border-[#EFEFEF] pt-2 text-[12px] text-[#4A4A4A] space-y-1">
                   <p className="font-semibold text-[#1A1A1A]">Contact information</p>
-                  <p className={email ? 'text-[#005BD3] break-all' : 'text-[#8A8A8A]'}>
-                    {email || 'No email provided'}
-                  </p>
-                  <p className="tabular-nums">{phone || 'N/A'}</p>
+                  <button
+                    type="button"
+                    data-testid="create-order-summary-email"
+                    aria-label="Edit customer email"
+                    onClick={() => reopenCustomerField('email')}
+                    className={`block w-full text-left break-all hover:underline cursor-pointer ${
+                      email && !isNoEmailPlaceholder(email) ? 'text-[#005BD3]' : 'text-[#8A8A8A]'
+                    }`}
+                  >
+                    {isNoEmailPlaceholder(email)
+                      ? 'Null (no email)'
+                      : email || 'No email provided'}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="create-order-summary-phone"
+                    aria-label="Edit customer phone"
+                    onClick={() => reopenCustomerField('phone')}
+                    className="block text-left tabular-nums hover:text-[#1A1A1A] hover:underline cursor-pointer"
+                  >
+                    {phone || 'N/A'}
+                  </button>
                 </div>
                 <div className="border-t border-[#EFEFEF] pt-2 text-[12px] text-[#4A4A4A] space-y-0.5">
                   <p className="font-semibold text-[#1A1A1A]">Shipping address</p>
-                  <p>{address || 'No street address'}</p>
-                  <p>{city || 'Dhaka'}, Bangladesh</p>
+                  <button
+                    type="button"
+                    data-testid="create-order-summary-address"
+                    aria-label="Edit customer street address"
+                    onClick={() => reopenCustomerField('address')}
+                    className="block w-full text-left hover:text-[#1A1A1A] hover:underline cursor-pointer"
+                  >
+                    {address || 'No street address'}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="create-order-summary-city"
+                    aria-label="Edit customer city"
+                    onClick={() => reopenCustomerField('city')}
+                    className="block text-left hover:text-[#1A1A1A] hover:underline cursor-pointer"
+                  >
+                    {city || 'Dhaka'}, Bangladesh
+                  </button>
                 </div>
               </div>
             ) : (
-              <div className="space-y-2">
+              <div
+                ref={customerEditBoxRef}
+                data-testid="create-order-customer-edit"
+                onBlur={(e) => {
+                  const nextTarget = e.relatedTarget as Node | null;
+                  if (nextTarget && e.currentTarget.contains(nextTarget)) {
+                    return;
+                  }
+                  if (
+                    areAllCustomerFieldsFilled({
+                      customerName,
+                      phone,
+                      email,
+                      address,
+                      city,
+                    })
+                  ) {
+                    setEditingCustomerFields(false);
+                  }
+                }}
+                className="space-y-2"
+              >
                 <div className="flex items-center gap-1.5 text-[11.5px] text-[#616161]">
                   <UserPlus className="w-3.5 h-3.5" />
                   <span>Customer &amp; delivery details</span>
                 </div>
                 <input
+                  ref={customerFieldRefs.name}
                   type="text"
                   data-testid="create-order-customer-name"
                   value={customerName}
@@ -1092,6 +1238,7 @@ export function CmsCreateOrderEditor({
                   className="w-full h-8 px-2.5 rounded-[7px] border border-[#D4D4D4] text-[12.5px]"
                 />
                 <input
+                  ref={customerFieldRefs.phone}
                   type="tel"
                   data-testid="create-order-customer-phone"
                   value={phone}
@@ -1100,13 +1247,17 @@ export function CmsCreateOrderEditor({
                   className="w-full h-8 px-2.5 rounded-[7px] border border-[#D4D4D4] text-[12.5px]"
                 />
                 <input
-                  type="email"
+                  ref={customerFieldRefs.email}
+                  type="text"
+                  inputMode="email"
+                  data-testid="create-order-customer-email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Email address (optional)"
+                  placeholder='Email address (or "Null" if none)'
                   className="w-full h-8 px-2.5 rounded-[7px] border border-[#D4D4D4] text-[12.5px]"
                 />
                 <input
+                  ref={customerFieldRefs.address}
                   type="text"
                   data-testid="create-order-customer-address"
                   value={address}
@@ -1115,7 +1266,9 @@ export function CmsCreateOrderEditor({
                   className="w-full h-8 px-2.5 rounded-[7px] border border-[#D4D4D4] text-[12.5px]"
                 />
                 <input
+                  ref={customerFieldRefs.city}
                   type="text"
+                  data-testid="create-order-customer-city"
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
                   placeholder="City (e.g. Dhaka)"

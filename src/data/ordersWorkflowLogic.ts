@@ -605,6 +605,55 @@ export function isValidAdminBdPhone(raw?: string): boolean {
   return /^(?:\+?880|0)1[3-9]\d{8}$/.test(compact);
 }
 
+export function isNoEmailPlaceholder(raw?: string): boolean {
+  return (raw ?? '').trim().toLowerCase() === 'null';
+}
+
+export function isValidAdminOptionalEmail(raw?: string): boolean {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed || isNoEmailPlaceholder(trimmed)) return true;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
+}
+
+export function areAllCustomerFieldsFilled(fields: {
+  customerName: string;
+  phone: string;
+  email: string;
+  address: string;
+  city: string;
+}): boolean {
+  return (
+    fields.customerName.trim().length > 0 &&
+    isValidAdminBdPhone(fields.phone) &&
+    fields.email.trim().length > 0 &&
+    isValidAdminOptionalEmail(fields.email) &&
+    fields.address.trim().length > 0 &&
+    fields.city.trim().length > 0
+  );
+}
+
+export function resolveOrderItemImage(
+  item: { productId?: string; name?: string; image?: string },
+  products?: readonly ShopProduct[]
+): string {
+  const catalog = products ?? [];
+  if (item.productId) {
+    const byId = catalog.find((p) => p.id === item.productId);
+    if (byId?.image?.trim()) return byId.image.trim();
+  }
+  const cleanName = (item.name ?? '').trim().toLowerCase();
+  if (cleanName) {
+    const byName = catalog.find((p) => p.name.trim().toLowerCase() === cleanName);
+    if (byName?.image?.trim()) return byName.image.trim();
+  }
+  const raw = (item.image ?? '').trim();
+  if (!raw) return '';
+  if (/^data:/i.test(raw)) {
+    return raw.length > 500 ? raw : '';
+  }
+  return raw;
+}
+
 export function resolveEffectiveDraftOrders(
   draftOrders: readonly DraftOrderRecord[] | undefined
 ): DraftOrderRecord[] {

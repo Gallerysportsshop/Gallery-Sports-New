@@ -11,6 +11,7 @@ import {
   Loader2,
   MapPin,
   MessageCircle,
+  Package,
   PackageCheck,
   Plus,
   Printer,
@@ -37,16 +38,54 @@ import {
   deriveShippingLabelsFromOrders,
   formatBdt,
   isInsideDhakaDistrict,
+  isNoEmailPlaceholder,
   resolveOrderChannel,
   resolveOrderDeliveryMethod,
   resolveOrderFulfillmentStatus,
+  resolveOrderItemImage,
   resolveOrderPaymentStatus,
 } from '../data/ordersWorkflowLogic';
+import type { ShopProduct } from '../data/shopData';
 import { SELVO_EASE } from './CmsMotionPrimitives';
 import { ShippingLabelModal } from './CmsPrintableDocuments';
 
+function OrderItemThumbnail({
+  item,
+  products,
+}: {
+  item: CustomerOrderRecord['items'][number];
+  products?: readonly ShopProduct[];
+}) {
+  const src = resolveOrderItemImage(item, products);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+
+  if (!src || failedSrc === src) {
+    return (
+      <div
+        role="img"
+        aria-label={item.name}
+        data-testid={`order-item-image-fallback-${item.productId}`}
+        className="w-11 h-11 rounded-[8px] border border-[#E3E3E3] bg-[#F7F7F7] flex items-center justify-center text-[#8A8A8A] shrink-0"
+      >
+        <Package className="w-4 h-4" />
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={item.name}
+      data-testid={`order-item-image-${item.productId}`}
+      onError={() => setFailedSrc(src)}
+      className="w-11 h-11 rounded-[8px] object-cover border border-[#E3E3E3] bg-[#F7F7F7] shrink-0"
+    />
+  );
+}
+
 interface CmsOrderDetailSplitViewProps {
   order: CustomerOrderRecord;
+  products?: readonly ShopProduct[];
   adminToken?: string;
   autoSendWhatsApp: boolean;
   isSaving: boolean;
@@ -72,6 +111,7 @@ interface CmsOrderDetailSplitViewProps {
 
 export function CmsOrderDetailSplitView({
   order,
+  products,
   adminToken,
   autoSendWhatsApp,
   isSaving,
@@ -413,11 +453,7 @@ export function CmsOrderDetailSplitView({
                   className="px-5 py-3.5 flex items-center justify-between gap-3"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <img
-                      src={item.image}
-                      alt={item.name}
-                      className="w-11 h-11 rounded-[8px] object-cover border border-[#E3E3E3] bg-[#F7F7F7] shrink-0"
-                    />
+                    <OrderItemThumbnail item={item} products={products} />
                     <div className="min-w-0">
                       <p className="text-[13px] font-medium text-[#1A1A1A] truncate">
                         {item.name}
@@ -792,7 +828,11 @@ export function CmsOrderDetailSplitView({
                 <p className="text-[13px] font-semibold text-[#1A1A1A] truncate">
                   {order.customerName}
                 </p>
-                <p className="text-[11.5px] text-[#616161] truncate">{order.email}</p>
+                <p className="text-[11.5px] text-[#616161] truncate">
+                  {isNoEmailPlaceholder(order.email)
+                    ? 'Null (no email)'
+                    : order.email.trim() || 'No email provided'}
+                </p>
               </div>
             </div>
             {order.phone && (

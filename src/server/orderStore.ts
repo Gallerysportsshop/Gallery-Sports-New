@@ -305,9 +305,13 @@ function isValidAdminBdPhone(raw: string): boolean {
   return /^(?:\+?880|0)1[3-9]\d{8}$/.test(compact);
 }
 
+function isNoEmailPlaceholder(raw: string): boolean {
+  return raw.trim().toLowerCase() === 'null';
+}
+
 function isValidOptionalEmail(raw: string): boolean {
   const trimmed = raw.trim();
-  if (!trimmed) return true;
+  if (!trimmed || isNoEmailPlaceholder(trimmed)) return true;
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
 }
 
@@ -368,8 +372,11 @@ export function validateNewOrderPayload(
   if (!email && !phone) {
     return { ok: false, error: 'Enter a customer phone number or email address.' };
   }
+  if (isNoEmailPlaceholder(email) && !phone) {
+    return { ok: false, error: 'Enter a customer phone number when email is Null.' };
+  }
   if (email && !isValidOptionalEmail(email)) {
-    return { ok: false, error: 'Enter a valid email address or leave email blank.' };
+    return { ok: false, error: 'Enter a valid email address, type "Null", or leave email blank.' };
   }
   if (phone && !isValidAdminBdPhone(phone)) {
     return {
@@ -687,13 +694,15 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
     email?: string,
     phone?: string
   ): CustomerOrderRecord[] => {
-    const cleanEmail = (email ?? '').trim().toLowerCase();
+    const rawCleanEmail = (email ?? '').trim().toLowerCase();
+    const cleanEmail = rawCleanEmail === 'null' ? '' : rawCleanEmail;
     const cleanDigits = normalizePhoneDigits(phone);
     if (!cleanEmail && !cleanDigits) return [];
 
     return orders.filter((order) => {
+      const orderEmail = order.email.trim().toLowerCase();
       const emailMatch =
-        cleanEmail.length > 0 && order.email.trim().toLowerCase() === cleanEmail;
+        cleanEmail.length > 0 && orderEmail !== 'null' && orderEmail === cleanEmail;
       const phoneMatch =
         cleanDigits.length >= 7 &&
         normalizePhoneDigits(order.phone) === cleanDigits;
