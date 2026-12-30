@@ -3,6 +3,62 @@ import type { CustomerOrderRecord } from './orderStatusCore.ts';
 // Live customer orders database synced automatically from the server (when GITHUB_TOKEN & GITHUB_REPO are set).
 export const ORDERS_DB: CustomerOrderRecord[] = [
   {
+    "orderId": "GS-BR6RK",
+    "customerName": "Whaheduzzaman Shoikot",
+    "email": "shoikotzaman@gmail.com",
+    "phone": "01714383678",
+    "address": "House:17; Road:15",
+    "area": "Badda Link Road",
+    "zone": "Badda",
+    "city": "Dhaka",
+    "pathaoCityId": 1,
+    "pathaoZoneId": 30,
+    "pathaoAreaId": 17116,
+    "paymentMethod": "cod",
+    "items": [
+      {
+        "key": "custom-product-1796921253755__L",
+        "productId": "custom-product-1796921253755",
+        "name": "Speedo Compression Skin Shorts (Black)",
+        "category": "accessories",
+        "variant": "L",
+        "price": 350,
+        "image": "",
+        "quantity": 1
+      }
+    ],
+    "subtotal": 350,
+    "shipping": 60,
+    "shippingSource": "pathao-api",
+    "shippingWeightKg": 0.5,
+    "total": 410,
+    "placedAt": "Dec 30, 2026",
+    "status": "Order Placed",
+    "stageDates": {
+      "Order Placed": "Dec 30 Wednesday",
+      "Order Processing": "Dec 30 Wednesday",
+      "In Transit": "Dec 31 Thursday",
+      "Out For Delivery": "Dec 31 Thursday",
+      "Delivered": "Jan 1 Friday"
+    },
+    "estimatedDelivery": "Jan 1 Friday",
+    "updatedAt": "2026-12-30T10:07:55.526Z",
+    "channel": "Online Store",
+    "paymentStatus": "Pending",
+    "fulfillmentStatus": "Unfulfilled",
+    "deliveryMethod": "Pathao Express",
+    "clientRequestId": "chk_51b84aca7ce142158b839ac87f3691b1",
+    "activityLog": [
+      {
+        "id": "created-GS-BR6RK",
+        "timestamp": "2026-12-30T10:07:55.526Z",
+        "actor": "Online Store",
+        "message": "Order #GS-BR6RK created for Whaheduzzaman Shoikot.",
+        "tone": "neutral"
+      }
+    ]
+  },
+  {
     "orderId": "GS-VNMY9",
     "customerName": "TEST CUSTOMER - DO NOT DISPATCH",
     "email": "test@example.com",
