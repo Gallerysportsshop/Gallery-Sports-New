@@ -17,7 +17,11 @@ import {
   X,
 } from 'lucide-react';
 import type { CustomerOrderRecord } from '../data/orderStatusCore';
-import { buildCustomerWhatsAppDirectUrl } from '../data/orderStatusCore';
+import {
+  buildCustomerWhatsAppDirectUrl,
+  normalizeOrderId,
+} from '../data/orderStatusCore';
+import { OrderStatusTrackerCard } from './OrderStatusTrackerCard';
 import {
   DEFAULT_SHIPPING_SETTINGS,
   type DraftOrderLineItem,
@@ -60,7 +64,10 @@ interface CmsCreateOrderEditorProps {
   onConvertToOrder: (params: {
     draft: DraftOrderRecord;
     markAsPaid: boolean;
-  }) => Promise<{ ok: boolean; orderId?: string; error?: string }>;
+    deferNavigation?: boolean;
+  }) => Promise<{ ok: boolean; orderId?: string; order?: CustomerOrderRecord; error?: string }>;
+  onViewCreatedOrder?: (orderId: string) => void;
+  onCreateAnotherOrder?: () => void;
 }
 
 export function CmsCreateOrderEditor({
@@ -74,6 +81,8 @@ export function CmsCreateOrderEditor({
   onBack,
   onSaveDraft,
   onConvertToOrder,
+  onViewCreatedOrder,
+  onCreateAnotherOrder,
 }: CmsCreateOrderEditorProps) {
   const prefersReducedMotion = Boolean(useReducedMotion());
 
@@ -147,6 +156,7 @@ export function CmsCreateOrderEditor({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [invoiceReadyUrl, setInvoiceReadyUrl] = useState<string | null>(null);
   const [draftSavedBanner, setDraftSavedBanner] = useState<string | null>(null);
+  const [createdOrder, setCreatedOrder] = useState<CustomerOrderRecord | null>(null);
 
   type CustomerFieldKey = 'name' | 'phone' | 'email' | 'address' | 'city';
   const catalogBoxRef = useRef<HTMLDivElement | null>(null);
@@ -176,6 +186,60 @@ export function CmsCreateOrderEditor({
       target.select();
     }
   }, [editingCustomerFields]);
+
+  useEffect(() => {
+    if (!createdOrder) return;
+    if (createdOrder.status === 'Delivered') return;
+    const normalizedId = normalizeOrderId(createdOrder.orderId);
+    if (!normalizedId) return;
+
+    let cancelled = false;
+    const pollStatus = async () => {
+      try {
+        const res = await fetch(
+          `/api/orders/track?orderId=${encodeURIComponent(normalizedId)}`,
+          { cache: 'no-store' }
+        );
+        if (!res.ok) return;
+        const data = (await res.json().catch(() => ({}))) as {
+          order?: CustomerOrderRecord;
+        };
+        if (!cancelled && data.order && data.order.orderId) {
+          setCreatedOrder((prev) => {
+            if (!prev) return data.order!;
+            const sameStatus = prev.status === data.order!.status;
+            const sameUpdatedAt = (prev.updatedAt ?? '') === (data.order!.updatedAt ?? '');
+            const sameCourier =
+              (prev.pathao?.courierStatus ?? '') === (data.order!.pathao?.courierStatus ?? '') &&
+              (prev.pathao?.updatedAt ?? '') === (data.order!.pathao?.updatedAt ?? '') &&
+              (prev.pathao?.consignmentId ?? '') === (data.order!.pathao?.consignmentId ?? '') &&
+              (prev.redx?.courierStatus ?? '') === (data.order!.redx?.courierStatus ?? '') &&
+              (prev.redx?.updatedAt ?? '') === (data.order!.redx?.updatedAt ?? '') &&
+              (prev.redx?.trackingId ?? '') === (data.order!.redx?.trackingId ?? '');
+            const sameEta =
+              (prev.estimatedDelivery ?? '') === (data.order!.estimatedDelivery ?? '');
+            if (sameStatus && sameUpdatedAt && sameCourier && sameEta) return prev;
+            return data.order!;
+          });
+        }
+      } catch {
+        // Keep displaying the last known order state silently
+      }
+    };
+
+    const initialTimer = window.setTimeout(() => {
+      void pollStatus();
+    }, 2000);
+    const interval = window.setInterval(() => {
+      void pollStatus();
+    }, 12000);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(initialTimer);
+      window.clearInterval(interval);
+    };
+  }, [createdOrder?.orderId, createdOrder?.status]);
 
   useEffect(() => {
     if (!showCatalogPicker) return;
@@ -446,10 +510,18 @@ export function CmsCreateOrderEditor({
     setSubmitting(true);
     setErrorMsg(null);
     const draft = buildCurrentDraftRecord();
-    const res = await onConvertToOrder({ draft, markAsPaid });
+    const res = await onConvertToOrder({
+      draft,
+      markAsPaid,
+      deferNavigation: Boolean(onViewCreatedOrder),
+    });
     setSubmitting(false);
     if (!res.ok) {
       setErrorMsg(res.error || 'Could not create customer order.');
+      return;
+    }
+    if (res.order && onViewCreatedOrder) {
+      setCreatedOrder(res.order);
     }
   };
 
@@ -462,6 +534,91 @@ export function CmsCreateOrderEditor({
     setTags((prev) => [...prev, clean]);
     setTagInput('');
   };
+
+  if (createdOrder) {
+    const cleanOrderId = normalizeOrderId(createdOrder.orderId);
+    return (
+      <motion.div
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.24, ease: SELVO_EASE }}
+        className="max-w-[760px] mx-auto space-y-5 py-2"
+        data-testid="cms-custom-order-success"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#303030] hover:text-[#1A1A1A] cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Orders</span>
+          </button>
+          <span className="text-[12px] font-medium text-[#616161] tabular-nums">
+            Order #{cleanOrderId}
+          </span>
+        </div>
+
+        <div className="rounded-[20px] bg-[#F5F5F3] border border-[#E5E5E5] px-4 sm:px-6 py-6 sm:py-8 space-y-5">
+          <div className="text-center space-y-1.5">
+            <div className="w-10 h-10 rounded-full bg-[#1A1A1A] text-[#FFFE54] flex items-center justify-center mx-auto">
+              <Check className="w-5 h-5 stroke-[2.5]" />
+            </div>
+            <h1 className="text-[20px] sm:text-[22px] font-semibold tracking-tight text-[#1A1A1A]">
+              Order #{cleanOrderId} created
+            </h1>
+            <p className="text-[13px] text-[#616161]">
+              {createdOrder.customerName} ·{' '}
+              {createdOrder.paymentMethod === 'cod' ? 'Cash on Delivery' : 'Card'} (
+              {createdOrder.paymentStatus ?? 'Pending'}) ·{' '}
+              <span className="font-semibold text-[#1A1A1A] tabular-nums">
+                {formatBdt(createdOrder.total)}
+              </span>
+            </p>
+          </div>
+
+          <div className="flex justify-center">
+            <OrderStatusTrackerCard order={createdOrder} />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+            {onViewCreatedOrder && (
+              <button
+                type="button"
+                data-testid="cms-custom-order-view-details"
+                onClick={() => onViewCreatedOrder(createdOrder.orderId)}
+                className="h-10 px-5 rounded-full bg-[#1A1A1A] hover:bg-[#303030] text-white text-[13px] font-semibold transition-colors cursor-pointer"
+              >
+                View order details
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="cms-custom-order-back-orders"
+              onClick={onBack}
+              className="h-10 px-5 rounded-full border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[#1A1A1A] text-[13px] font-semibold transition-colors cursor-pointer"
+            >
+              Back to Orders
+            </button>
+            <button
+              type="button"
+              data-testid="cms-custom-order-create-another"
+              onClick={() => {
+                if (onCreateAnotherOrder) {
+                  onCreateAnotherOrder();
+                } else {
+                  setCreatedOrder(null);
+                }
+              }}
+              className="h-10 px-5 rounded-full border border-[#D4D4D4] bg-white hover:bg-[#F5F5F5] text-[#1A1A1A] text-[13px] font-semibold transition-colors cursor-pointer"
+            >
+              Create another order
+            </button>
+          </div>
+        </div>
+      </motion.div>
+    );
+  }
 
   return (
     <motion.div

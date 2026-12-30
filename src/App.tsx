@@ -50,7 +50,6 @@ import {
   buildReorderItems,
   mergeOrdersWithServer,
   normalizeOrderId,
-  prependCustomerOrder,
 } from './data/customerPortalData';
 import { deductHubStockForOrderItems } from './data/ordersWorkflowLogic';
 import {
@@ -510,35 +509,62 @@ function AppShell() {
     []
   );
 
-  const handleOrderComplete = (confirmation: OrderConfirmation) => {
-    setOrders((prev) => prependCustomerOrder(prev, confirmation));
-    updateContent((prev) => ({
-      ...prev,
-      shopPage: {
-        ...prev.shopPage,
-        products: deductHubStockForOrderItems({
-          products: prev.shopPage.products,
-          items: confirmation.items,
-          hubs: prev.shopPage.hubs,
-        }),
-      },
-    }));
-    void (async () => {
-      try {
-        const response = await fetch('/api/orders', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(confirmation),
-        });
-        if (!response.ok) return;
-        const data = (await response.json()) as { order?: CustomerOrderRecord };
-        if (data.order) {
-          setOrders((prev) => mergeOrdersWithServer(prev, [data.order!]));
-        }
-      } catch {
-        // Local optimistic order remains saved if offline
+  const handleOrderComplete = async (
+    confirmation: OrderConfirmation
+  ): Promise<{ ok: true; order: CustomerOrderRecord } | { ok: false; error: string }> => {
+    const sanitizedItems = confirmation.items.map((item) => {
+      const rawImage = typeof item.image === 'string' ? item.image.trim() : '';
+      return {
+        ...item,
+        image: /^data:/i.test(rawImage) ? '' : rawImage,
+      };
+    });
+
+    const apiPayload: OrderConfirmation = {
+      ...confirmation,
+      items: sanitizedItems,
+      channel: confirmation.channel ?? 'Online Store',
+      paymentStatus: confirmation.paymentStatus ?? 'Pending',
+      fulfillmentStatus: confirmation.fulfillmentStatus ?? 'Unfulfilled',
+    };
+
+    try {
+      const response = await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(apiPayload),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        order?: CustomerOrderRecord;
+        error?: unknown;
+      };
+      if (!response.ok || !data.order) {
+        const errorMessage =
+          typeof data.error === 'string' && data.error.trim()
+            ? data.error.trim()
+            : `Unable to place order (HTTP ${response.status}). Please try again.`;
+        return { ok: false, error: errorMessage };
       }
-    })();
+
+      setOrders((prev) => mergeOrdersWithServer(prev, [data.order!]));
+      updateContent((prev) => ({
+        ...prev,
+        shopPage: {
+          ...prev.shopPage,
+          products: deductHubStockForOrderItems({
+            products: prev.shopPage.products,
+            items: data.order!.items,
+            hubs: prev.shopPage.hubs,
+          }),
+        },
+      }));
+      return { ok: true, order: data.order };
+    } catch {
+      return {
+        ok: false,
+        error: 'Network error while saving your order. Please check your connection and try again.',
+      };
+    }
   };
 
   const handleCustomerSignIn = (profile: CustomerProfile, token: string) => {
@@ -727,7 +753,6 @@ function AppShell() {
         ) : route === 'track-order' ? (
           <>
             <TrackOrderPage
-              recentOrders={orders}
               onTrackOrderById={handleTrackOrderById}
               onBrowseShop={() => navigate('shop')}
             />
@@ -868,7 +893,19 @@ function AppShell() {
         }}
         onOpenSearch={() => setSearchOpen(true)}
         onOpenCustomerPortal={() => setCustomerPortalOpen(true)}
-        onOpenTrackOrder={() => navigate('track-order')}
+        onOpenTrackOrder={(orderId) => {
+          setCartOpen(false);
+          setSelectedPlan(undefined);
+          setProductDetailInitialSelection(null);
+          setRoute('track-order');
+          window.history.pushState(
+            {},
+            '',
+            orderId ? `/track-order?orderId=${encodeURIComponent(orderId)}` : '/track-order'
+          );
+          window.scrollTo(0, 0);
+        }}
+        onTrackOrderById={handleTrackOrderById}
         onDrawerStepChange={setCartDrawerSeoStep}
       />
 

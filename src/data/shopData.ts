@@ -147,6 +147,16 @@ export interface OrderConfirmation {
   couponDiscount?: number;
   discountAmount?: number;
   discountLabel?: string;
+  clientRequestId?: string;
+  channel?: 'Online Store' | 'WhatsApp' | 'Facebook' | 'Phone Call';
+  paymentStatus?: 'Paid' | 'Pending' | 'Refunded';
+  fulfillmentStatus?: 'Unfulfilled' | 'Fulfilled' | 'Partial' | 'Restocked';
+  deliveryMethod?:
+    | 'Pathao Express'
+    | 'RedX Express'
+    | 'Inside Dhaka'
+    | 'Outside Dhaka'
+    | 'Hub Pickup';
 }
 
 export const SHOP_ASSETS = {

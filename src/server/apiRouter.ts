@@ -1582,6 +1582,10 @@ export function registerApiRoutes(
       return;
     }
     const created = result.order;
+    if (result.duplicate) {
+      res.status(200).json({ order: created, githubSynced: false, duplicate: true });
+      return;
+    }
     const syncRes = await orderStore.syncToGitHub(`New order #${created.orderId}`);
     res.status(201).json({ order: created, githubSynced: syncRes.synced });
   });

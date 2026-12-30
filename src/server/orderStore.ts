@@ -315,8 +315,14 @@ function isValidOptionalEmail(raw: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
 }
 
+function sanitizeClientRequestId(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw.trim();
+  return /^[A-Za-z0-9_-]{8,80}$/.test(cleaned) ? cleaned : undefined;
+}
+
 export type NewOrderValidationResult =
-  | { ok: true; order: CustomerOrderRecord }
+  | { ok: true; order: CustomerOrderRecord; duplicate?: boolean }
   | { ok: false; error: string };
 
 export function validateNewOrderPayload(
@@ -347,6 +353,7 @@ export function validateNewOrderPayload(
   const pathaoCityId = sanitizePositiveLocationId(payload.pathaoCityId);
   const pathaoZoneId = sanitizePositiveLocationId(payload.pathaoZoneId);
   const pathaoAreaId = sanitizePositiveLocationId(payload.pathaoAreaId);
+  const clientRequestId = sanitizeClientRequestId(payload.clientRequestId);
   const paymentMethod = payload.paymentMethod === 'card' ? 'card' : 'cod';
   const placedAt =
     typeof payload.placedAt === 'string' && payload.placedAt.trim()
@@ -532,6 +539,7 @@ export function validateNewOrderPayload(
       ...(notes ? { notes } : {}),
       ...(tags && tags.length > 0 ? { tags } : {}),
       ...(typeof payload.archived === 'boolean' ? { archived: payload.archived } : {}),
+      ...(clientRequestId ? { clientRequestId } : {}),
       ...(labelInfo ? { labelInfo } : {}),
       activityLog: [
         {
@@ -612,6 +620,19 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
     syncOrdersToGitHubIfConfigured(orders, env, fetchImpl, commitMessage);
 
   const createOrderWithError = (rawPayload: unknown): NewOrderValidationResult => {
+    const incomingRequestId =
+      rawPayload && typeof rawPayload === 'object'
+        ? sanitizeClientRequestId((rawPayload as Record<string, unknown>).clientRequestId)
+        : undefined;
+    if (incomingRequestId) {
+      const existingByRequestId = orders.find(
+        (o) => o.clientRequestId && o.clientRequestId === incomingRequestId
+      );
+      if (existingByRequestId) {
+        return { ok: true, order: existingByRequestId, duplicate: true };
+      }
+    }
+
     const existingIds = orders.map((o) => normalizeOrderId(o.orderId));
     const existingSet = new Set(existingIds);
     const incomingRaw =

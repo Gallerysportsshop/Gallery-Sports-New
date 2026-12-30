@@ -26,7 +26,9 @@ import {
 } from '../data/shopData';
 import {
   type CustomerOrderRecord,
+  buildInitialStageDates,
   generateRandomOrderId,
+  normalizeOrderId,
 } from '../data/orderStatusCore';
 import {
   BANGLADESH_DISTRICTS,
@@ -43,6 +45,7 @@ import {
 } from '../data/promotionsLogic';
 import { type CartDrawerSeoStep, buildProductImageAlt } from '../data/pageSeo';
 import { normalizeOptionText } from '../data/cmsData';
+import { OrderStatusTrackerCard } from './OrderStatusTrackerCard';
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -56,11 +59,20 @@ interface CartDrawerProps {
   onUpdateQuantity: (cartKey: string, delta: number) => void;
   onRemoveItem: (cartKey: string) => void;
   onClearCart: () => void;
-  onOrderComplete?: (confirmation: OrderConfirmation) => void;
+  onOrderComplete?: (
+    confirmation: OrderConfirmation
+  ) =>
+    | Promise<{ ok: true; order: CustomerOrderRecord } | { ok: false; error: string }>
+    | { ok: true; order: CustomerOrderRecord }
+    | { ok: false; error: string }
+    | void;
   onBrowseShop?: () => void;
   onOpenSearch?: () => void;
   onOpenCustomerPortal?: () => void;
   onOpenTrackOrder?: (orderId: string) => void;
+  onTrackOrderById?: (
+    orderId: string
+  ) => Promise<{ ok: true; order: CustomerOrderRecord } | { ok: false; error: string }>;
   onDrawerStepChange?: (step: CartDrawerSeoStep) => void;
 }
 
@@ -103,10 +115,12 @@ export function CartDrawer({
   onOpenSearch,
   onOpenCustomerPortal,
   onOpenTrackOrder,
+  onTrackOrderById,
   onDrawerStepChange,
 }: CartDrawerProps) {
   const [step, setStep] = useState<DrawerStep>('cart');
   const [confirmation, setConfirmation] = useState<OrderConfirmation | null>(null);
+  const [liveTrackedOrder, setLiveTrackedOrder] = useState<CustomerOrderRecord | null>(null);
   const [formValues, setFormValues] = useState<CheckoutFormValues>({
     fullName: initialContact?.fullName ?? '',
     email: initialContact?.email ?? '',
@@ -125,6 +139,8 @@ export function CartDrawer({
   const [touchedFields, setTouchedFields] = useState<Partial<Record<keyof CheckoutFormErrors, boolean>>>({});
   const [hasSubmitted, setHasSubmitted] = useState(false);
   const [stockError, setStockError] = useState<string | null>(null);
+  const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
+  const [submitOrderError, setSubmitOrderError] = useState<string | null>(null);
   const [locationMode, setLocationMode] = useState<CheckoutLocationMode>('loading');
   const [pathaoCities, setPathaoCities] = useState<PathaoCityOption[]>([]);
   const [pathaoZones, setPathaoZones] = useState<PathaoZoneOption[]>([]);
@@ -146,6 +162,8 @@ export function CartDrawer({
   const areasAbortRef = useRef<AbortController | null>(null);
   const priceAbortRef = useRef<AbortController | null>(null);
   const citiesLoadedOnceRef = useRef(false);
+  const submittingOrderRef = useRef(false);
+  const pendingRequestIdRef = useRef<string | null>(null);
   const formValuesRef = useRef(formValues);
   formValuesRef.current = formValues;
 
@@ -154,6 +172,7 @@ export function CartDrawer({
     setTouchedFields({});
     setHasSubmitted(false);
     setStockError(null);
+    setSubmitOrderError(null);
   };
 
   const getVisibleError = (field: keyof CheckoutFormErrors): string | undefined => {
@@ -565,6 +584,8 @@ export function CartDrawer({
         const t = setTimeout(() => {
           setStep('cart');
           setConfirmation(null);
+          setLiveTrackedOrder(null);
+          pendingRequestIdRef.current = null;
         }, 250);
         return () => clearTimeout(t);
       }
@@ -820,9 +841,21 @@ export function CartDrawer({
     }
   };
 
-  const handlePlaceOrder = (e: React.FormEvent) => {
+  const createClientRequestId = () => {
+    if (
+      typeof globalThis.crypto !== 'undefined' &&
+      typeof globalThis.crypto.randomUUID === 'function'
+    ) {
+      return `chk_${globalThis.crypto.randomUUID().replace(/-/g, '')}`;
+    }
+    return `chk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+  };
+
+  const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingOrderRef.current) return;
     setHasSubmitted(true);
+    setSubmitOrderError(null);
     const isPathaoMode = locationMode === 'pathao';
     const validationValues: CheckoutFormValues = {
       ...formValues,
@@ -862,8 +895,20 @@ export function CartDrawer({
     const cleanCity = formValues.city.trim();
     const cleanZone = formValues.zone?.trim() ?? '';
     const cleanArea = formValues.area?.trim() ?? '';
-    const nextConfirmation: OrderConfirmation = {
+    const clientRequestId = pendingRequestIdRef.current ?? createClientRequestId();
+    pendingRequestIdRef.current = clientRequestId;
+
+    const deliveryMethod =
+      activeShippingSource === 'pathao-api'
+        ? 'Pathao Express'
+        : zoneShipping.isInsideDhaka
+        ? 'Inside Dhaka'
+        : 'Outside Dhaka';
+
+    const displayItems = [...items];
+    const requestConfirmation: OrderConfirmation = {
       orderId: generateRandomOrderId(),
+      clientRequestId,
       customerName: formValues.fullName.trim(),
       email: formValues.email.trim(),
       phone: formValues.phone.trim(),
@@ -876,7 +921,11 @@ export function CartDrawer({
       ...(isPathaoMode && formValues.areaId ? { pathaoAreaId: formValues.areaId } : {}),
       ...(formValues.notes?.trim() ? { notes: formValues.notes.trim() } : {}),
       paymentMethod: 'cod',
-      items: [...items],
+      channel: 'Online Store',
+      paymentStatus: 'Pending',
+      fulfillmentStatus: 'Unfulfilled',
+      deliveryMethod,
+      items: displayItems,
       subtotal: summary.subtotal,
       shipping: summary.shipping,
       shippingSource: activeShippingSource,
@@ -896,13 +945,105 @@ export function CartDrawer({
         year: 'numeric',
       }),
     };
-    setConfirmation(nextConfirmation);
-    onOrderComplete?.(nextConfirmation);
-    resetValidationState();
-    handleRemoveCoupon();
-    onClearCart();
-    setStep('confirmed');
+
+    if (!onOrderComplete) {
+      setSubmitOrderError('Order service is unavailable right now. Please try again.');
+      return;
+    }
+
+    submittingOrderRef.current = true;
+    setIsSubmittingOrder(true);
+    try {
+      const result = await onOrderComplete(requestConfirmation);
+      if (!result || !result.ok) {
+        setSubmitOrderError(
+          result && !result.ok
+            ? result.error
+            : 'Unable to confirm your order right now. Please try again.'
+        );
+        return;
+      }
+
+      const serverOrder = result.order;
+      const confirmedPayload: OrderConfirmation = {
+        ...requestConfirmation,
+        orderId: normalizeOrderId(serverOrder.orderId),
+        placedAt: serverOrder.placedAt || requestConfirmation.placedAt,
+        subtotal: serverOrder.subtotal,
+        shipping: serverOrder.shipping,
+        total: serverOrder.total,
+        items: displayItems,
+      };
+      pendingRequestIdRef.current = null;
+      setConfirmation(confirmedPayload);
+      setLiveTrackedOrder(serverOrder);
+      resetValidationState();
+      handleRemoveCoupon();
+      onClearCart();
+      setStep('confirmed');
+    } catch {
+      setSubmitOrderError(
+        'Network error while saving your order. Please check your connection and try again.'
+      );
+    } finally {
+      submittingOrderRef.current = false;
+      setIsSubmittingOrder(false);
+    }
   };
+
+  const confirmedOrderRecord = useMemo<CustomerOrderRecord | null>(() => {
+    if (!confirmation) return null;
+    const targetId = normalizeOrderId(confirmation.orderId);
+    if (liveTrackedOrder && normalizeOrderId(liveTrackedOrder.orderId) === targetId) {
+      return liveTrackedOrder;
+    }
+    const existingMatch = existingOrders?.find(
+      (ord) => normalizeOrderId(ord.orderId) === targetId
+    );
+    if (existingMatch) {
+      return existingMatch;
+    }
+    const { stageDates, estimatedDelivery } = buildInitialStageDates();
+    return {
+      ...confirmation,
+      orderId: targetId,
+      status: 'Order Placed',
+      stageDates,
+      estimatedDelivery,
+    };
+  }, [confirmation, liveTrackedOrder, existingOrders]);
+
+  // Poll live order status while the confirmation screen stays open so scene/text/timeline advance automatically
+  useEffect(() => {
+    if (!isOpen || step !== 'confirmed' || !confirmation || !onTrackOrderById) return;
+    if (confirmedOrderRecord?.status === 'Delivered') return;
+    let active = true;
+    const orderId = confirmation.orderId;
+
+    const poll = async () => {
+      try {
+        const res = await onTrackOrderById(orderId);
+        if (active && res.ok) {
+          setLiveTrackedOrder(res.order);
+        }
+      } catch {
+        // Keep current optimistic/cached order state silently
+      }
+    };
+
+    const initialTimer = window.setTimeout(() => {
+      void poll();
+    }, 2000);
+    const intervalId = window.setInterval(() => {
+      void poll();
+    }, 12000);
+
+    return () => {
+      active = false;
+      window.clearTimeout(initialTimer);
+      window.clearInterval(intervalId);
+    };
+  }, [isOpen, step, confirmation, onTrackOrderById, confirmedOrderRecord?.status]);
 
   return (
     <AnimatePresence>
@@ -957,33 +1098,92 @@ export function CartDrawer({
             </div>
 
             {/* Body */}
-            <div className="flex-1 overflow-y-auto px-6 py-6">
-              {step === 'confirmed' && confirmation ? (
-                <div className="py-6">
-                  <div className="w-14 h-14 rounded-full bg-[#FFFE54] text-[#0A0A0A] flex items-center justify-center">
-                    <CheckCircle2 className="w-7 h-7" />
+            <div
+              className={`flex-1 overflow-y-auto ${
+                step === 'confirmed' ? 'px-3 sm:px-4 py-5 bg-[#F5F5F3]' : 'px-6 py-6'
+              }`}
+            >
+              {step === 'confirmed' && confirmation && confirmedOrderRecord ? (
+                <div className="space-y-4 pb-2" data-testid="checkout-order-confirmation">
+                  <div className="px-2 pt-1 text-center">
+                    <div className="w-10 h-10 rounded-full bg-[#FFFE54] text-[#0A0A0A] mx-auto flex items-center justify-center">
+                      <CheckCircle2 className="w-5 h-5" />
+                    </div>
+                    <p
+                      data-testid="checkout-confirm-order-id"
+                      className="mt-2.5 text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[#0A0A0A]/65 tabular-nums"
+                    >
+                      Order #{confirmedOrderRecord.orderId} · {confirmation.placedAt}
+                    </p>
+                    <h3
+                      data-testid="checkout-confirm-heading"
+                      className="mt-1 text-[22px] font-medium leading-[1.18] tracking-[-0.025em] text-[#0A0A0A]"
+                    >
+                      Thank you, {confirmation.customerName}.
+                    </h3>
+                    <p className="mt-1.5 text-[13px] leading-[1.5] text-[#0A0A0A]/70">
+                      {confirmation.email ? (
+                        <>
+                          Receipt prepared for{' '}
+                          <span className="font-medium text-[#0A0A0A]">{confirmation.email}</span> ·
+                          shipping to{' '}
+                        </>
+                      ) : (
+                        <>Shipping to </>
+                      )}
+                      <span className="font-medium text-[#0A0A0A]">
+                        {confirmation.address}, {confirmation.city}
+                      </span>
+                      .
+                    </p>
                   </div>
-                  <p className="mt-5 text-[12.5px] font-medium uppercase tracking-[0.06em] text-[#0A0A0A]/70 tabular-nums">
-                    Order #{confirmation.orderId} · {confirmation.placedAt}
-                  </p>
-                  <h3 className="mt-2 text-[28px] font-medium leading-[1.15] tracking-[-0.025em]">
-                    Thank you, {confirmation.customerName}.
-                  </h3>
-                  <p className="mt-2.5 text-[14px] leading-[1.55] text-[#0A0A0A]/75">
-                    Your order receipt has been prepared for{' '}
-                    <span className="font-medium text-[#0A0A0A]">{confirmation.email}</span> and will ship to{' '}
-                    <span className="font-medium text-[#0A0A0A]">
-                      {confirmation.address}, {confirmation.city}
-                    </span>
-                    .
-                  </p>
 
-                  <div className="mt-6 rounded-2xl bg-[#F4F6F8] p-5 space-y-3">
+                  {/* Exact full Gear in Motion animation UI (live real order stage) */}
+                  <OrderStatusTrackerCard order={confirmedOrderRecord} />
+
+                  {/* Clear Customer Actions */}
+                  <div className="flex flex-col sm:flex-row gap-2.5 px-1">
+                    {(onOpenTrackOrder || onOpenCustomerPortal) && (
+                      <button
+                        type="button"
+                        data-testid="checkout-confirm-track-order"
+                        onClick={() => {
+                          onClose();
+                          if (onOpenTrackOrder) {
+                            onOpenTrackOrder(confirmedOrderRecord.orderId);
+                          } else if (onOpenCustomerPortal) {
+                            onOpenCustomerPortal();
+                          }
+                        }}
+                        className="flex-1 h-11 px-4 rounded-full bg-[#FFFE54] hover:bg-[#FFFF7A] text-[#0A0A0A] text-[13.5px] font-medium transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        Track order
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="checkout-confirm-continue-shopping"
+                      onClick={() => (onBrowseShop ? onBrowseShop() : onClose())}
+                      className="flex-1 h-11 px-4 rounded-full bg-white hover:bg-[#ECECE9] border border-black/15 text-[#0A0A0A] text-[13.5px] font-medium transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      Continue shopping
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="checkout-confirm-close"
+                      onClick={onClose}
+                      className="h-11 px-4 rounded-full bg-transparent hover:bg-black/5 text-[#0A0A0A]/75 text-[13.5px] font-medium transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                  <div className="rounded-2xl bg-white border border-black/8 p-4 sm:p-5 space-y-3 mx-1">
                     <p className="text-[13px] font-medium text-[#0A0A0A]">Order Summary</p>
                     <div className="space-y-2.5">
                       {confirmation.items.map((item) => (
                         <div key={item.key} className="flex items-center gap-3 text-[13px]">
-                          <div className="w-11 h-11 rounded-lg bg-white overflow-hidden shrink-0 border border-black/5">
+                          <div className="w-11 h-11 rounded-lg bg-[#F4F6F8] overflow-hidden shrink-0 border border-black/5">
                             <img
                               src={item.image}
                               alt={buildProductImageAlt({
@@ -1035,23 +1235,6 @@ export function CartDrawer({
                       </div>
                     </div>
                   </div>
-
-                  {(onOpenTrackOrder || onOpenCustomerPortal) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        if (onOpenTrackOrder) {
-                          onOpenTrackOrder(confirmation.orderId);
-                        } else if (onOpenCustomerPortal) {
-                          onOpenCustomerPortal();
-                        }
-                      }}
-                      className="mt-4 text-[13px] font-medium text-[#01233E] underline cursor-pointer"
-                    >
-                      Track this order on Track Order page
-                    </button>
-                  )}
                 </div>
               ) : items.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center py-16">
@@ -1876,38 +2059,51 @@ export function CartDrawer({
                       </span>
                     </button>
                   ) : (
-                    <button
-                      key="complete-order-btn"
-                      type="submit"
-                      form="shop-checkout-form"
-                      disabled={!isDeliveryReady || isPriceCalculating}
-                      className={`group w-full h-[52px] pl-5 pr-1.5 rounded-full text-[14px] font-medium flex items-center justify-between transition-colors ${
-                        isDeliveryReady && !isPriceCalculating
-                          ? 'bg-[#FFFE54] hover:bg-[#FFFE54] text-[#0A0A0A] cursor-pointer'
-                          : 'bg-[#E5E7EB] text-[#6B7280] cursor-not-allowed'
-                      }`}
-                    >
-                      <span>
-                        {isPriceCalculating
-                          ? 'Calculating delivery...'
-                          : isDeliveryReady
-                          ? `Complete Order · ${formatTakaPrice(summary.total)}`
-                          : locationMode === 'pathao'
-                          ? formValues.cityId
-                            ? 'Select zone to complete order'
-                            : 'Select city & zone to complete order'
-                          : 'Select district to complete order'}
-                      </span>
-                      <span
-                        className={`w-10 h-10 rounded-full flex items-center justify-center transition-transform duration-200 ${
-                          isDeliveryReady && !isPriceCalculating
-                            ? 'bg-[#0A0A0A] text-white group-hover:translate-x-0.5'
-                            : 'bg-black/15 text-[#6B7280]'
+                    <div className="space-y-2.5">
+                      {submitOrderError && (
+                        <p
+                          role="alert"
+                          data-testid="checkout-submit-error"
+                          className="text-[12.5px] leading-[1.45] text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5 font-medium"
+                        >
+                          {submitOrderError}
+                        </p>
+                      )}
+                      <button
+                        key="complete-order-btn"
+                        type="submit"
+                        form="shop-checkout-form"
+                        disabled={!isDeliveryReady || isPriceCalculating || isSubmittingOrder}
+                        className={`group w-full h-[52px] pl-5 pr-1.5 rounded-full text-[14px] font-medium flex items-center justify-between transition-colors ${
+                          isDeliveryReady && !isPriceCalculating && !isSubmittingOrder
+                            ? 'bg-[#FFFE54] hover:bg-[#FFFE54] text-[#0A0A0A] cursor-pointer'
+                            : 'bg-[#E5E7EB] text-[#6B7280] cursor-not-allowed'
                         }`}
                       >
-                        <ArrowRight className="w-4 h-4" />
-                      </span>
-                    </button>
+                        <span>
+                          {isSubmittingOrder
+                            ? 'Placing order...'
+                            : isPriceCalculating
+                            ? 'Calculating delivery...'
+                            : isDeliveryReady
+                            ? `Complete Order · ${formatTakaPrice(summary.total)}`
+                            : locationMode === 'pathao'
+                            ? formValues.cityId
+                              ? 'Select zone to complete order'
+                              : 'Select city & zone to complete order'
+                            : 'Select district to complete order'}
+                        </span>
+                        <span
+                          className={`w-10 h-10 rounded-full flex items-center justify-center transition-transform duration-200 ${
+                            isDeliveryReady && !isPriceCalculating && !isSubmittingOrder
+                              ? 'bg-[#0A0A0A] text-white group-hover:translate-x-0.5'
+                              : 'bg-black/15 text-[#6B7280]'
+                          }`}
+                        >
+                          <ArrowRight className="w-4 h-4" />
+                        </span>
+                      </button>
+                    </div>
                   )}
                 </div>
               )

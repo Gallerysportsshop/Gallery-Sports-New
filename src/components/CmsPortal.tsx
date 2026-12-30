@@ -262,6 +262,7 @@ export function CmsPortal({
     active: boolean;
     draftId?: string | null;
   }>({ active: false, draftId: null });
+  const [createOrderSessionKey, setCreateOrderSessionKey] = useState(0);
   const [initialOrderDetailId, setInitialOrderDetailId] = useState<string | null>(null);
   const [cachedOrders, setCachedOrders] = useState<CustomerOrderRecord[]>([]);
   const [adminProfile, setAdminProfile] = useState<AdminProfileOption>(() =>
@@ -546,7 +547,8 @@ export function CmsPortal({
   const handleConvertDraftToOrder = async (params: {
     draft: DraftOrderRecord;
     markAsPaid: boolean;
-  }): Promise<{ ok: boolean; orderId?: string; error?: string }> => {
+    deferNavigation?: boolean;
+  }): Promise<{ ok: boolean; orderId?: string; order?: CustomerOrderRecord; error?: string }> => {
     let ordersForId = cachedOrders;
     if (ordersForId.length === 0 && adminToken) {
       try {
@@ -621,9 +623,11 @@ export function CmsPortal({
         };
       });
 
-      navigateTo('commerce', 'orders');
-      setInitialOrderDetailId(data.order.orderId);
-      return { ok: true, orderId: data.order.orderId };
+      if (!params.deferNavigation) {
+        navigateTo('commerce', 'orders');
+        setInitialOrderDetailId(data.order.orderId);
+      }
+      return { ok: true, orderId: data.order.orderId, order: data.order };
     } catch {
       return { ok: false, error: 'Network error while creating customer order.' };
     }
@@ -4351,7 +4355,7 @@ export function CmsPortal({
     <MotionConfig reducedMotion="user">
     <div
       data-testid="cms-portal"
-      className="min-h-screen bg-[#1A1A1A] text-[#1A1A1A] flex flex-col"
+      className="min-h-screen md:h-screen md:overflow-hidden bg-[#1A1A1A] text-[#1A1A1A] flex flex-col"
     >
       {/* Hidden JSON Import input shared across Settings & Bell Menu */}
       <input
@@ -4929,7 +4933,7 @@ export function CmsPortal({
       </AnimatePresence>
 
       {/* Main Split Shell: #EBEBEB Left Nested Sidebar + #F1F1F1 Canvas */}
-      <div className="flex-1 flex flex-col md:flex-row min-h-0">
+      <div className="flex-1 flex flex-col md:flex-row min-h-0 md:overflow-hidden">
         <aside
           aria-label="Admin sidebar navigation"
           data-collapsed={sidebarCollapsed ? 'true' : 'false'}
@@ -4937,9 +4941,9 @@ export function CmsPortal({
             mobileSidebarOpen ? 'flex' : 'hidden md:flex'
           } w-full ${
             sidebarCollapsed ? 'md:w-[58px] md:px-2' : 'md:w-[240px] md:px-3'
-          } px-3 py-3.5 shrink-0 bg-[#EBEBEB] flex-col justify-between border-b md:border-b-0 border-[#DCDCDC] md:sticky md:top-0 md:h-[calc(100vh-56px)] md:overflow-y-auto overflow-x-hidden`}
+          } px-3 py-3.5 shrink-0 bg-[#EBEBEB] flex-col justify-between border-b md:border-b-0 border-[#DCDCDC] md:h-full md:overflow-hidden overflow-x-hidden`}
         >
-          <nav className="space-y-0.5">
+          <nav className="space-y-0.5 md:flex-1 md:min-h-0 md:overflow-y-auto overflow-x-hidden">
             {/* Home */}
             {canViewHome && (
               <button
@@ -5536,7 +5540,7 @@ export function CmsPortal({
 
           {/* Pinned Bottom Settings (Always owner-only) */}
           {isOwnerRole && (
-            <div className="pt-4 mt-4 border-t border-[#DCDCDC]">
+            <div className="pt-4 mt-4 border-t border-[#DCDCDC] shrink-0">
               <button
                 type="button"
                 data-testid="sidebar-github-sync"
@@ -5570,7 +5574,7 @@ export function CmsPortal({
         </aside>
 
         {/* Main Workspace Canvas (#F1F1F1 with rounded-tl-[12px] meeting #1A1A1A header) */}
-        <main className="flex-1 min-w-0 bg-[#F1F1F1] md:rounded-tl-[12px] overflow-y-auto px-4 sm:px-7 py-5 sm:py-6 space-y-5">
+        <main className="flex-1 min-w-0 min-h-0 bg-[#F1F1F1] md:rounded-tl-[12px] md:h-full overflow-y-auto px-4 sm:px-7 py-5 sm:py-6 space-y-5">
           {/* Active Manager Mode & Permission Banner */}
           <AnimatePresence initial={false}>
             {activeRole === 'manager' && (
@@ -5804,6 +5808,7 @@ export function CmsPortal({
             createOrderMode.active &&
             !isReadOnlyAccess ? (
             <CmsCreateOrderEditor
+              key={`${createOrderMode.draftId ?? 'new'}-${createOrderSessionKey}`}
               products={content.shopPage.products}
               existingDrafts={effectiveDraftOrders}
               existingOrders={cachedOrders}
@@ -5821,6 +5826,15 @@ export function CmsPortal({
                 setCreateOrderMode({ active: true, draftId: draft.id });
               }}
               onConvertToOrder={handleConvertDraftToOrder}
+              onViewCreatedOrder={(orderId) => {
+                setCreateOrderMode({ active: false, draftId: null });
+                navigateTo('commerce', 'orders');
+                setInitialOrderDetailId(orderId);
+              }}
+              onCreateAnotherOrder={() => {
+                setCreateOrderSessionKey((k) => k + 1);
+                setCreateOrderMode({ active: true, draftId: null });
+              }}
             />
           ) : !showSearchCardsOverride &&
             activeModule === 'commerce' &&

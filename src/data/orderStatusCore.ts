@@ -56,6 +56,7 @@ export interface CoreOrderConfirmation {
   placedAt: string;
   couponCode?: string;
   couponDiscount?: number;
+  clientRequestId?: string;
 }
 
 export type ShippingFeeSource = 'pathao-api' | 'fallback';

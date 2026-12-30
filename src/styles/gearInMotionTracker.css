@@ -396,3 +396,47 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Desktop Track Order viewport-fit scaling ONLY (1366x768+ without scrolling).
+ * Camera frustum scales horizontally with w/h around fixed cam.height, so the
+ * 3D scene stays uncropped and undistorted while keeping exact width/design.
+ */
+@media (min-width: 768px) {
+  [data-testid="track-order-page"] .gs-gim-root .delivery {
+    padding: 7px;
+    border-radius: 24px;
+  }
+  [data-testid="track-order-page"] .gs-gim-root .inner {
+    border-radius: 17px;
+  }
+  [data-testid="track-order-page"] .gs-gim-root .visual {
+    height: clamp(148px, 24vh, 216px);
+  }
+  [data-testid="track-order-page"] .gs-gim-root .motion {
+    width: 32px;
+    height: 30px;
+    top: 10px;
+    right: 10px;
+    border-radius: 9px;
+  }
+  [data-testid="track-order-page"] .gs-gim-root .copy {
+    padding: 12px 18px 11px;
+  }
+  [data-testid="track-order-page"] .gs-gim-root .copy h1,
+  [data-testid="track-order-page"] .gs-gim-root .copy h2 {
+    font-size: 18px;
+    margin: 0 0 4px;
+  }
+  [data-testid="track-order-page"] .gs-gim-root .copy p {
+    font-size: 12.5px;
+    line-height: 1.38;
+    min-height: 34px;
+  }
+  [data-testid="track-order-page"] .gs-gim-root .footer {
+    padding: 9px 15px;
+  }
+  [data-testid="track-order-page"] .gs-gim-root .view-status {
+    padding: 7px 11px;
+    font-size: 12px;
+  }
+}
