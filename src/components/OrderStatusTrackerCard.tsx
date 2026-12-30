@@ -1,315 +1,325 @@
+import { useEffect, useRef, useState } from 'react';
 import { Truck } from 'lucide-react';
 import {
-  CustomerOrderRecord,
-  ORDER_STATUS_STEPS,
-  formatOrderStageLabel,
-  getOrderStatusIndex,
+  type CustomerOrderRecord,
   isPathaoExceptionStatus,
   isRedxExceptionStatus,
   normalizeOrderId,
 } from '../data/customerPortalData';
-import { formatTakaPrice } from '../data/shopData';
+import {
+  DELIVERY_MOTION_STAGES,
+  getTimelineItemState,
+  resolveDeliveryMotionStage,
+} from '../data/deliveryMotionStages';
+import {
+  type GearInMotionController,
+  mountGearInMotion,
+} from '../lib/gearInMotionEngine';
+import '../styles/gearInMotionTracker.css';
 
 interface OrderStatusTrackerCardProps {
   order: CustomerOrderRecord;
 }
 
 export function OrderStatusTrackerCard({ order }: OrderStatusTrackerCardProps) {
-  const activeIndex = getOrderStatusIndex(order.status);
-  const progressPercent = (activeIndex / (ORDER_STATUS_STEPS.length - 1)) * 100;
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const controllerRef = useRef<GearInMotionController | null>(null);
+  const [paused, setPaused] = useState(false);
+  const [statusExpanded, setStatusExpanded] = useState(false);
 
-  const totalQty = order.items.reduce((sum, item) => sum + item.quantity, 0);
-  const firstItemName = order.items[0]?.name ?? 'Sports Gear';
-  const productSummary =
-    order.items.length <= 1
-      ? `${totalQty}x ${firstItemName}`
-      : `${totalQty} items · ${firstItemName} +${order.items.length - 1} more`;
-
+  const stage = resolveDeliveryMotionStage(order);
   const displayOrderId = normalizeOrderId(order.orderId);
+  const estimatedDelivery = order.estimatedDelivery?.trim() || '';
+  const estimatedDeliveryLine = estimatedDelivery
+    ? `Estimated delivery: ${estimatedDelivery}`
+    : 'Delivery estimate unavailable';
+
+  // Mount exact Gear in Motion WebGL / Canvas 2D engine once per card instance
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const controller = mountGearInMotion(canvas, {
+      initialStatus: stage.statusKey,
+      onPausedChange: (nextPaused) => setPaused(nextPaused),
+    });
+    controllerRef.current = controller;
+    return () => {
+      controller.destroy();
+      controllerRef.current = null;
+    };
+    // Mount once per card instance; stage updates are pushed in the effect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Push real order stage updates without resetting animation clock if unchanged
+  useEffect(() => {
+    controllerRef.current?.setOrderStatus(stage.statusKey);
+  }, [stage.statusKey]);
+
+  const handleTogglePause = () => {
+    const controller = controllerRef.current;
+    if (controller) {
+      controller.togglePaused();
+    } else {
+      setPaused((prev) => !prev);
+    }
+  };
 
   return (
-    <section
-      data-testid={`order-status-card-${displayOrderId}`}
-      className="rounded-2xl bg-white border border-black/8 p-5 sm:p-7 shadow-[0_2px_12px_rgba(10,10,10,0.03)] text-[#0A0A0A]"
-    >
-      {/* Header Row matching reference card layout */}
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-        <div className="min-w-0">
-          <h3 className="font-display text-[20px] sm:text-[22px] font-bold tracking-[-0.025em] text-[#0A0A0A]">
-            Order Delivery Status
-          </h3>
-          <p className="mt-1.5 text-[13.5px] leading-[1.5] text-[#0A0A0A]/75 max-w-[340px]">
-            Here you can check the status of your delivery with the estimated delivery time
-          </p>
-        </div>
-
-        <div className="sm:text-right shrink-0">
-          <p className="font-display text-[17px] sm:text-[18px] font-bold tracking-[-0.02em] text-[#0A0A0A] tabular-nums">
-            Total: {formatTakaPrice(Number(order.total))}
-          </p>
-          <p
-            data-testid="tracker-order-id"
-            className="mt-1 text-[13px] font-medium text-[#0A0A0A]/85 tabular-nums"
-          >
-            Order: #{displayOrderId}
-          </p>
-          <p className="mt-0.5 text-[13px] text-[#0A0A0A]/70 max-w-[260px] sm:ml-auto truncate">
-            {productSummary}
-          </p>
-        </div>
-      </div>
-
-      {/* Desktop 5-Stage Horizontal Progress Bar */}
-      <div className="hidden sm:block mt-8 pt-1 relative" data-testid="tracker-stepper-desktop">
-        {/* Track connecting center of step 1 (10%) to step 5 (90%) */}
-        <div
-          className="absolute top-[13px] left-[10%] right-[10%] h-[3px] pointer-events-none"
-          aria-hidden="true"
-        >
-          {progressPercent > 0 && (
-            <div
-              className="absolute left-0 top-0 h-[3px] bg-[#22C55E] rounded-full transition-all duration-300"
-              style={{ width: `${progressPercent}%` }}
+    <div className="gs-gim-root">
+      <article
+        className="delivery"
+        aria-label="Gallery Sports order tracking"
+        data-testid={`order-status-card-${displayOrderId}`}
+        data-stage-key={stage.statusKey}
+        data-stage-step={stage.stepNumber}
+      >
+        <div className="inner">
+          <div className="visual">
+            <canvas
+              ref={canvasRef}
+              data-testid="tracker-scene-canvas"
+              aria-label="Animated three-dimensional order fulfillment illustration"
             />
-          )}
-          {progressPercent < 100 && (
-            <div
-              className="absolute top-0 border-t-[3px] border-dashed border-[#B7ECC6] transition-all duration-300"
-              style={{
-                left: `${progressPercent}%`,
-                width: `${100 - progressPercent}%`,
-              }}
-            />
-          )}
-        </div>
+            <button
+              className="motion"
+              type="button"
+              data-testid="tracker-pause-toggle"
+              aria-label={paused ? 'Play animation' : 'Pause animation'}
+              title={paused ? 'Play animation' : 'Pause animation'}
+              aria-pressed={paused}
+              onClick={handleTogglePause}
+            >
+              {paused ? (
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="m10 8 6 4-6 4z" />
+                </svg>
+              ) : (
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M10 8.5v7m4-7v7" />
+                </svg>
+              )}
+            </button>
+          </div>
 
-        <ol className="grid grid-cols-5 gap-2 relative z-10">
-          {ORDER_STATUS_STEPS.map((stage, idx) => {
-            const isCompletedOrActive = idx <= activeIndex;
-            const isCurrent = idx === activeIndex;
-            const dateLabel =
-              order.stageDates?.[stage] ||
-              (stage === 'Delivered' ? order.estimatedDelivery : '') ||
-              order.estimatedDelivery ||
-              order.placedAt;
+          <div className="copy">
+            <h2 data-testid="tracker-heading">Track your delivery</h2>
+            <p data-testid="tracker-status-sentence">{stage.description}</p>
+          </div>
 
-            return (
-              <li
-                key={stage}
-                data-testid={`tracker-step-${idx}`}
-                data-active={isCurrent ? 'true' : 'false'}
-                data-completed={isCompletedOrActive ? 'true' : 'false'}
-                className="flex flex-col items-center text-center"
+          <div className="footer">
+            <button
+              type="button"
+              className="view-status"
+              data-testid="tracker-view-status-btn"
+              aria-expanded={statusExpanded}
+              aria-controls={`statusPanel-${displayOrderId}`}
+              onClick={() => setStatusExpanded((prev) => !prev)}
+            >
+              {statusExpanded ? 'Hide status ' : 'View status '}
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
               >
-                <span
-                  className={`w-5 h-5 rounded-full flex items-center justify-center transition-colors ${
-                    isCompletedOrActive
-                      ? 'bg-[#22C55E] shadow-[0_0_0_2px_rgba(34,197,94,0.18)]'
-                      : 'bg-[#C4F1D1]'
-                  }`}
-                >
-                  <span className="w-2 h-2 rounded-full bg-white" />
-                </span>
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+            <div className="summary" aria-live="polite">
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.55"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M6 7h12l2 4v8H4v-8l2-4Zm-2 4h16M9 7l-1 4m7-4 1 4m-6 4h4" />
+              </svg>
+              <span data-testid="tracker-footer-summary">{stage.footerSummary}</span>
+            </div>
+          </div>
 
-                <span
-                  className={`mt-3 text-[12.5px] leading-[1.3] font-semibold tracking-[-0.01em] ${
-                    isCompletedOrActive ? 'text-[#0A0A0A]' : 'text-[#0A0A0A]/75'
-                  }`}
-                >
-                  {formatOrderStageLabel(stage)}
-                </span>
+          <section
+            id={`statusPanel-${displayOrderId}`}
+            className="panel"
+            data-testid="tracker-expanded-panel"
+            hidden={!statusExpanded}
+          >
+            <div className="panel-head">
+              <div>
+                <strong data-testid="tracker-order-id">Order #{displayOrderId}</strong>
+                <small data-testid="tracker-estimated-delivery">{estimatedDeliveryLine}</small>
+              </div>
+            </div>
 
-                <span className="mt-1 text-[12px] leading-[1.35] text-[#0A0A0A]/70 tabular-nums">
-                  {dateLabel}
-                </span>
-              </li>
-            );
-          })}
-        </ol>
-      </div>
+            <div className="steps" data-testid="tracker-timeline">
+              {DELIVERY_MOTION_STAGES.map((step, i) => {
+                const state = getTimelineItemState(i, stage.index);
+                const isActive = i === stage.index;
+                const isDone = i < stage.index;
+                return (
+                  <button
+                    key={step.statusKey}
+                    type="button"
+                    disabled
+                    data-stage={i}
+                    data-testid={`tracker-timeline-step-${step.stepNumber}`}
+                    data-state={state}
+                    aria-current={isActive ? 'step' : undefined}
+                    className={`step${isActive ? ' active' : isDone ? ' done' : ''}`}
+                  >
+                    <span className="step-dot">{isDone ? '✓' : isActive ? '●' : ''}</span>
+                    <span>{step.title}</span>
+                    <span className="step-state">{state}</span>
+                  </button>
+                );
+              })}
+            </div>
 
-      {/* Mobile 5-Stage Vertical Stepper */}
-      <ol className="sm:hidden mt-6 space-y-0" data-testid="tracker-stepper-mobile">
-        {ORDER_STATUS_STEPS.map((stage, idx) => {
-          const isCompletedOrActive = idx <= activeIndex;
-          const isLast = idx === ORDER_STATUS_STEPS.length - 1;
-          const lineCompleted = idx < activeIndex;
-          const dateLabel =
-            order.stageDates?.[stage] ||
-            (stage === 'Delivered' ? order.estimatedDelivery : '') ||
-            order.estimatedDelivery ||
-            order.placedAt;
-
-          return (
-            <li key={stage} className="flex items-stretch gap-3.5">
-              <div className="flex flex-col items-center">
-                <span
-                  className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${
-                    isCompletedOrActive
-                      ? 'bg-[#22C55E] shadow-[0_0_0_2px_rgba(34,197,94,0.18)]'
-                      : 'bg-[#C4F1D1]'
-                  }`}
-                >
-                  <span className="w-2 h-2 rounded-full bg-white" />
-                </span>
-                {!isLast && (
+            {order.pathao?.consignmentId && (
+              <div
+                data-testid={`tracker-pathao-status-${displayOrderId}`}
+                className={`courier-block${
+                  isPathaoExceptionStatus(order.pathao.courierStatus) ? ' is-exception' : ''
+                }`}
+              >
+                <div className="courier-row">
+                  <span className="courier-title">
+                    <Truck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Pathao tracking</span>
+                  </span>
                   <span
-                    className={`w-0.5 flex-1 min-h-[22px] my-1 ${
-                      lineCompleted
-                        ? 'bg-[#22C55E]'
-                        : 'border-l-2 border-dashed border-[#B7ECC6]'
-                    }`}
-                    aria-hidden="true"
-                  />
+                    data-testid="tracker-pathao-courier-badge"
+                    className="courier-badge"
+                  >
+                    {order.pathao.courierStatusLabel}
+                  </span>
+                </div>
+                <div className="courier-row">
+                  <span>
+                    Consignment:{' '}
+                    <strong
+                      data-testid="tracker-pathao-consignment"
+                      className="courier-mono"
+                    >
+                      {order.pathao.consignmentId}
+                    </strong>
+                  </span>
+                  <span>{order.pathao.courierStatus}</span>
+                </div>
+                {order.pathao.events.length > 0 && (
+                  <ul className="courier-events">
+                    {order.pathao.events.slice(0, 4).map((evt, idx) => (
+                      <li key={`${evt.status}-${evt.timestamp}-${idx}`}>
+                        <span>
+                          <strong>{evt.status}</strong>
+                          {evt.note ? ` — ${evt.note}` : ''}
+                        </span>
+                        <span>
+                          {new Date(evt.timestamp).toLocaleString('en-US', {
+                            month: 'short',
+                            day: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
                 )}
               </div>
+            )}
 
-              <div className={isLast ? 'pb-0' : 'pb-4'}>
-                <p
-                  className={`text-[13px] font-semibold leading-tight ${
-                    isCompletedOrActive ? 'text-[#0A0A0A]' : 'text-[#0A0A0A]/70'
-                  }`}
-                >
-                  {formatOrderStageLabel(stage)}
-                </p>
-                <p className="mt-0.5 text-[12px] text-[#0A0A0A]/70 tabular-nums">
-                  {dateLabel}
-                </p>
+            {order.redx?.trackingId && (
+              <div
+                data-testid={`tracker-redx-status-${displayOrderId}`}
+                className={`courier-block${
+                  isRedxExceptionStatus(order.redx.courierStatus) ? ' is-exception' : ''
+                }`}
+              >
+                <div className="courier-row">
+                  <span className="courier-title">
+                    <Truck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>RedX tracking</span>
+                  </span>
+                  <span
+                    data-testid="tracker-redx-courier-badge"
+                    className="courier-badge"
+                  >
+                    {order.redx.courierStatusLabel}
+                  </span>
+                </div>
+                <div className="courier-row">
+                  <span>
+                    Tracking:{' '}
+                    <strong
+                      data-testid="tracker-redx-tracking"
+                      className="courier-mono"
+                    >
+                      {order.redx.trackingId}
+                    </strong>
+                  </span>
+                  <span>
+                    {order.redx.deliveryArea ? `${order.redx.deliveryArea} · ` : ''}
+                    {order.redx.courierStatus}
+                  </span>
+                </div>
+                {order.redx.events.length > 0 && (
+                  <ul className="courier-events">
+                    {order.redx.events.slice(0, 4).map((evt, idx) => (
+                      <li key={`${evt.status}-${evt.timestamp}-${idx}`}>
+                        <span>
+                          <strong>{evt.status}</strong>
+                          {evt.note ? ` — ${evt.note}` : ''}
+                        </span>
+                        <span>
+                          {new Date(evt.timestamp).toLocaleString('en-US', {
+                            month: 'short',
+                            day: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
-            </li>
-          );
-        })}
-      </ol>
-
-      {order.pathao?.consignmentId && (
-        <div
-          data-testid={`tracker-pathao-status-${displayOrderId}`}
-          className={`mt-6 rounded-xl border p-4 space-y-2.5 ${
-            isPathaoExceptionStatus(order.pathao.courierStatus)
-              ? 'bg-red-50/75 border-red-200'
-              : 'bg-[#F8FAFC] border-black/10'
-          }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-[13px] font-semibold text-[#0A0A0A]">
-              <Truck className="w-4 h-4 text-[#0284C7] shrink-0" />
-              <span>Pathao Courier Live Tracking</span>
-            </div>
-            <span
-              data-testid="tracker-pathao-courier-badge"
-              className={`px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold ${
-                isPathaoExceptionStatus(order.pathao.courierStatus)
-                  ? 'bg-red-600 text-white'
-                  : 'bg-[#0A0A0A] text-[#FFFE54]'
-              }`}
-            >
-              {order.pathao.courierStatusLabel}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#0A0A0A]/75">
-            <span>
-              Consignment ID:{' '}
-              <strong data-testid="tracker-pathao-consignment" className="font-mono text-[#0A0A0A]">
-                {order.pathao.consignmentId}
-              </strong>
-            </span>
-            <span className="tabular-nums">
-              Status Code: {order.pathao.courierStatus}
-            </span>
-          </div>
-
-          {order.pathao.events.length > 0 && (
-            <ul className="pt-1.5 border-t border-black/8 space-y-1 text-[12px] text-[#0A0A0A]/80">
-              {order.pathao.events.slice(0, 4).map((evt, idx) => (
-                <li
-                  key={`${evt.status}-${evt.timestamp}-${idx}`}
-                  className="flex flex-wrap items-center justify-between gap-2"
-                >
-                  <span>
-                    <strong className="text-[#0A0A0A]">{evt.status}</strong>
-                    {evt.note ? ` — ${evt.note}` : ''}
-                  </span>
-                  <span className="tabular-nums text-[#0A0A0A]/70">
-                    {new Date(evt.timestamp).toLocaleString('en-US', {
-                      month: 'short',
-                      day: 'numeric',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
+            )}
+          </section>
         </div>
-      )}
-
-      {order.redx?.trackingId && (
-        <div
-          data-testid={`tracker-redx-status-${displayOrderId}`}
-          className={`mt-6 rounded-xl border p-4 space-y-2.5 ${
-            isRedxExceptionStatus(order.redx.courierStatus)
-              ? 'bg-red-50/75 border-red-200'
-              : 'bg-[#F8FAFC] border-black/10'
-          }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-[13px] font-semibold text-[#0A0A0A]">
-              <Truck className="w-4 h-4 text-[#008060] shrink-0" />
-              <span>RedX Courier Live Tracking</span>
-            </div>
-            <span
-              data-testid="tracker-redx-courier-badge"
-              className={`px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold ${
-                isRedxExceptionStatus(order.redx.courierStatus)
-                  ? 'bg-red-600 text-white'
-                  : 'bg-[#0A0A0A] text-[#FFFE54]'
-              }`}
-            >
-              {order.redx.courierStatusLabel}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#0A0A0A]/75">
-            <span>
-              Tracking ID:{' '}
-              <strong data-testid="tracker-redx-tracking" className="font-mono text-[#0A0A0A]">
-                {order.redx.trackingId}
-              </strong>
-            </span>
-            <span className="tabular-nums">
-              {order.redx.deliveryArea ? `${order.redx.deliveryArea} · ` : ''}
-              Status Code: {order.redx.courierStatus}
-            </span>
-          </div>
-
-          {order.redx.events.length > 0 && (
-            <ul className="pt-1.5 border-t border-black/8 space-y-1 text-[12px] text-[#0A0A0A]/80">
-              {order.redx.events.slice(0, 4).map((evt, idx) => (
-                <li
-                  key={`${evt.status}-${evt.timestamp}-${idx}`}
-                  className="flex flex-wrap items-center justify-between gap-2"
-                >
-                  <span>
-                    <strong className="text-[#0A0A0A]">{evt.status}</strong>
-                    {evt.note ? ` — ${evt.note}` : ''}
-                  </span>
-                  <span className="tabular-nums text-[#0A0A0A]/70">
-                    {new Date(evt.timestamp).toLocaleString('en-US', {
-                      month: 'short',
-                      day: 'numeric',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </section>
+      </article>
+    </div>
   );
 }
-

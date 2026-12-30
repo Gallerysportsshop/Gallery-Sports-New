@@ -115,9 +115,9 @@ export function TrackOrderPage({
   return (
     <main
       data-testid="track-order-page"
-      className="w-full min-h-[72vh] bg-[#F5F4F0] text-[#0A0A0A] pt-20 md:pt-28 pb-24 px-5 sm:px-8 lg:px-10"
+      className="w-full min-h-[76vh] bg-[#F5F5F3] text-[#0A0A0A] pt-20 md:pt-28 pb-24 px-5 sm:px-8 lg:px-10"
     >
-      <div className="max-w-[820px] mx-auto space-y-8">
+      <div className="max-w-[760px] mx-auto space-y-8">
         {/* Clean Architectural Header */}
         <motion.div
           initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
@@ -125,8 +125,8 @@ export function TrackOrderPage({
           transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
           className="text-center max-w-[580px] mx-auto"
         >
-          <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-white border border-black/10 text-[12px] font-medium text-[#0A0A0A]/80">
-            <Truck className="w-3.5 h-3.5 text-[#01233E]" />
+          <p className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#555555]">
+            <Truck className="w-3.5 h-3.5 text-[#0A0A0A]" aria-hidden="true" />
             <span>
               {courierStatus.pathaoWebhookActive && courierStatus.redxWebhookActive
                 ? 'Live Courier Updates'
@@ -136,11 +136,11 @@ export function TrackOrderPage({
                 ? 'Live RedX Tracking'
                 : 'Order Status Tracking'}
             </span>
-          </span>
-          <h1 className="mt-4 text-[36px] sm:text-[46px] font-medium leading-[1.08] tracking-[-0.03em] text-[#0A0A0A]">
+          </p>
+          <h1 className="mt-3 text-[34px] sm:text-[44px] font-medium leading-[1.08] tracking-[-0.03em] text-[#0A0A0A]">
             Track Your Order
           </h1>
-          <p className="mt-3 text-[15px] leading-[1.55] text-[#0A0A0A]/65">
+          <p className="mt-3 text-[15px] leading-[1.55] text-[#666666]">
             {trackingDescription}
           </p>
         </motion.div>
@@ -152,7 +152,7 @@ export function TrackOrderPage({
           initial={prefersReducedMotion ? false : { opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.48, delay: 0.06, ease: [0.16, 1, 0.3, 1] }}
-          className="rounded-3xl bg-white border border-black/8 p-5 sm:p-7 shadow-[0_2px_14px_rgba(0,0,0,0.03)] space-y-4"
+          className="max-w-[540px] mx-auto rounded-[24px] bg-white p-5 sm:p-6 shadow-[0_8px_30px_rgba(0,0,0,0.04)] space-y-4"
         >
           <label
             htmlFor="track-order-id-input"
@@ -237,7 +237,7 @@ export function TrackOrderPage({
           </motion.div>
         ) : (
           !error && (
-            <div className="rounded-3xl bg-white/70 border border-dashed border-black/15 px-6 py-12 text-center space-y-3">
+            <div className="max-w-[540px] mx-auto rounded-[24px] bg-white/80 border border-dashed border-black/15 px-6 py-12 text-center space-y-3">
               <div className="w-12 h-12 rounded-2xl bg-white border border-black/10 mx-auto flex items-center justify-center text-[#01233E]">
                 <PackageSearch className="w-6 h-6" />
               </div>

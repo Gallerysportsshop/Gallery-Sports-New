@@ -1,0 +1,398 @@
+/* Exact styles from attached "Gallery Sports — Gear in Motion" style.css,
+ * strictly scoped under .gs-gim-root so nothing leaks into the rest of the storefront/admin.
+ */
+.gs-gim-root {
+  color-scheme: light;
+  --ink: #161819;
+  --gray: #717478;
+  --line: #e8e8e9;
+  --accent: #fffe54;
+  --bg: #efedef;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  color: var(--ink);
+}
+
+.gs-gim-root,
+.gs-gim-root *,
+.gs-gim-root *::before,
+.gs-gim-root *::after {
+  box-sizing: border-box;
+}
+
+.gs-gim-root button {
+  font: inherit;
+  cursor: pointer;
+  color: inherit;
+}
+
+.gs-gim-root button:focus-visible {
+  outline: 2px solid #b5a625;
+  outline-offset: 3px;
+}
+
+.gs-gim-root .delivery {
+  width: min(100%, 436px);
+  padding: 10px;
+  border-radius: 30px;
+  background: #fff;
+  box-shadow: 0 12px 42px #5c596209, 0 2px 6px #524f5805;
+}
+
+.gs-gim-root .inner {
+  border: 1px solid #e8e8e9;
+  border-radius: 21px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.gs-gim-root .visual {
+  height: 246px;
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 49% 46%, #f6f6f7 0%, #efeff1 65%, #e8e8eb 100%);
+}
+
+.gs-gim-root canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.gs-gim-root .visual canvas {
+  touch-action: none;
+}
+
+.gs-gim-root .motion {
+  width: 38px;
+  height: 36px;
+  border-radius: 11px;
+  position: absolute;
+  top: 15px;
+  right: 15px;
+  display: grid;
+  place-items: center;
+  background: #191a1d;
+  border: 1px solid #28292b;
+  color: white;
+  box-shadow: 0 2px 5px #11111116;
+  transition: background 0.15s, transform 0.15s;
+}
+
+.gs-gim-root .motion:hover {
+  background: #414247;
+  transform: translateY(-1px);
+}
+
+.gs-gim-root .copy {
+  padding: 24px 21px 25px;
+}
+
+.gs-gim-root .copy h1,
+.gs-gim-root .copy h2 {
+  font-size: 21px;
+  font-weight: 620;
+  letter-spacing: -0.6px;
+  margin: 0 0 9px;
+  line-height: 1.2;
+}
+
+.gs-gim-root .copy p {
+  margin: 0;
+  line-height: 1.48;
+  font-size: 14px;
+  color: #767779;
+  min-height: 42px;
+  max-width: 365px;
+}
+
+.gs-gim-root .footer {
+  border-top: 1px solid #ededee;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 17px;
+}
+
+.gs-gim-root .view-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid #e0e1e3;
+  background: #fff;
+  padding: 11px 13px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+  transition: background 0.2s;
+}
+
+.gs-gim-root .view-status:hover {
+  background: #f6f6f6;
+}
+
+.gs-gim-root .view-status[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.gs-gim-root .summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #717479;
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.gs-gim-root .summary svg {
+  flex-shrink: 0;
+}
+
+.gs-gim-root .panel {
+  border-top: 1px solid var(--line);
+  padding: 17px 20px 18px;
+  animation: gs-gim-reveal 0.25s ease-out;
+}
+
+.gs-gim-root .panel[hidden] {
+  display: none;
+}
+
+@keyframes gs-gim-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.gs-gim-root .panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 13px;
+}
+
+.gs-gim-root .panel-head strong {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.gs-gim-root .panel-head small {
+  color: #828589;
+  font-size: 11px;
+  display: block;
+  margin-top: 4px;
+}
+
+.gs-gim-root .panel-head button {
+  border: 0;
+  background: #f5f4ed;
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.gs-gim-root .panel-head button:hover {
+  background: #f4edbc;
+}
+
+.gs-gim-root .panel-head button[hidden] {
+  display: none;
+}
+
+.gs-gim-root .steps {
+  display: grid;
+  gap: 5px;
+}
+
+.gs-gim-root .step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  padding: 7px 8px;
+  color: #6d7174;
+  font-size: 13px;
+}
+
+.gs-gim-root .step:hover {
+  background: #f8f8f8;
+}
+
+.gs-gim-root .step.active {
+  background: #fffde9;
+  border-color: #ece7b9;
+  color: #242527;
+  font-weight: 600;
+}
+
+.gs-gim-root .step.done {
+  color: #343839;
+}
+
+.gs-gim-root .step-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #f0f1f1;
+  border: 1px solid #e4e5e6;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 700;
+  color: #a7aaab;
+}
+
+.gs-gim-root .step.active .step-dot {
+  background: var(--accent);
+  border-color: #efdf45;
+  color: #51480e;
+}
+
+.gs-gim-root .step.done .step-dot {
+  background: #f6f3d8;
+  border-color: #eee7ae;
+  color: #73651a;
+}
+
+.gs-gim-root .step-state {
+  margin-left: auto;
+  color: #95999b;
+  font-size: 11px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.gs-gim-root .step:disabled {
+  cursor: default;
+}
+
+.gs-gim-root .step:disabled:hover {
+  background: transparent;
+}
+
+/* Courier live tracking section inside expanded panel (real Pathao / RedX data) */
+.gs-gim-root .courier-block {
+  margin-top: 13px;
+  padding-top: 13px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: #5a5d61;
+}
+
+.gs-gim-root .courier-block.is-exception {
+  color: #991b1b;
+}
+
+.gs-gim-root .courier-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.gs-gim-root .courier-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.gs-gim-root .courier-block.is-exception .courier-title {
+  color: #991b1b;
+}
+
+.gs-gim-root .courier-badge {
+  font-weight: 500;
+  color: #4a4d50;
+}
+
+.gs-gim-root .courier-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.gs-gim-root .courier-events {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 11.5px;
+  color: #626669;
+}
+
+.gs-gim-root .courier-events li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.gs-gim-root .courier-events strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+@media (max-width: 460px) {
+  .gs-gim-root .delivery {
+    padding: 8px;
+    border-radius: 25px;
+  }
+  .gs-gim-root .inner {
+    border-radius: 18px;
+  }
+  .gs-gim-root .visual {
+    height: 225px;
+  }
+  .gs-gim-root .copy {
+    padding: 21px 18px;
+  }
+  .gs-gim-root .copy h1,
+  .gs-gim-root .copy h2 {
+    font-size: 20px;
+  }
+  .gs-gim-root .footer {
+    padding: 14px 13px;
+    gap: 8px;
+  }
+  .gs-gim-root .summary {
+    font-size: 11px;
+    gap: 5px;
+  }
+  .gs-gim-root .view-status {
+    padding: 10px 10px;
+    font-size: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gs-gim-root,
+  .gs-gim-root *,
+  .gs-gim-root *::before,
+  .gs-gim-root *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
