@@ -1,0 +1,42 @@
+name: Supabase Keep-Alive
+
+on:
+  schedule:
+    # Runs once daily at 03:17 UTC to keep the free Supabase Postgres project active
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ping live Supabase keep-alive endpoint
+        env:
+          KEEPALIVE_URL: ${{ secrets.KEEPALIVE_URL }}
+          KEEPALIVE_SECRET: ${{ secrets.KEEPALIVE_SECRET }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${KEEPALIVE_URL}" ]; then
+            echo "Error: KEEPALIVE_URL secret is not set." >&2
+            exit 1
+          fi
+
+          if [ -n "${KEEPALIVE_SECRET}" ]; then
+            RESPONSE="$(curl --silent --show-error --fail-with-body --max-time 20 \
+              -H "x-keepalive-secret: ${KEEPALIVE_SECRET}" \
+              "${KEEPALIVE_URL}")"
+          else
+            RESPONSE="$(curl --silent --show-error --fail-with-body --max-time 20 \
+              "${KEEPALIVE_URL}")"
+          fi
+
+          echo "Keep-alive response: ${RESPONSE}"
+
+          if ! echo "${RESPONSE}" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true'; then
+            echo "Error: Keep-alive endpoint did not return {\"ok\":true}." >&2
+            exit 1
+          fi

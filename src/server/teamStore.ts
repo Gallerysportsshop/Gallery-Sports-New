@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
 import {
   DEFAULT_MANAGER_PERMISSIONS,
@@ -12,6 +11,12 @@ import {
   timingSafeEqualStrings,
   verifyPasswordScrypt,
 } from './cmsAuth.ts';
+import {
+  AuthPersistenceError,
+  type AuthStorageAdapter,
+  createKeyedFileAliasAdapter,
+  createLocalFileAdapter,
+} from './teamPersistence.ts';
 
 export type TeamMemberRole = 'manager' | 'viewer';
 export type TeamMemberStoredStatus = 'invited' | 'active' | 'disabled';
@@ -91,6 +96,9 @@ export interface PrimaryOwnerSummary {
   lastActiveLabel: string;
   passwordSet: boolean;
   canSendInvite: boolean;
+  isBootstrapOwner?: boolean;
+  canSendResetLink?: boolean;
+  hasPendingResetLink?: boolean;
   lastInviteSentAt?: string;
   lastInviteDeliveryStatus?: 'sent' | 'not-configured' | 'failed';
   inviteExpiresAt?: number;
@@ -101,6 +109,7 @@ export interface StoredPrimaryOwnerInvite {
   name: string;
   role: 'owner';
   passwordHash?: PasswordRecord;
+  tokenVersion?: number;
   inviteTokenHash?: string;
   inviteExpiresAt?: number;
   invitedBy: string;
@@ -121,6 +130,7 @@ interface TeamStoreFileSchema {
 
 export interface TeamStoreOptions {
   storageFilePath?: string;
+  storageAdapter?: AuthStorageAdapter;
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -204,69 +214,145 @@ function toPublicMember(member: StoredTeamMember, nowMs = Date.now()): PublicTea
 }
 
 export function createTeamStore(options: TeamStoreOptions = {}) {
+  const STORE_KEY = 'team-store';
   const storagePath = options.storageFilePath
     ? path.resolve(options.storageFilePath)
     : undefined;
 
-  let state: TeamStoreFileSchema = {
+  const adapter: AuthStorageAdapter | undefined = options.storageAdapter
+    ? options.storageAdapter
+    : storagePath
+    ? createKeyedFileAliasAdapter(createLocalFileAdapter(path.dirname(storagePath)), {
+        [STORE_KEY]: path.basename(storagePath, '.json'),
+      })
+    : undefined;
+
+  const createDefaultState = (): TeamStoreFileSchema => ({
     members: [],
     primaryOwnerInvites: [],
     managerPermissions: { ...DEFAULT_MANAGER_PERMISSIONS },
+  });
+
+  const parseState = (raw: unknown): TeamStoreFileSchema => {
+    if (!raw || typeof raw !== 'object') return createDefaultState();
+    const parsed = raw as Partial<TeamStoreFileSchema>;
+    const members = Array.isArray(parsed.members)
+      ? parsed.members.filter(
+          (m): m is StoredTeamMember =>
+            Boolean(
+              m &&
+                typeof m === 'object' &&
+                typeof m.id === 'string' &&
+                typeof m.email === 'string' &&
+                isValidTeamRole(m.role) &&
+                (m.status === 'invited' || m.status === 'active' || m.status === 'disabled')
+            )
+        )
+      : [];
+    const primaryOwnerInvites = Array.isArray(parsed.primaryOwnerInvites)
+      ? parsed.primaryOwnerInvites.filter(
+          (o): o is StoredPrimaryOwnerInvite =>
+            Boolean(
+              o &&
+                typeof o === 'object' &&
+                typeof o.email === 'string' &&
+                o.role === 'owner'
+            )
+        )
+      : [];
+    return {
+      members,
+      primaryOwnerInvites,
+      managerPermissions: normalizeManagerPermissions(parsed.managerPermissions),
+      permissionsUpdatedAt:
+        typeof parsed.permissionsUpdatedAt === 'string'
+          ? parsed.permissionsUpdatedAt
+          : undefined,
+    };
   };
 
-  if (storagePath && fs.existsSync(storagePath)) {
+  const cloneState = (input: TeamStoreFileSchema): TeamStoreFileSchema =>
+    JSON.parse(JSON.stringify(input)) as TeamStoreFileSchema;
+
+  let state: TeamStoreFileSchema = createDefaultState();
+  if (adapter?.readSync) {
     try {
-      const parsed = JSON.parse(
-        fs.readFileSync(storagePath, 'utf8')
-      ) as Partial<TeamStoreFileSchema>;
-      const members = Array.isArray(parsed.members)
-        ? parsed.members.filter(
-            (m): m is StoredTeamMember =>
-              Boolean(
-                m &&
-                  typeof m === 'object' &&
-                  typeof m.id === 'string' &&
-                  typeof m.email === 'string' &&
-                  isValidTeamRole(m.role) &&
-                  (m.status === 'invited' || m.status === 'active' || m.status === 'disabled')
-              )
-          )
-        : [];
-      const primaryOwnerInvites = Array.isArray(parsed.primaryOwnerInvites)
-        ? parsed.primaryOwnerInvites.filter(
-            (o): o is StoredPrimaryOwnerInvite =>
-              Boolean(
-                o &&
-                  typeof o === 'object' &&
-                  typeof o.email === 'string' &&
-                  o.role === 'owner'
-              )
-          )
-        : [];
-      state = {
-        members,
-        primaryOwnerInvites,
-        managerPermissions: normalizeManagerPermissions(parsed.managerPermissions),
-        permissionsUpdatedAt:
-          typeof parsed.permissionsUpdatedAt === 'string'
-            ? parsed.permissionsUpdatedAt
-            : undefined,
-      };
+      state = parseState(adapter.readSync<unknown>(STORE_KEY));
     } catch {
-      // Keep clean default state if store file is malformed
+      // Keep clean default state on boot if local file is unreadable; async load/writes surface errors loudly
     }
   }
 
-  const persist = (): void => {
-    if (!storagePath) return;
+  let lastPersistedSnapshot: TeamStoreFileSchema = cloneState(state);
+  let dirty = false;
+  let lastLoadedAt = adapter?.kind === 'local-file' ? Date.now() : 0;
+
+  const ensureLoaded = async (opts?: { force?: boolean }): Promise<void> => {
+    if (!adapter) return;
+    if (adapter.kind === 'memory-ephemeral') {
+      return;
+    }
+    if (adapter.kind === 'local-file' && lastLoadedAt > 0 && !opts?.force) {
+      return;
+    }
+    const raw = await adapter.read<unknown>(STORE_KEY);
+    state = parseState(raw);
+    lastPersistedSnapshot = cloneState(state);
+    dirty = false;
+    lastLoadedAt = Date.now();
+  };
+
+  const rollbackUnsaved = (): void => {
+    state = cloneState(lastPersistedSnapshot);
+    dirty = false;
+  };
+
+  const persist = (options?: { bestEffort?: boolean }): void => {
+    if (!adapter) return;
+    if (adapter.kind === 'local-file' && adapter.writeSync) {
+      try {
+        adapter.writeSync(STORE_KEY, state);
+        lastPersistedSnapshot = cloneState(state);
+        dirty = false;
+      } catch (err) {
+        if (options?.bestEffort) {
+          return;
+        }
+        state = cloneState(lastPersistedSnapshot);
+        dirty = false;
+        if (err instanceof AuthPersistenceError) throw err;
+        throw new AuthPersistenceError(
+          `Failed to save team store: ${err instanceof Error ? err.message : 'write error'}.`,
+          500,
+          'TEAM_STORE_WRITE_FAILED'
+        );
+      }
+      return;
+    }
+    dirty = true;
+  };
+
+  const persistAsync = async (options?: { bestEffort?: boolean }): Promise<void> => {
+    if (!adapter || !dirty) return;
     try {
-      const dir = path.dirname(storagePath);
-      fs.mkdirSync(dir, { recursive: true });
-      const tmpPath = `${storagePath}.tmp`;
-      fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), 'utf8');
-      fs.renameSync(tmpPath, storagePath);
-    } catch {
-      // Ignore write failures in read-only runtimes
+      await adapter.write(STORE_KEY, state);
+      lastPersistedSnapshot = cloneState(state);
+      dirty = false;
+    } catch (err) {
+      if (options?.bestEffort) {
+        dirty = false;
+        return;
+      }
+      state = cloneState(lastPersistedSnapshot);
+      dirty = false;
+      if (err instanceof AuthPersistenceError) throw err;
+      throw new AuthPersistenceError(
+        `Failed to persist team auth state to durable store: ${
+          err instanceof Error ? err.message : 'write error'
+        }.`,
+        503,
+        'TEAM_STORE_DURABLE_WRITE_FAILED'
+      );
     }
   };
 
@@ -328,6 +414,15 @@ export function createTeamStore(options: TeamStoreOptions = {}) {
       };
     }
 
+    const existingPrimaryOwner = findPrimaryOwnerInviteByEmail(cleanEmail);
+    if (existingPrimaryOwner?.passwordHash) {
+      return {
+        ok: false,
+        status: 409,
+        error: 'This email is already active as a Primary Owner.',
+      };
+    }
+
     const existing = findByEmail(cleanEmail);
     if (existing) {
       return {
@@ -338,6 +433,13 @@ export function createTeamStore(options: TeamStoreOptions = {}) {
             ? 'This email already has a pending invitation. Use Resend invite instead.'
             : 'This email is already in Team & Roles.',
       };
+    }
+
+    // Keep one canonical record per email by removing any unaccepted pending primary-owner invite
+    if (existingPrimaryOwner && !existingPrimaryOwner.passwordHash && Array.isArray(state.primaryOwnerInvites)) {
+      state.primaryOwnerInvites = state.primaryOwnerInvites.filter(
+        (entry) => entry.email !== cleanEmail
+      );
     }
 
     const nowIso = new Date(nowMs).toISOString();
@@ -645,6 +747,7 @@ export function createTeamStore(options: TeamStoreOptions = {}) {
     invitedBy: string;
     isOwnerEmail: (email: string) => boolean;
     alreadyActive?: boolean;
+    allowReset?: boolean;
     nowMs?: number;
   }):
     | { ok: true; record: StoredPrimaryOwnerInvite; inviteToken: string; expiresAt: number; isResend: boolean }
@@ -658,7 +761,7 @@ export function createTeamStore(options: TeamStoreOptions = {}) {
         error: 'Only allowlisted primary owner emails can receive a primary owner invitation.',
       };
     }
-    if (params.alreadyActive) {
+    if (params.alreadyActive && !params.allowReset) {
       return {
         ok: false,
         status: 409,
@@ -670,7 +773,7 @@ export function createTeamStore(options: TeamStoreOptions = {}) {
       state.primaryOwnerInvites = [];
     }
     let existing = findPrimaryOwnerInviteByEmail(cleanEmail);
-    if (existing?.passwordHash) {
+    if (existing?.passwordHash && !params.allowReset) {
       return {
         ok: false,
         status: 409,
@@ -678,7 +781,20 @@ export function createTeamStore(options: TeamStoreOptions = {}) {
       };
     }
 
-    const isResend = Boolean(existing?.inviteTokenHash || existing?.lastInviteSentAt);
+    // Enforce one canonical record per email; reject if already registered as a team member
+    const conflictingMember = findByEmail(cleanEmail);
+    if (conflictingMember) {
+      return {
+        ok: false,
+        status: 409,
+        error:
+          'This email currently has a Team Member record. Remove it first before issuing a Primary Owner link.',
+      };
+    }
+
+    const isResend = Boolean(
+      existing?.passwordHash || existing?.inviteTokenHash || existing?.lastInviteSentAt
+    );
     const nowIso = new Date(nowMs).toISOString();
     const { rawToken, tokenHash } = generateActionToken();
     const expiresAt = nowMs + INVITE_TTL_MS;
@@ -696,6 +812,7 @@ export function createTeamStore(options: TeamStoreOptions = {}) {
         email: cleanEmail,
         name: cleanName || cleanEmail.split('@')[0],
         role: 'owner',
+        tokenVersion: 1,
         inviteTokenHash: tokenHash,
         inviteExpiresAt: expiresAt,
         invitedBy: normalizeEmail(params.invitedBy),
@@ -771,7 +888,7 @@ export function createTeamStore(options: TeamStoreOptions = {}) {
     }
     entry.lastActiveAt = new Date(nowMs).toISOString();
     entry.updatedAt = entry.lastActiveAt;
-    persist();
+    persist({ bestEffort: true });
     return true;
   };
 
@@ -822,6 +939,7 @@ export function createTeamStore(options: TeamStoreOptions = {}) {
         email: string;
         name: string;
         role: 'owner';
+        tokenVersion: number;
       }
     | {
         ok: true;
@@ -847,8 +965,10 @@ export function createTeamStore(options: TeamStoreOptions = {}) {
         return { ok: false, status: 400, error: pwdError };
       }
       const nowIso = new Date(nowMs).toISOString();
+      const nextTokenVersion = (ownerMatch.ownerInvite.tokenVersion ?? 0) + 1;
       ownerMatch.ownerInvite.passwordHash = hashPasswordScrypt(params.password);
       ownerMatch.ownerInvite.role = 'owner'; // Immutable Admin full access
+      ownerMatch.ownerInvite.tokenVersion = nextTokenVersion;
       delete ownerMatch.ownerInvite.inviteTokenHash; // Single-use token invalidated
       delete ownerMatch.ownerInvite.inviteExpiresAt;
       ownerMatch.ownerInvite.acceptedAt = nowIso;
@@ -861,6 +981,7 @@ export function createTeamStore(options: TeamStoreOptions = {}) {
         email: ownerMatch.ownerInvite.email,
         name: ownerMatch.ownerInvite.name,
         role: 'owner',
+        tokenVersion: nextTokenVersion,
       };
     }
 
@@ -1034,7 +1155,7 @@ export function createTeamStore(options: TeamStoreOptions = {}) {
 
     member.lastActiveAt = new Date(nowMs).toISOString();
     member.updatedAt = member.lastActiveAt;
-    persist();
+    persist({ bestEffort: true });
 
     return { ok: true, member };
   };
@@ -1047,10 +1168,14 @@ export function createTeamStore(options: TeamStoreOptions = {}) {
       return;
     }
     member.lastActiveAt = new Date(nowMs).toISOString();
-    persist();
+    persist({ bestEffort: true });
   };
 
   return {
+    ensureLoaded,
+    persistAsync,
+    rollbackUnsaved,
+    isDurableStorageConfigured: () => Boolean(adapter?.durable),
     listMembers,
     findByEmail,
     findById,

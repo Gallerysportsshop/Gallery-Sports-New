@@ -1,6 +1,11 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
+import {
+  AuthPersistenceError,
+  type AuthStorageAdapter,
+  createKeyedFileAliasAdapter,
+  createLocalFileAdapter,
+} from './teamPersistence.ts';
 
 export const DEFAULT_ALLOWED_ADMIN_EMAILS = [
   'shoikotzaman@gmail.com',
@@ -58,6 +63,7 @@ interface AttemptEntry {
 
 export interface CmsAuthServiceOptions {
   storageFilePath?: string;
+  storageAdapter?: AuthStorageAdapter;
 }
 
 export function normalizeEmail(email: string): string {
@@ -113,6 +119,18 @@ export function isAuthorizedAdminEmail(
   return matched;
 }
 
+export function isBootstrapOwnerEmail(
+  email: string,
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  const normalized = normalizeEmail(email);
+  if (!normalized || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
+    return false;
+  }
+  const bootstrapOwner = getAllowedAdminEmail(env);
+  return timingSafeEqualStrings(normalized, bootstrapOwner);
+}
+
 export function hashPasswordScrypt(password: string, saltHex?: string): PasswordRecord {
   const salt = saltHex ?? crypto.randomBytes(16).toString('hex');
   const hash = crypto.scryptSync(password, salt, 64).toString('hex');
@@ -145,23 +163,44 @@ export function createCmsAuthService(
 ) {
   const getEnvPassword = (): string => (env.CMS_ADMIN_PASSWORD ?? '').trim();
 
+  const AUTH_KEY = 'cms-auth';
+  const REVOKED_KEY = 'cms-revoked-jtis';
+
   const storagePath = options.storageFilePath
     ? path.resolve(options.storageFilePath)
     : undefined;
 
+  const adapter: AuthStorageAdapter | undefined = options.storageAdapter
+    ? options.storageAdapter
+    : storagePath
+    ? createKeyedFileAliasAdapter(createLocalFileAdapter(path.dirname(storagePath)), {
+        [AUTH_KEY]: path.basename(storagePath, '.json'),
+        [REVOKED_KEY]: 'cms-revoked-jtis',
+      })
+    : undefined;
+
+  const parseClaimedRecord = (raw: unknown): PasswordRecord | null => {
+    if (!raw || typeof raw !== 'object') return null;
+    const candidate = raw as Partial<PasswordRecord>;
+    if (typeof candidate.salt === 'string' && typeof candidate.hash === 'string') {
+      return { salt: candidate.salt, hash: candidate.hash };
+    }
+    return null;
+  };
+
   let claimedRecord: PasswordRecord | null = null;
-  if (storagePath && fs.existsSync(storagePath)) {
+  if (adapter?.readSync) {
     try {
-      const parsed = JSON.parse(fs.readFileSync(storagePath, 'utf8')) as Partial<PasswordRecord>;
-      if (typeof parsed.salt === 'string' && typeof parsed.hash === 'string') {
-        claimedRecord = { salt: parsed.salt, hash: parsed.hash };
-      }
+      claimedRecord = parseClaimedRecord(adapter.readSync<unknown>(AUTH_KEY));
     } catch {
-      // Ignore malformed auth cache file
+      // Malformed local cache falls back to null; durable errors surface on write/async load
     }
   }
 
-  const deriveFallbackSecret = (): string => {
+  let randomFallbackSecret: string | null = null;
+  const getSessionSecret = (): string => {
+    const explicit = env.CMS_SESSION_SECRET?.trim();
+    if (explicit) return explicit;
     const envPwd = getEnvPassword();
     if (envPwd.length > 0) {
       return crypto
@@ -175,56 +214,125 @@ export function createCmsAuthService(
         .update(claimedRecord.hash)
         .digest('hex');
     }
-    return crypto.randomBytes(32).toString('hex');
+    if (!randomFallbackSecret) {
+      randomFallbackSecret = crypto.randomBytes(32).toString('hex');
+    }
+    return randomFallbackSecret;
   };
 
-  const sessionSecret = env.CMS_SESSION_SECRET?.trim() || deriveFallbackSecret();
-
-  const persistClaimedRecord = (record: PasswordRecord) => {
-    if (!storagePath) return;
-    try {
-      fs.mkdirSync(path.dirname(storagePath), { recursive: true });
-      fs.writeFileSync(storagePath, JSON.stringify(record, null, 2), 'utf8');
-    } catch {
-      // Ignore write failures in read-only runtimes
+  const revokedJtis = new Map<string, number>();
+  const hydrateRevokedJtis = (raw: unknown) => {
+    revokedJtis.clear();
+    if (!raw || typeof raw !== 'object') return;
+    const now = Date.now();
+    for (const [jti, exp] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof exp === 'number' && exp > now) {
+        revokedJtis.set(jti, exp);
+      }
     }
   };
 
-  const revokedJtisPath = storagePath
-    ? path.resolve(path.dirname(storagePath), 'cms-revoked-jtis.json')
-    : undefined;
-
-  const revokedJtis = new Map<string, number>();
-  if (revokedJtisPath && fs.existsSync(revokedJtisPath)) {
+  if (adapter?.readSync) {
     try {
-      const parsed = JSON.parse(fs.readFileSync(revokedJtisPath, 'utf8')) as Record<string, unknown>;
-      const now = Date.now();
-      for (const [jti, exp] of Object.entries(parsed)) {
-        if (typeof exp === 'number' && exp > now) {
-          revokedJtis.set(jti, exp);
-        }
-      }
+      hydrateRevokedJtis(adapter.readSync<unknown>(REVOKED_KEY));
     } catch {
-      // Ignore malformed revocation cache
+      // Ignore malformed local revocation cache on boot
     }
   }
 
-  const persistRevokedJtis = () => {
-    if (!revokedJtisPath) return;
-    try {
-      const now = Date.now();
-      const pruned: Record<string, number> = {};
-      for (const [jti, exp] of revokedJtis.entries()) {
-        if (exp > now) {
-          pruned[jti] = exp;
-        } else {
-          revokedJtis.delete(jti);
-        }
+  const pruneRevokedJtisObject = (): Record<string, number> => {
+    const now = Date.now();
+    const pruned: Record<string, number> = {};
+    for (const [jti, exp] of revokedJtis.entries()) {
+      if (exp > now) {
+        pruned[jti] = exp;
+      } else {
+        revokedJtis.delete(jti);
       }
-      fs.mkdirSync(path.dirname(revokedJtisPath), { recursive: true });
-      fs.writeFileSync(revokedJtisPath, JSON.stringify(pruned), 'utf8');
-    } catch {
-      // Ignore write failures in read-only runtimes
+    }
+    return pruned;
+  };
+
+  let claimedDirty = false;
+  let revokedDirty = false;
+  let lastClaimedSnapshot: PasswordRecord | null = claimedRecord
+    ? { ...claimedRecord }
+    : null;
+  let lastLoadedAt = adapter?.kind === 'local-file' ? Date.now() : 0;
+
+  const persistClaimedRecordSync = (record: PasswordRecord) => {
+    if (!adapter) return;
+    if (adapter.kind === 'local-file' && adapter.writeSync) {
+      adapter.writeSync(AUTH_KEY, record);
+      lastClaimedSnapshot = { ...record };
+      claimedDirty = false;
+      return;
+    }
+    claimedDirty = true;
+  };
+
+  const persistRevokedJtisSync = () => {
+    if (!adapter) return;
+    const pruned = pruneRevokedJtisObject();
+    if (adapter.kind === 'local-file' && adapter.writeSync) {
+      adapter.writeSync(REVOKED_KEY, pruned);
+      revokedDirty = false;
+      return;
+    }
+    revokedDirty = true;
+  };
+
+  const ensureLoaded = async (opts?: { force?: boolean }): Promise<void> => {
+    if (!adapter) return;
+    if (adapter.kind === 'memory-ephemeral') {
+      return;
+    }
+    if (adapter.kind === 'local-file' && lastLoadedAt > 0 && !opts?.force) {
+      return;
+    }
+    const [rawAuth, rawRevoked] = await Promise.all([
+      adapter.read<unknown>(AUTH_KEY),
+      adapter.read<unknown>(REVOKED_KEY),
+    ]);
+    claimedRecord = parseClaimedRecord(rawAuth);
+    lastClaimedSnapshot = claimedRecord ? { ...claimedRecord } : null;
+    claimedDirty = false;
+    hydrateRevokedJtis(rawRevoked);
+    revokedDirty = false;
+    lastLoadedAt = Date.now();
+  };
+
+  const flushClaimedRecord = async (): Promise<void> => {
+    if (!adapter || !claimedDirty || !claimedRecord) return;
+    try {
+      await adapter.write(AUTH_KEY, claimedRecord);
+      lastClaimedSnapshot = { ...claimedRecord };
+      claimedDirty = false;
+    } catch (err) {
+      claimedRecord = lastClaimedSnapshot ? { ...lastClaimedSnapshot } : null;
+      claimedDirty = false;
+      if (err instanceof AuthPersistenceError) throw err;
+      throw new AuthPersistenceError(
+        `Failed to persist admin password hash: ${err instanceof Error ? err.message : 'write error'}.`,
+        503,
+        'AUTH_CLAIM_PERSIST_FAILED'
+      );
+    }
+  };
+
+  const flushRevokedJtis = async (): Promise<void> => {
+    if (!adapter || !revokedDirty) return;
+    try {
+      await adapter.write(REVOKED_KEY, pruneRevokedJtisObject());
+      revokedDirty = false;
+    } catch (err) {
+      revokedDirty = false;
+      if (err instanceof AuthPersistenceError) throw err;
+      throw new AuthPersistenceError(
+        `Failed to persist logout revocation state: ${err instanceof Error ? err.message : 'write error'}.`,
+        503,
+        'AUTH_REVOCATION_PERSIST_FAILED'
+      );
     }
   };
 
@@ -266,7 +374,9 @@ export function createCmsAuthService(
   const signSessionToken = (
     email: string,
     nowMs = Date.now(),
-    rememberMe = false
+    rememberMe = false,
+    ownerTokenVersion?: number,
+    name?: string
   ): { token: string; expiresAt: number } => {
     const ttlMs = rememberMe ? REMEMBER_ME_SESSION_TTL_MS : SESSION_TTL_MS;
     const expiresAt = nowMs + ttlMs;
@@ -276,10 +386,12 @@ export function createCmsAuthService(
       exp: expiresAt,
       jti: crypto.randomUUID(),
       role: 'owner',
+      ...(typeof ownerTokenVersion === 'number' ? { tv: ownerTokenVersion } : {}),
+      ...(name?.trim() ? { name: name.trim().slice(0, 80) } : {}),
     };
     const encodedPayload = encodeBase64Url(JSON.stringify(payload));
     const sig = crypto
-      .createHmac('sha256', sessionSecret)
+      .createHmac('sha256', getSessionSecret())
       .update(encodedPayload)
       .digest('base64url');
     return {
@@ -312,7 +424,7 @@ export function createCmsAuthService(
     };
     const encodedPayload = encodeBase64Url(JSON.stringify(payload));
     const sig = crypto
-      .createHmac('sha256', sessionSecret)
+      .createHmac('sha256', getSessionSecret())
       .update(encodedPayload)
       .digest('base64url');
     return {
@@ -339,7 +451,7 @@ export function createCmsAuthService(
     }
 
     const expectedSig = crypto
-      .createHmac('sha256', sessionSecret)
+      .createHmac('sha256', getSessionSecret())
       .update(encodedPayload)
       .digest('base64url');
 
@@ -458,9 +570,16 @@ export function createCmsAuthService(
       };
     }
 
-    // Atomically lock setup with scrypt hash
+    // Atomically lock setup with scrypt hash; roll back in-memory state on persist failure
+    const prevRecord = claimedRecord ? { ...claimedRecord } : null;
     claimedRecord = hashPasswordScrypt(password);
-    persistClaimedRecord(claimedRecord);
+    try {
+      persistClaimedRecordSync(claimedRecord);
+    } catch (err) {
+      claimedRecord = prevRecord;
+      claimedDirty = false;
+      throw err;
+    }
     clearAttempts(clientIp);
     const activeEmail = normalizeEmail(email);
     const { token, expiresAt } = signSessionToken(activeEmail, nowMs, rememberMe);
@@ -540,11 +659,15 @@ export function createCmsAuthService(
     clientIp = 'local',
     nowMs = Date.now(),
     rememberMe = false,
+    ownerTokenVersion,
+    name,
   }: {
     email: string;
     clientIp?: string;
     nowMs?: number;
     rememberMe?: boolean;
+    ownerTokenVersion?: number;
+    name?: string;
   }): AuthActionResult => {
     if (isRateLimited(clientIp, nowMs)) {
       return {
@@ -565,7 +688,13 @@ export function createCmsAuthService(
 
     clearAttempts(clientIp);
     const activeEmail = normalizeEmail(email);
-    const { token, expiresAt } = signSessionToken(activeEmail, nowMs, rememberMe);
+    const { token, expiresAt } = signSessionToken(
+      activeEmail,
+      nowMs,
+      rememberMe,
+      ownerTokenVersion,
+      name
+    );
     return {
       ok: true,
       status: 200,
@@ -588,13 +717,17 @@ export function createCmsAuthService(
       changed = true;
     }
     if (changed) {
-      persistRevokedJtis();
+      persistRevokedJtisSync();
     }
     return { ok: true };
   };
 
   return {
     getStatus,
+    ensureLoaded,
+    flushClaimedRecord,
+    flushRevokedJtis,
+    isDurableStorageConfigured: () => Boolean(adapter?.durable),
     claimAdminPassword,
     login,
     issueOAuthSession,
@@ -603,6 +736,7 @@ export function createCmsAuthService(
     verifyToken,
     logout,
     isOwnerEmail: (email: string) => isAuthorizedAdminEmail(email, env),
+    isBootstrapOwnerEmail: (email: string) => isBootstrapOwnerEmail(email, env),
     isRateLimited,
     recordFailedAttempt,
     clearAttempts,

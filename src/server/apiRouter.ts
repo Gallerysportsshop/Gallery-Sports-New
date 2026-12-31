@@ -16,10 +16,17 @@ import {
   type SessionRole,
   createCmsAuthService,
   getAllowedAdminEmails,
+  timingSafeEqualStrings,
 } from './cmsAuth.ts';
 import { createContactMailer } from './contactMailer.ts';
 import { createCustomerStore } from './customerStore.ts';
 import { createTeamMailer } from './teamMailer.ts';
+import {
+  AuthPersistenceError,
+  type AuthStorageAdapter,
+  createKeyedFileAliasAdapter,
+  resolveAuthStorage,
+} from './teamPersistence.ts';
 import {
   type PrimaryOwnerSummary,
   createTeamStore,
@@ -59,6 +66,9 @@ import { createWhatsAppNotifier } from './whatsappNotifier.ts';
 
 export interface ApiAppOptions {
   dataDir: string;
+  requireDurableAuthStorage?: boolean;
+  authStorageAdapter?: AuthStorageAdapter;
+  authStorageEnv?: Record<string, string | undefined>;
 }
 
 export function registerApiRoutes(
@@ -66,19 +76,46 @@ export function registerApiRoutes(
   options: ApiAppOptions
 ): void {
   const safeDataDir = path.resolve(options.dataDir);
-  const authFilePath = path.resolve(safeDataDir, 'cms-auth.json');
   const ordersFilePath = path.resolve(safeDataDir, 'orders.json');
   const customersFilePath = path.resolve(safeDataDir, 'customers.json');
   const contactFilePath = path.resolve(safeDataDir, 'contact-inquiries.json');
   const logisticsFilePath = path.resolve(safeDataDir, 'logistics-secrets.json');
   const reviewsFilePath = path.resolve(safeDataDir, 'reviews.json');
-  const teamFilePath = path.resolve(safeDataDir, 'team-store.json');
 
-  const authService = createCmsAuthService(process.env, {
-    storageFilePath: authFilePath,
+  const runtimeAuthEnv = options.authStorageEnv ?? process.env;
+  const authStorage = options.authStorageAdapter
+    ? {
+        mode:
+          options.authStorageAdapter.kind === 'supabase-postgres'
+            ? ('supabase-postgres' as const)
+            : options.authStorageAdapter.kind === 'local-file'
+            ? ('local-file' as const)
+            : ('unconfigured-durable' as const),
+        durable: options.authStorageAdapter.durable,
+        locationLabel:
+          options.authStorageAdapter.kind === 'supabase-postgres'
+            ? 'Supabase Postgres (durable shared store · server-only)'
+            : options.authStorageAdapter.kind === 'local-file'
+            ? `Local server disk (${safeDataDir})`
+            : 'Not configured (Supabase env vars missing; /tmp disabled for auth)',
+        adapter: options.authStorageAdapter,
+      }
+    : resolveAuthStorage({
+        dataDir: safeDataDir,
+        requireDurable: options.requireDurableAuthStorage,
+        env: runtimeAuthEnv,
+      });
+
+  const authService = createCmsAuthService(runtimeAuthEnv, {
+    storageAdapter: createKeyedFileAliasAdapter(authStorage.adapter, {
+      'cms-auth': 'cms-auth',
+      'cms-revoked-jtis': 'cms-revoked-jtis',
+    }),
   });
   const teamStore = createTeamStore({
-    storageFilePath: teamFilePath,
+    storageAdapter: createKeyedFileAliasAdapter(authStorage.adapter, {
+      'team-store': 'team-store',
+    }),
   });
   const teamMailer = createTeamMailer(process.env);
   const orderStore = createOrderStore({
@@ -137,6 +174,73 @@ export function registerApiRoutes(
       return;
     }
     next(err);
+  });
+
+  const handleAuthPersistenceError = (res: express.Response, err: unknown): boolean => {
+    if (err instanceof AuthPersistenceError) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(err.status).json({ error: err.message, code: err.code });
+      return true;
+    }
+    return false;
+  };
+
+  // Lightweight keep-alive endpoint to keep free-tier Supabase Postgres active.
+  // Returns { ok: true } with zero auth/member/table data exposed.
+  app.get('/api/health/supabase-ping', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const expectedSecret = (runtimeAuthEnv.KEEPALIVE_SECRET ?? '').trim();
+    if (expectedSecret.length > 0) {
+      const headerSecret =
+        typeof req.headers['x-keepalive-secret'] === 'string'
+          ? req.headers['x-keepalive-secret'].trim()
+          : '';
+      const authHeader =
+        typeof req.headers.authorization === 'string' ? req.headers.authorization.trim() : '';
+      const bearerSecret = authHeader.startsWith('Bearer ')
+        ? authHeader.slice('Bearer '.length).trim()
+        : '';
+      const provided = headerSecret || bearerSecret;
+      if (!provided || !timingSafeEqualStrings(provided, expectedSecret)) {
+        res.status(401).json({ ok: false, error: 'Unauthorized.' });
+        return;
+      }
+    }
+
+    if (!authStorage.adapter.ping) {
+      res.status(503).json({ ok: false, error: 'Supabase Postgres is not configured.' });
+      return;
+    }
+
+    try {
+      await authStorage.adapter.ping();
+      res.status(200).json({ ok: true });
+    } catch {
+      res.status(503).json({ ok: false, error: 'Supabase keep-alive query failed.' });
+    }
+  });
+
+  // Ensure durable auth/team stores are hydrated before any auth or protected admin route executes
+  const AUTH_HYDRATION_PREFIXES = [
+    '/api/cms-auth',
+    '/api/admin',
+    '/api/auth/google',
+    '/api/orders',
+    '/api/logistics',
+    '/api/reviews/admin',
+    '/api/customers',
+  ];
+  app.use((req, res, next) => {
+    if (!AUTH_HYDRATION_PREFIXES.some((prefix) => req.path === prefix || req.path.startsWith(`${prefix}/`))) {
+      next();
+      return;
+    }
+    Promise.all([authService.ensureLoaded(), teamStore.ensureLoaded()])
+      .then(() => next())
+      .catch((err) => {
+        if (handleAuthPersistenceError(res, err)) return;
+        next(err);
+      });
   });
 
   const buildReviewInviteUrls = (req: express.Request, orderId: string, token: string, phone?: string) => {
@@ -304,12 +408,21 @@ export function registerApiRoutes(
 
     const tokenRole: SessionRole = verified.payload.role ?? 'owner';
     if (tokenRole === 'owner') {
+      const ownerInvite = teamStore.findPrimaryOwnerInviteByEmail(verified.payload.sub);
+      if (
+        ownerInvite?.passwordHash &&
+        typeof ownerInvite.tokenVersion === 'number' &&
+        typeof verified.payload.tv === 'number' &&
+        verified.payload.tv !== ownerInvite.tokenVersion
+      ) {
+        return { valid: false as const };
+      }
       return {
         valid: true as const,
         payload: verified.payload,
         token: rawToken,
         role: 'owner' as SessionRole,
-        name: '',
+        name: ownerInvite?.name || verified.payload.name || '',
         mustChangePassword: false,
         permissions: teamStore.getManagerPermissions(),
       };
@@ -410,7 +523,7 @@ export function registerApiRoutes(
     res.json(authService.getStatus());
   });
 
-  app.post('/api/cms-auth/claim', (req, res) => {
+  app.post('/api/cms-auth/claim', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const body = (req.body ?? {}) as {
       email?: unknown;
@@ -419,32 +532,38 @@ export function registerApiRoutes(
       rememberMe?: unknown;
     };
     const rememberMe = Boolean(body.rememberMe);
-    const result = authService.claimAdminPassword({
-      email: typeof body.email === 'string' ? body.email : '',
-      password: typeof body.password === 'string' ? body.password : '',
-      confirmPassword: typeof body.confirmPassword === 'string' ? body.confirmPassword : '',
-      clientIp: getClientIp(req),
-      rememberMe,
-    });
+    try {
+      const result = authService.claimAdminPassword({
+        email: typeof body.email === 'string' ? body.email : '',
+        password: typeof body.password === 'string' ? body.password : '',
+        confirmPassword: typeof body.confirmPassword === 'string' ? body.confirmPassword : '',
+        clientIp: getClientIp(req),
+        rememberMe,
+      });
 
-    if (!result.ok || !result.token) {
-      res.status(result.status).json({ error: result.error });
-      return;
+      if (!result.ok || !result.token) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+
+      await authService.flushClaimedRecord();
+      appendCmsSessionCookie(req, res, result.token, rememberMe);
+      res.status(result.status).json({
+        token: result.token,
+        email: result.email,
+        expiresAt: result.expiresAt,
+        rememberMe,
+        role: 'owner',
+        mustChangePassword: false,
+        permissions: teamStore.getManagerPermissions(),
+      });
+    } catch (err) {
+      if (handleAuthPersistenceError(res, err)) return;
+      res.status(500).json({ error: 'Unable to save admin password.' });
     }
-
-    appendCmsSessionCookie(req, res, result.token, rememberMe);
-    res.status(result.status).json({
-      token: result.token,
-      email: result.email,
-      expiresAt: result.expiresAt,
-      rememberMe,
-      role: 'owner',
-      mustChangePassword: false,
-      permissions: teamStore.getManagerPermissions(),
-    });
   });
 
-  app.post('/api/cms-auth/login', (req, res) => {
+  app.post('/api/cms-auth/login', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const body = (req.body ?? {}) as {
       email?: unknown;
@@ -455,44 +574,94 @@ export function registerApiRoutes(
     const rawEmail = typeof body.email === 'string' ? body.email : '';
     const rawPassword = typeof body.password === 'string' ? body.password : '';
     const clientIp = getClientIp(req);
+    const nowMs = Date.now();
 
-    // Owner login stays completely unchanged so the owner is never locked out,
-    // while also supporting a primary owner's own password set via invite link.
+    if (authService.isRateLimited(clientIp, nowMs)) {
+      res.status(429).json({
+        error: 'Too many failed sign-in attempts. Please wait 15 minutes and try again.',
+      });
+      return;
+    }
+
+    // 1. Always check an individual team member record FIRST (even if email is on the allowlist),
+    //    returning that user's actual stored role and never falling through to the shared owner password.
+    const existingMember = teamStore.findByEmail(rawEmail);
+    if (existingMember) {
+      const memberCheck = teamStore.verifyMemberLogin(rawEmail, rawPassword, nowMs);
+      if (!memberCheck.ok) {
+        authService.recordFailedAttempt(clientIp, nowMs);
+        res.status(memberCheck.status).json({ error: memberCheck.error });
+        return;
+      }
+
+      await teamStore.persistAsync({ bestEffort: true });
+      authService.clearAttempts(clientIp);
+      const { token, expiresAt } = authService.signTeamSessionToken({
+        email: memberCheck.member.email,
+        role: memberCheck.member.role,
+        tokenVersion: memberCheck.member.tokenVersion,
+        mustChangePassword: memberCheck.member.mustChangePassword,
+        name: memberCheck.member.name,
+        nowMs,
+        rememberMe,
+      });
+
+      appendCmsSessionCookie(req, res, token, rememberMe);
+      res.status(200).json({
+        token,
+        email: memberCheck.member.email,
+        expiresAt,
+        rememberMe,
+        role: memberCheck.member.role,
+        name: memberCheck.member.name,
+        mustChangePassword: memberCheck.member.mustChangePassword,
+        permissions: teamStore.getManagerPermissions(),
+      });
+      return;
+    }
+
+    // 2. Check an individual primary owner password record next.
+    //    If one exists, strictly validate against that owner's own password hash (no fallback).
+    const ownerInvite = teamStore.findPrimaryOwnerInviteByEmail(rawEmail);
+    if (ownerInvite?.passwordHash) {
+      const ownerPasswordOk = teamStore.verifyPrimaryOwnerOwnPassword(rawEmail, rawPassword, nowMs);
+      if (!ownerPasswordOk) {
+        authService.recordFailedAttempt(clientIp, nowMs);
+        res.status(401).json({ error: 'Access denied. Invalid email or password.' });
+        return;
+      }
+
+      await teamStore.persistAsync({ bestEffort: true });
+      const ownerSession = authService.issueOAuthSession({
+        email: ownerInvite.email,
+        clientIp,
+        nowMs,
+        rememberMe,
+        ownerTokenVersion: ownerInvite.tokenVersion ?? 1,
+        name: ownerInvite.name,
+      });
+      if (!ownerSession.ok || !ownerSession.token) {
+        res.status(ownerSession.status).json({ error: ownerSession.error });
+        return;
+      }
+
+      appendCmsSessionCookie(req, res, ownerSession.token, rememberMe);
+      res.status(200).json({
+        token: ownerSession.token,
+        email: ownerSession.email,
+        expiresAt: ownerSession.expiresAt,
+        rememberMe,
+        role: 'owner',
+        ...(ownerInvite.name ? { name: ownerInvite.name } : {}),
+        mustChangePassword: false,
+        permissions: teamStore.getManagerPermissions(),
+      });
+      return;
+    }
+
+    // 3. Only when no individual member or primary-owner password record exists,
+    //    allow bootstrap/allowlisted owner login via CMS_ADMIN_PASSWORD or claimed setup password.
     if (authService.isOwnerEmail(rawEmail)) {
-      const nowMs = Date.now();
-      if (authService.isRateLimited(clientIp, nowMs)) {
-        res.status(429).json({
-          error: 'Too many failed sign-in attempts. Please wait 15 minutes and try again.',
-        });
-        return;
-      }
-
-      if (teamStore.verifyPrimaryOwnerOwnPassword(rawEmail, rawPassword, nowMs)) {
-        const ownerSession = authService.issueOAuthSession({
-          email: rawEmail,
-          clientIp,
-          nowMs,
-          rememberMe,
-        });
-        if (!ownerSession.ok || !ownerSession.token) {
-          res.status(ownerSession.status).json({ error: ownerSession.error });
-          return;
-        }
-        appendCmsSessionCookie(req, res, ownerSession.token, rememberMe);
-        const ownerRecord = teamStore.findPrimaryOwnerInviteByEmail(rawEmail);
-        res.status(200).json({
-          token: ownerSession.token,
-          email: ownerSession.email,
-          expiresAt: ownerSession.expiresAt,
-          rememberMe,
-          role: 'owner',
-          ...(ownerRecord?.name ? { name: ownerRecord.name } : {}),
-          mustChangePassword: false,
-          permissions: teamStore.getManagerPermissions(),
-        });
-        return;
-      }
-
       const result = authService.login({
         email: rawEmail,
         password: rawPassword,
@@ -519,43 +688,8 @@ export function registerApiRoutes(
       return;
     }
 
-    const nowMs = Date.now();
-    if (authService.isRateLimited(clientIp, nowMs)) {
-      res.status(429).json({
-        error: 'Too many failed sign-in attempts. Please wait 15 minutes and try again.',
-      });
-      return;
-    }
-
-    const memberCheck = teamStore.verifyMemberLogin(rawEmail, rawPassword, nowMs);
-    if (!memberCheck.ok) {
-      authService.recordFailedAttempt(clientIp, nowMs);
-      res.status(memberCheck.status).json({ error: memberCheck.error });
-      return;
-    }
-
-    authService.clearAttempts(clientIp);
-    const { token, expiresAt } = authService.signTeamSessionToken({
-      email: memberCheck.member.email,
-      role: memberCheck.member.role,
-      tokenVersion: memberCheck.member.tokenVersion,
-      mustChangePassword: memberCheck.member.mustChangePassword,
-      name: memberCheck.member.name,
-      nowMs,
-      rememberMe,
-    });
-
-    appendCmsSessionCookie(req, res, token, rememberMe);
-    res.status(200).json({
-      token,
-      email: memberCheck.member.email,
-      expiresAt,
-      rememberMe,
-      role: memberCheck.member.role,
-      name: memberCheck.member.name,
-      mustChangePassword: memberCheck.member.mustChangePassword,
-      permissions: teamStore.getManagerPermissions(),
-    });
+    authService.recordFailedAttempt(clientIp, nowMs);
+    res.status(401).json({ error: 'Access denied. Invalid email or password.' });
   });
 
   app.get('/api/cms-auth/token-info', (req, res) => {
@@ -580,7 +714,7 @@ export function registerApiRoutes(
     res.json(result);
   });
 
-  app.post('/api/cms-auth/accept-invite', (req, res) => {
+  app.post('/api/cms-auth/accept-invite', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const clientIp = getClientIp(req);
     const nowMs = Date.now();
@@ -595,76 +729,89 @@ export function registerApiRoutes(
       confirmPassword?: unknown;
       rememberMe?: unknown;
     };
-    const result = teamStore.acceptInvite({
-      token: typeof body.token === 'string' ? body.token : '',
-      email: typeof body.email === 'string' ? body.email : '',
-      password: typeof body.password === 'string' ? body.password : '',
-      confirmPassword: typeof body.confirmPassword === 'string' ? body.confirmPassword : '',
-      nowMs,
-    });
-    if (!result.ok) {
-      if (result.status === 403 || result.status === 404) {
-        authService.recordFailedAttempt(clientIp, nowMs);
+    try {
+      const result = teamStore.acceptInvite({
+        token: typeof body.token === 'string' ? body.token : '',
+        email: typeof body.email === 'string' ? body.email : '',
+        password: typeof body.password === 'string' ? body.password : '',
+        confirmPassword: typeof body.confirmPassword === 'string' ? body.confirmPassword : '',
+        nowMs,
+      });
+      if (!result.ok) {
+        if (result.status === 403 || result.status === 404) {
+          authService.recordFailedAttempt(clientIp, nowMs);
+        }
+        res.status(result.status).json({ error: result.error });
+        return;
       }
-      res.status(result.status).json({ error: result.error });
-      return;
-    }
-    authService.clearAttempts(clientIp);
-    const rememberMe = Boolean(body.rememberMe);
-    if (result.isPrimaryOwner) {
-      if (!authService.isOwnerEmail(result.email)) {
+
+      if (result.isPrimaryOwner && !authService.isOwnerEmail(result.email)) {
+        teamStore.rollbackUnsaved();
         res.status(403).json({
           error: 'Access denied. This email is not an authorized primary owner.',
         });
         return;
       }
-      const ownerSession = authService.issueOAuthSession({
-        email: result.email,
-        clientIp,
+
+      // Persist password hash durably BEFORE issuing any session token
+      await teamStore.persistAsync();
+
+      authService.clearAttempts(clientIp);
+      const rememberMe = Boolean(body.rememberMe);
+      if (result.isPrimaryOwner) {
+        const ownerSession = authService.issueOAuthSession({
+          email: result.email,
+          clientIp,
+          nowMs,
+          rememberMe,
+          ownerTokenVersion: result.tokenVersion,
+          name: result.name,
+        });
+        if (!ownerSession.ok || !ownerSession.token) {
+          res.status(ownerSession.status).json({ error: ownerSession.error });
+          return;
+        }
+        appendCmsSessionCookie(req, res, ownerSession.token, rememberMe);
+        res.status(200).json({
+          token: ownerSession.token,
+          email: ownerSession.email,
+          expiresAt: ownerSession.expiresAt,
+          rememberMe,
+          role: 'owner',
+          name: result.name,
+          mustChangePassword: false,
+          permissions: teamStore.getManagerPermissions(),
+        });
+        return;
+      }
+
+      const { token, expiresAt } = authService.signTeamSessionToken({
+        email: result.member.email,
+        role: result.member.role,
+        tokenVersion: result.member.tokenVersion,
+        mustChangePassword: false,
+        name: result.member.name,
         nowMs,
         rememberMe,
       });
-      if (!ownerSession.ok || !ownerSession.token) {
-        res.status(ownerSession.status).json({ error: ownerSession.error });
-        return;
-      }
-      appendCmsSessionCookie(req, res, ownerSession.token, rememberMe);
+      appendCmsSessionCookie(req, res, token, rememberMe);
       res.status(200).json({
-        token: ownerSession.token,
-        email: ownerSession.email,
-        expiresAt: ownerSession.expiresAt,
+        token,
+        email: result.member.email,
+        expiresAt,
         rememberMe,
-        role: 'owner',
-        name: result.name,
+        role: result.member.role,
+        name: result.member.name,
         mustChangePassword: false,
         permissions: teamStore.getManagerPermissions(),
       });
-      return;
+    } catch (err) {
+      if (handleAuthPersistenceError(res, err)) return;
+      res.status(500).json({ error: 'Unable to save account credentials.' });
     }
-
-    const { token, expiresAt } = authService.signTeamSessionToken({
-      email: result.member.email,
-      role: result.member.role,
-      tokenVersion: result.member.tokenVersion,
-      mustChangePassword: false,
-      name: result.member.name,
-      nowMs,
-      rememberMe,
-    });
-    appendCmsSessionCookie(req, res, token, rememberMe);
-    res.status(200).json({
-      token,
-      email: result.member.email,
-      expiresAt,
-      rememberMe,
-      role: result.member.role,
-      name: result.member.name,
-      mustChangePassword: false,
-      permissions: teamStore.getManagerPermissions(),
-    });
   });
 
-  app.post('/api/cms-auth/reset-password', (req, res) => {
+  app.post('/api/cms-auth/reset-password', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const clientIp = getClientIp(req);
     const nowMs = Date.now();
@@ -679,45 +826,52 @@ export function registerApiRoutes(
       confirmPassword?: unknown;
       rememberMe?: unknown;
     };
-    const result = teamStore.completePasswordReset({
-      token: typeof body.token === 'string' ? body.token : '',
-      email: typeof body.email === 'string' ? body.email : '',
-      password: typeof body.password === 'string' ? body.password : '',
-      confirmPassword: typeof body.confirmPassword === 'string' ? body.confirmPassword : '',
-      nowMs,
-    });
-    if (!result.ok) {
-      if (result.status === 403 || result.status === 404) {
-        authService.recordFailedAttempt(clientIp, nowMs);
+    try {
+      const result = teamStore.completePasswordReset({
+        token: typeof body.token === 'string' ? body.token : '',
+        email: typeof body.email === 'string' ? body.email : '',
+        password: typeof body.password === 'string' ? body.password : '',
+        confirmPassword: typeof body.confirmPassword === 'string' ? body.confirmPassword : '',
+        nowMs,
+      });
+      if (!result.ok) {
+        if (result.status === 403 || result.status === 404) {
+          authService.recordFailedAttempt(clientIp, nowMs);
+        }
+        res.status(result.status).json({ error: result.error });
+        return;
       }
-      res.status(result.status).json({ error: result.error });
-      return;
+
+      await teamStore.persistAsync();
+      authService.clearAttempts(clientIp);
+      const rememberMe = Boolean(body.rememberMe);
+      const { token, expiresAt } = authService.signTeamSessionToken({
+        email: result.member.email,
+        role: result.member.role,
+        tokenVersion: result.member.tokenVersion,
+        mustChangePassword: false,
+        name: result.member.name,
+        nowMs,
+        rememberMe,
+      });
+      appendCmsSessionCookie(req, res, token, rememberMe);
+      res.status(200).json({
+        token,
+        email: result.member.email,
+        expiresAt,
+        rememberMe,
+        role: result.member.role,
+        name: result.member.name,
+        mustChangePassword: false,
+        permissions: teamStore.getManagerPermissions(),
+      });
+    } catch (err) {
+      if (handleAuthPersistenceError(res, err)) return;
+      res.status(500).json({ error: 'Unable to save new password.' });
     }
-    authService.clearAttempts(clientIp);
-    const rememberMe = Boolean(body.rememberMe);
-    const { token, expiresAt } = authService.signTeamSessionToken({
-      email: result.member.email,
-      role: result.member.role,
-      tokenVersion: result.member.tokenVersion,
-      mustChangePassword: false,
-      name: result.member.name,
-      nowMs,
-      rememberMe,
-    });
-    appendCmsSessionCookie(req, res, token, rememberMe);
-    res.status(200).json({
-      token,
-      email: result.member.email,
-      expiresAt,
-      rememberMe,
-      role: result.member.role,
-      name: result.member.name,
-      mustChangePassword: false,
-      permissions: teamStore.getManagerPermissions(),
-    });
   });
 
-  app.post('/api/cms-auth/change-password', (req, res) => {
+  app.post('/api/cms-auth/change-password', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const verified = verifyAdminRequest(req);
     if (!verified.valid) {
@@ -726,7 +880,7 @@ export function registerApiRoutes(
     }
     if (verified.role === 'owner') {
       res.status(400).json({
-        error: 'Store owner passwords are managed via CMS_ADMIN_PASSWORD in Settings → Secrets.',
+        error: 'Store owner passwords are managed via invite/reset link or CMS_ADMIN_PASSWORD.',
       });
       return;
     }
@@ -735,34 +889,41 @@ export function registerApiRoutes(
       newPassword?: unknown;
       confirmPassword?: unknown;
     };
-    const result = teamStore.changePassword({
-      email: verified.payload.sub,
-      currentPassword: typeof body.currentPassword === 'string' ? body.currentPassword : '',
-      newPassword: typeof body.newPassword === 'string' ? body.newPassword : '',
-      confirmPassword: typeof body.confirmPassword === 'string' ? body.confirmPassword : '',
-      requireCurrentPassword: !verified.mustChangePassword,
-    });
-    if (!result.ok) {
-      res.status(result.status).json({ error: result.error });
-      return;
+    try {
+      const result = teamStore.changePassword({
+        email: verified.payload.sub,
+        currentPassword: typeof body.currentPassword === 'string' ? body.currentPassword : '',
+        newPassword: typeof body.newPassword === 'string' ? body.newPassword : '',
+        confirmPassword: typeof body.confirmPassword === 'string' ? body.confirmPassword : '',
+        requireCurrentPassword: !verified.mustChangePassword,
+      });
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+
+      await teamStore.persistAsync();
+      const { token, expiresAt } = authService.signTeamSessionToken({
+        email: result.member.email,
+        role: result.member.role,
+        tokenVersion: result.member.tokenVersion,
+        mustChangePassword: false,
+        name: result.member.name,
+      });
+      appendCmsSessionCookie(req, res, token, false);
+      res.status(200).json({
+        token,
+        email: result.member.email,
+        expiresAt,
+        role: result.member.role,
+        name: result.member.name,
+        mustChangePassword: false,
+        permissions: teamStore.getManagerPermissions(),
+      });
+    } catch (err) {
+      if (handleAuthPersistenceError(res, err)) return;
+      res.status(500).json({ error: 'Unable to save password change.' });
     }
-    const { token, expiresAt } = authService.signTeamSessionToken({
-      email: result.member.email,
-      role: result.member.role,
-      tokenVersion: result.member.tokenVersion,
-      mustChangePassword: false,
-      name: result.member.name,
-    });
-    appendCmsSessionCookie(req, res, token, false);
-    res.status(200).json({
-      token,
-      email: result.member.email,
-      expiresAt,
-      role: result.member.role,
-      name: result.member.name,
-      mustChangePassword: false,
-      permissions: teamStore.getManagerPermissions(),
-    });
   });
 
   app.get('/api/cms-auth/session', (req, res) => {
@@ -784,12 +945,24 @@ export function registerApiRoutes(
     });
   });
 
-  app.post('/api/cms-auth/logout', (req, res) => {
+  app.post('/api/cms-auth/logout', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const cookieToken = getCookieFromRequest(req, CMS_SESSION_COOKIE);
-    const result = authService.logout(req.headers.authorization, cookieToken);
-    clearCmsSessionCookie(req, res);
-    res.json(result);
+    try {
+      const result = authService.logout(req.headers.authorization, cookieToken);
+      await authService.flushRevokedJtis();
+      clearCmsSessionCookie(req, res);
+      res.json(result);
+    } catch (err) {
+      clearCmsSessionCookie(req, res);
+      if (err instanceof AuthPersistenceError && !authStorage.durable) {
+        // Still allow clearing the browser cookie cleanly when unconfigured durable store rejects revocation writes
+        res.json({ ok: true });
+        return;
+      }
+      if (handleAuthPersistenceError(res, err)) return;
+      res.json({ ok: true });
+    }
   });
 
   const KNOWN_OWNER_META: Record<string, { name: string; isBootstrapOwner: boolean }> = {
@@ -804,11 +977,15 @@ export function registerApiRoutes(
   } => {
     const authStatus = authService.getStatus();
     const ownerEmails = getAllowedAdminEmails(process.env);
-    const primaryOwners: PrimaryOwnerSummary[] = ownerEmails.map((rawEmail, index) => {
+    const primaryOwners: PrimaryOwnerSummary[] = ownerEmails.flatMap((rawEmail, index) => {
       const email = rawEmail.trim().toLowerCase();
       const meta = KNOWN_OWNER_META[email];
       const ownerInvite = teamStore.findPrimaryOwnerInviteByEmail(email);
       const isBootstrapOwner = meta ? meta.isBootstrapOwner : index === 0;
+      if (!isBootstrapOwner && teamStore.findByEmail(email)) {
+        // Appear once under Team Members with the user's actual stored role and reset/resend actions
+        return [];
+      }
       const hasIndividualPassword = Boolean(ownerInvite?.passwordHash);
       const isActive = isBootstrapOwner ? authStatus.configured : hasIndividualPassword;
       const inviteExpired = Boolean(
@@ -836,33 +1013,45 @@ export function registerApiRoutes(
         statusLabel = 'Invitation pending';
       }
 
-      return {
-        id: `owner_${email.replace(/[^a-z0-9]+/g, '_')}`,
-        name: meta?.name || ownerInvite?.name || email.split('@')[0],
-        email,
-        role: 'owner',
-        roleLabel: 'Admin',
-        ownerLabel: 'Primary owner',
-        accessLabel: 'Full access',
-        status,
-        statusLabel,
-        lastActiveLabel: isActive
-          ? ownerInvite?.lastActiveAt
-            ? 'Active'
-            : 'Owner account'
-          : 'Not signed in',
-        passwordSet: isActive,
-        canSendInvite: !isActive,
-        ...(ownerInvite?.lastInviteSentAt
-          ? { lastInviteSentAt: ownerInvite.lastInviteSentAt }
-          : {}),
-        ...(ownerInvite?.lastInviteDeliveryStatus
-          ? { lastInviteDeliveryStatus: ownerInvite.lastInviteDeliveryStatus }
-          : {}),
-        ...(!isActive && typeof ownerInvite?.inviteExpiresAt === 'number'
-          ? { inviteExpiresAt: ownerInvite.inviteExpiresAt }
-          : {}),
-      };
+      const hasPendingResetLink = Boolean(
+        isActive &&
+          ownerInvite?.inviteTokenHash &&
+          typeof ownerInvite.inviteExpiresAt === 'number' &&
+          ownerInvite.inviteExpiresAt > nowMs
+      );
+
+      return [
+        {
+          id: `owner_${email.replace(/[^a-z0-9]+/g, '_')}`,
+          name: meta?.name || ownerInvite?.name || email.split('@')[0],
+          email,
+          role: 'owner' as const,
+          roleLabel: 'Admin' as const,
+          ownerLabel: 'Primary owner' as const,
+          accessLabel: 'Full access' as const,
+          status,
+          statusLabel,
+          lastActiveLabel: isActive
+            ? ownerInvite?.lastActiveAt
+              ? 'Active'
+              : 'Owner account'
+            : 'Not signed in',
+          passwordSet: isActive,
+          canSendInvite: !isActive,
+          isBootstrapOwner,
+          canSendResetLink: !isBootstrapOwner && isActive,
+          hasPendingResetLink,
+          ...(ownerInvite?.lastInviteSentAt
+            ? { lastInviteSentAt: ownerInvite.lastInviteSentAt }
+            : {}),
+          ...(ownerInvite?.lastInviteDeliveryStatus
+            ? { lastInviteDeliveryStatus: ownerInvite.lastInviteDeliveryStatus }
+            : {}),
+          ...(!isActive && typeof ownerInvite?.inviteExpiresAt === 'number'
+            ? { inviteExpiresAt: ownerInvite.inviteExpiresAt }
+            : {}),
+        },
+      ];
     });
     return { authStatus, ownerEmails, primaryOwners };
   };
@@ -876,6 +1065,8 @@ export function registerApiRoutes(
       ownerEmails,
       primaryOwners,
       authMode: authStatus.mode,
+      durableAuthConfigured: authStorage.durable,
+      authStorageLocation: authStorage.locationLabel,
       members: teamStore.listMembers(),
       permissions: teamStore.getManagerPermissions(),
       permissionsUpdatedAt: teamStore.getPermissionsUpdatedAt(),
@@ -898,9 +1089,10 @@ export function registerApiRoutes(
       return;
     }
 
-    const body = (req.body ?? {}) as { email?: unknown };
+    const body = (req.body ?? {}) as { email?: unknown; allowReset?: unknown };
     const targetEmail =
       typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const allowReset = Boolean(body.allowReset);
     const targetSummary = currentOwners.find((entry) => entry.email === targetEmail);
     if (!targetSummary) {
       res.status(403).json({
@@ -908,63 +1100,86 @@ export function registerApiRoutes(
       });
       return;
     }
-
-    const created = teamStore.createPrimaryOwnerInvite({
-      email: targetSummary.email,
-      name: targetSummary.name,
-      invitedBy: callerEmail,
-      isOwnerEmail: (email) => authService.isOwnerEmail(email),
-      alreadyActive: targetSummary.passwordSet,
-    });
-    if (!created.ok) {
-      res.status(created.status).json({ error: created.error });
+    if (targetSummary.isBootstrapOwner && allowReset) {
+      res.status(400).json({
+        error: 'The bootstrap owner password is managed via CMS_ADMIN_PASSWORD.',
+      });
       return;
     }
 
-    const actionUrl = buildCmsActionUrl(req, 'invite', created.inviteToken);
-    const delivery = await teamMailer.sendTeamInviteEmail({
-      to: created.record.email,
-      memberName: created.record.name,
-      roleLabel: 'Admin (Primary owner · Full access)',
-      actionUrl,
-      expiresAt: created.expiresAt,
-      invitedBy: callerEmail,
-    });
+    try {
+      const created = teamStore.createPrimaryOwnerInvite({
+        email: targetSummary.email,
+        name: targetSummary.name,
+        invitedBy: callerEmail,
+        isOwnerEmail: (email) => authService.isOwnerEmail(email),
+        alreadyActive: targetSummary.passwordSet,
+        allowReset,
+      });
+      if (!created.ok) {
+        res.status(created.status).json({ error: created.error });
+        return;
+      }
 
-    const deliveryStatus = delivery.sent
-      ? 'sent'
-      : delivery.configured
-      ? 'failed'
-      : 'not-configured';
-    teamStore.recordPrimaryOwnerInviteDelivery(created.record.email, deliveryStatus);
+      // Persist invite hash durably BEFORE sending email or exposing link
+      await teamStore.persistAsync();
 
-    const { primaryOwners } = buildPrimaryOwnerSummaries();
-    const updatedOwner =
-      primaryOwners.find((entry) => entry.email === created.record.email) ?? targetSummary;
+      const actionUrl = buildCmsActionUrl(req, 'invite', created.inviteToken);
+      const delivery = await teamMailer.sendTeamInviteEmail({
+        to: created.record.email,
+        memberName: created.record.name,
+        roleLabel: 'Admin (Primary owner · Full access)',
+        actionUrl,
+        expiresAt: created.expiresAt,
+        invitedBy: callerEmail,
+      });
 
-    res.status(created.isResend ? 200 : 201).json({
-      ok: true,
-      owner: updatedOwner,
-      primaryOwners,
-      isResend: created.isResend,
-      emailSent: delivery.sent,
-      mailConfigured: delivery.configured,
-      provider: delivery.provider,
-      ...(delivery.error ? { mailError: delivery.error } : {}),
-      ...(!delivery.sent ? { actionUrl } : {}),
-    });
+      const deliveryStatus = delivery.sent
+        ? 'sent'
+        : delivery.configured
+        ? 'failed'
+        : 'not-configured';
+      teamStore.recordPrimaryOwnerInviteDelivery(created.record.email, deliveryStatus);
+      await teamStore.persistAsync({ bestEffort: true });
+
+      const { primaryOwners } = buildPrimaryOwnerSummaries();
+      const updatedOwner =
+        primaryOwners.find((entry) => entry.email === created.record.email) ?? targetSummary;
+
+      res.status(created.isResend ? 200 : 201).json({
+        ok: true,
+        owner: updatedOwner,
+        primaryOwners,
+        isResend: created.isResend,
+        isReset: allowReset && targetSummary.passwordSet,
+        emailSent: delivery.sent,
+        mailConfigured: delivery.configured,
+        provider: delivery.provider,
+        ...(delivery.error ? { mailError: delivery.error } : {}),
+        ...(!delivery.sent ? { actionUrl } : {}),
+      });
+    } catch (err) {
+      if (handleAuthPersistenceError(res, err)) return;
+      res.status(500).json({ error: 'Unable to save primary owner invitation.' });
+    }
   });
 
-  app.put('/api/admin/team/permissions', (req, res) => {
+  app.put('/api/admin/team/permissions', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     if (!requireOwner(req, res)) return;
     const body = (req.body ?? {}) as { permissions?: unknown };
-    const nextPermissions = teamStore.setManagerPermissions(body.permissions);
-    res.json({
-      ok: true,
-      permissions: nextPermissions,
-      permissionsUpdatedAt: teamStore.getPermissionsUpdatedAt(),
-    });
+    try {
+      const nextPermissions = teamStore.setManagerPermissions(body.permissions);
+      await teamStore.persistAsync();
+      res.json({
+        ok: true,
+        permissions: nextPermissions,
+        permissionsUpdatedAt: teamStore.getPermissionsUpdatedAt(),
+      });
+    } catch (err) {
+      if (handleAuthPersistenceError(res, err)) return;
+      res.status(500).json({ error: 'Unable to save manager permissions.' });
+    }
   });
 
   app.post('/api/admin/team/invite', async (req, res) => {
@@ -978,46 +1193,56 @@ export function registerApiRoutes(
       role?: unknown;
     };
     const role = isValidTeamRole(body.role) ? body.role : 'manager';
-    const created = teamStore.createInvite({
-      email: typeof body.email === 'string' ? body.email : '',
-      name: typeof body.name === 'string' ? body.name : '',
-      role,
-      invitedBy: owner.payload.sub,
-      isOwnerEmail: (email) => authService.isOwnerEmail(email),
-    });
+    try {
+      const created = teamStore.createInvite({
+        email: typeof body.email === 'string' ? body.email : '',
+        name: typeof body.name === 'string' ? body.name : '',
+        role,
+        invitedBy: owner.payload.sub,
+        // Narrow to bootstrap owner only so allow-listed emails can be invited as team members when desired
+        isOwnerEmail: (email) => authService.isBootstrapOwnerEmail(email),
+      });
 
-    if (!created.ok) {
-      res.status(created.status).json({ error: created.error });
-      return;
+      if (!created.ok) {
+        res.status(created.status).json({ error: created.error });
+        return;
+      }
+
+      // Persist invite hash durably BEFORE sending email or returning copyable URL
+      await teamStore.persistAsync();
+
+      const actionUrl = buildCmsActionUrl(req, 'invite', created.inviteToken);
+      const delivery = await teamMailer.sendTeamInviteEmail({
+        to: created.member.email,
+        memberName: created.member.name,
+        roleLabel: getTeamRoleLabel(created.member.role),
+        actionUrl,
+        expiresAt: created.expiresAt,
+        invitedBy: owner.payload.sub,
+      });
+
+      const deliveryStatus = delivery.sent
+        ? 'sent'
+        : delivery.configured
+        ? 'failed'
+        : 'not-configured';
+      const updatedMember =
+        teamStore.recordInviteDelivery(created.member.id, deliveryStatus) ?? created.member;
+      await teamStore.persistAsync({ bestEffort: true });
+
+      res.status(201).json({
+        ok: true,
+        member: updatedMember,
+        emailSent: delivery.sent,
+        mailConfigured: delivery.configured,
+        provider: delivery.provider,
+        ...(delivery.error ? { mailError: delivery.error } : {}),
+        ...(!delivery.sent ? { actionUrl } : {}),
+      });
+    } catch (err) {
+      if (handleAuthPersistenceError(res, err)) return;
+      res.status(500).json({ error: 'Unable to save team invitation.' });
     }
-
-    const actionUrl = buildCmsActionUrl(req, 'invite', created.inviteToken);
-    const delivery = await teamMailer.sendTeamInviteEmail({
-      to: created.member.email,
-      memberName: created.member.name,
-      roleLabel: getTeamRoleLabel(created.member.role),
-      actionUrl,
-      expiresAt: created.expiresAt,
-      invitedBy: owner.payload.sub,
-    });
-
-    const deliveryStatus = delivery.sent
-      ? 'sent'
-      : delivery.configured
-      ? 'failed'
-      : 'not-configured';
-    const updatedMember =
-      teamStore.recordInviteDelivery(created.member.id, deliveryStatus) ?? created.member;
-
-    res.status(201).json({
-      ok: true,
-      member: updatedMember,
-      emailSent: delivery.sent,
-      mailConfigured: delivery.configured,
-      provider: delivery.provider,
-      ...(delivery.error ? { mailError: delivery.error } : {}),
-      ...(!delivery.sent ? { actionUrl } : {}),
-    });
   });
 
   app.post('/api/admin/team/:memberId/resend-invite', async (req, res) => {
@@ -1025,42 +1250,50 @@ export function registerApiRoutes(
     const owner = requireOwner(req, res);
     if (!owner) return;
 
-    const resent = teamStore.resendInvite(req.params.memberId);
-    if (!resent.ok) {
-      res.status(resent.status).json({ error: resent.error });
-      return;
+    try {
+      const resent = teamStore.resendInvite(req.params.memberId);
+      if (!resent.ok) {
+        res.status(resent.status).json({ error: resent.error });
+        return;
+      }
+
+      await teamStore.persistAsync();
+
+      const actionUrl = buildCmsActionUrl(req, 'invite', resent.inviteToken);
+      const delivery = await teamMailer.sendTeamInviteEmail({
+        to: resent.member.email,
+        memberName: resent.member.name,
+        roleLabel: getTeamRoleLabel(resent.member.role),
+        actionUrl,
+        expiresAt: resent.expiresAt,
+        invitedBy: owner.payload.sub,
+      });
+
+      const deliveryStatus = delivery.sent
+        ? 'sent'
+        : delivery.configured
+        ? 'failed'
+        : 'not-configured';
+      const updatedMember =
+        teamStore.recordInviteDelivery(resent.member.id, deliveryStatus) ?? resent.member;
+      await teamStore.persistAsync({ bestEffort: true });
+
+      res.json({
+        ok: true,
+        member: updatedMember,
+        emailSent: delivery.sent,
+        mailConfigured: delivery.configured,
+        provider: delivery.provider,
+        ...(delivery.error ? { mailError: delivery.error } : {}),
+        ...(!delivery.sent ? { actionUrl } : {}),
+      });
+    } catch (err) {
+      if (handleAuthPersistenceError(res, err)) return;
+      res.status(500).json({ error: 'Unable to resend team invitation.' });
     }
-
-    const actionUrl = buildCmsActionUrl(req, 'invite', resent.inviteToken);
-    const delivery = await teamMailer.sendTeamInviteEmail({
-      to: resent.member.email,
-      memberName: resent.member.name,
-      roleLabel: getTeamRoleLabel(resent.member.role),
-      actionUrl,
-      expiresAt: resent.expiresAt,
-      invitedBy: owner.payload.sub,
-    });
-
-    const deliveryStatus = delivery.sent
-      ? 'sent'
-      : delivery.configured
-      ? 'failed'
-      : 'not-configured';
-    const updatedMember =
-      teamStore.recordInviteDelivery(resent.member.id, deliveryStatus) ?? resent.member;
-
-    res.json({
-      ok: true,
-      member: updatedMember,
-      emailSent: delivery.sent,
-      mailConfigured: delivery.configured,
-      provider: delivery.provider,
-      ...(delivery.error ? { mailError: delivery.error } : {}),
-      ...(!delivery.sent ? { actionUrl } : {}),
-    });
   });
 
-  app.patch('/api/admin/team/:memberId/role', (req, res) => {
+  app.patch('/api/admin/team/:memberId/role', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     if (!requireOwner(req, res)) return;
     const body = (req.body ?? {}) as { role?: unknown };
@@ -1068,15 +1301,21 @@ export function registerApiRoutes(
       res.status(400).json({ error: 'Select a valid role.' });
       return;
     }
-    const updated = teamStore.updateMemberRole(req.params.memberId, body.role);
-    if (!updated.ok) {
-      res.status(updated.status).json({ error: updated.error });
-      return;
+    try {
+      const updated = teamStore.updateMemberRole(req.params.memberId, body.role);
+      if (!updated.ok) {
+        res.status(updated.status).json({ error: updated.error });
+        return;
+      }
+      await teamStore.persistAsync();
+      res.json({ ok: true, member: updated.member });
+    } catch (err) {
+      if (handleAuthPersistenceError(res, err)) return;
+      res.status(500).json({ error: 'Unable to save role change.' });
     }
-    res.json({ ok: true, member: updated.member });
   });
 
-  app.patch('/api/admin/team/:memberId/status', (req, res) => {
+  app.patch('/api/admin/team/:memberId/status', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     if (!requireOwner(req, res)) return;
     const body = (req.body ?? {}) as { disabled?: unknown };
@@ -1084,23 +1323,35 @@ export function registerApiRoutes(
       res.status(400).json({ error: 'Expected disabled boolean.' });
       return;
     }
-    const updated = teamStore.setMemberDisabled(req.params.memberId, body.disabled);
-    if (!updated.ok) {
-      res.status(updated.status).json({ error: updated.error });
-      return;
+    try {
+      const updated = teamStore.setMemberDisabled(req.params.memberId, body.disabled);
+      if (!updated.ok) {
+        res.status(updated.status).json({ error: updated.error });
+        return;
+      }
+      await teamStore.persistAsync();
+      res.json({ ok: true, member: updated.member });
+    } catch (err) {
+      if (handleAuthPersistenceError(res, err)) return;
+      res.status(500).json({ error: 'Unable to save member status change.' });
     }
-    res.json({ ok: true, member: updated.member });
   });
 
-  app.delete('/api/admin/team/:memberId', (req, res) => {
+  app.delete('/api/admin/team/:memberId', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     if (!requireOwner(req, res)) return;
-    const removed = teamStore.removeMember(req.params.memberId);
-    if (!removed.ok) {
-      res.status(removed.status).json({ error: removed.error });
-      return;
+    try {
+      const removed = teamStore.removeMember(req.params.memberId);
+      if (!removed.ok) {
+        res.status(removed.status).json({ error: removed.error });
+        return;
+      }
+      await teamStore.persistAsync();
+      res.json({ ok: true, removedEmail: removed.removedEmail });
+    } catch (err) {
+      if (handleAuthPersistenceError(res, err)) return;
+      res.status(500).json({ error: 'Unable to remove team member.' });
     }
-    res.json({ ok: true, removedEmail: removed.removedEmail });
   });
 
   app.post('/api/admin/team/:memberId/reset-password', async (req, res) => {
@@ -1113,54 +1364,63 @@ export function registerApiRoutes(
       tempPassword?: unknown;
     };
 
-    if (body.mode === 'temp') {
-      const tempPassword = typeof body.tempPassword === 'string' ? body.tempPassword : '';
-      const result = teamStore.setTemporaryPassword(req.params.memberId, tempPassword);
-      if (!result.ok) {
-        res.status(result.status).json({ error: result.error });
+    try {
+      if (body.mode === 'temp') {
+        const tempPassword = typeof body.tempPassword === 'string' ? body.tempPassword : '';
+        const result = teamStore.setTemporaryPassword(req.params.memberId, tempPassword);
+        if (!result.ok) {
+          res.status(result.status).json({ error: result.error });
+          return;
+        }
+        await teamStore.persistAsync();
+        res.json({
+          ok: true,
+          mode: 'temp',
+          member: result.member,
+        });
         return;
       }
+
+      const reset = teamStore.createPasswordResetToken(req.params.memberId);
+      if (!reset.ok) {
+        res.status(reset.status).json({ error: reset.error });
+        return;
+      }
+
+      await teamStore.persistAsync();
+
+      const actionUrl = buildCmsActionUrl(req, 'reset', reset.resetToken);
+      const delivery = await teamMailer.sendPasswordResetEmail({
+        to: reset.member.email,
+        memberName: reset.member.name,
+        actionUrl,
+        expiresAt: reset.expiresAt,
+        requestedBy: owner.payload.sub,
+      });
+
+      const deliveryStatus = delivery.sent
+        ? 'sent'
+        : delivery.configured
+        ? 'failed'
+        : 'not-configured';
+      const updatedMember =
+        teamStore.recordResetDelivery(reset.member.id, deliveryStatus) ?? reset.member;
+      await teamStore.persistAsync({ bestEffort: true });
+
       res.json({
         ok: true,
-        mode: 'temp',
-        member: result.member,
+        mode: 'link',
+        member: updatedMember,
+        emailSent: delivery.sent,
+        mailConfigured: delivery.configured,
+        provider: delivery.provider,
+        ...(delivery.error ? { mailError: delivery.error } : {}),
+        ...(!delivery.sent ? { actionUrl } : {}),
       });
-      return;
+    } catch (err) {
+      if (handleAuthPersistenceError(res, err)) return;
+      res.status(500).json({ error: 'Unable to save password reset.' });
     }
-
-    const reset = teamStore.createPasswordResetToken(req.params.memberId);
-    if (!reset.ok) {
-      res.status(reset.status).json({ error: reset.error });
-      return;
-    }
-
-    const actionUrl = buildCmsActionUrl(req, 'reset', reset.resetToken);
-    const delivery = await teamMailer.sendPasswordResetEmail({
-      to: reset.member.email,
-      memberName: reset.member.name,
-      actionUrl,
-      expiresAt: reset.expiresAt,
-      requestedBy: owner.payload.sub,
-    });
-
-    const deliveryStatus = delivery.sent
-      ? 'sent'
-      : delivery.configured
-      ? 'failed'
-      : 'not-configured';
-    const updatedMember =
-      teamStore.recordResetDelivery(reset.member.id, deliveryStatus) ?? reset.member;
-
-    res.json({
-      ok: true,
-      mode: 'link',
-      member: updatedMember,
-      emailSent: delivery.sent,
-      mailConfigured: delivery.configured,
-      provider: delivery.provider,
-      ...(delivery.error ? { mailError: delivery.error } : {}),
-      ...(!delivery.sent ? { actionUrl } : {}),
-    });
   });
 
   // Google OAuth 2.0 Popup Sign-In (Customer & Strict Allowlist Admin)

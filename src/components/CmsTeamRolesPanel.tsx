@@ -211,6 +211,8 @@ export function CmsTeamRolesPanel({
   ]);
   const [teamMembers, setTeamMembers] = useState<PublicTeamMember[]>([]);
   const [mailConfigured, setMailConfigured] = useState<boolean | null>(null);
+  const [durableAuthConfigured, setDurableAuthConfigured] = useState<boolean | null>(null);
+  const [authStorageLocation, setAuthStorageLocation] = useState<string | null>(null);
   const [loadingTeam, setLoadingTeam] = useState(false);
   const [teamError, setTeamError] = useState<string | null>(null);
 
@@ -255,6 +257,8 @@ export function CmsTeamRolesPanel({
         primaryOwners?: PrimaryOwnerSummary[];
         members?: PublicTeamMember[];
         mailConfigured?: boolean;
+        durableAuthConfigured?: boolean;
+        authStorageLocation?: string;
         permissions?: ManagerPermissionMap;
         error?: string;
       };
@@ -267,6 +271,12 @@ export function CmsTeamRolesPanel({
       }
       setTeamMembers(Array.isArray(data.members) ? data.members : []);
       setMailConfigured(typeof data.mailConfigured === 'boolean' ? data.mailConfigured : null);
+      setDurableAuthConfigured(
+        typeof data.durableAuthConfigured === 'boolean' ? data.durableAuthConfigured : null
+      );
+      setAuthStorageLocation(
+        typeof data.authStorageLocation === 'string' ? data.authStorageLocation : null
+      );
       if (data.permissions && typeof data.permissions === 'object') {
         setDraftPermissions(data.permissions);
       }
@@ -462,7 +472,10 @@ export function CmsTeamRolesPanel({
     }
   };
 
-  const handleSendPrimaryOwnerInvite = async (owner: PrimaryOwnerSummary) => {
+  const handleSendPrimaryOwnerInvite = async (
+    owner: PrimaryOwnerSummary,
+    allowReset = false
+  ) => {
     setBusyOwnerEmail(owner.email);
     setBanner(null);
     try {
@@ -470,12 +483,13 @@ export function CmsTeamRolesPanel({
         method: 'POST',
         credentials: 'include',
         headers: authHeaders,
-        body: JSON.stringify({ email: owner.email }),
+        body: JSON.stringify({ email: owner.email, allowReset }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         owner?: PrimaryOwnerSummary;
         primaryOwners?: PrimaryOwnerSummary[];
         isResend?: boolean;
+        isReset?: boolean;
         emailSent?: boolean;
         mailConfigured?: boolean;
         actionUrl?: string;
@@ -502,7 +516,9 @@ export function CmsTeamRolesPanel({
       if (data.emailSent) {
         setBanner({
           kind: 'success',
-          message: data.isResend
+          message: data.isReset
+            ? `Password reset link sent to ${owner.email} (expires in 48h, single-use). Their current password stays active until they set a new one.`
+            : data.isResend
             ? `Fresh Admin invitation email sent to ${owner.email} (previous link invalidated). They can set their own password with full access.`
             : `Admin invitation email sent to ${owner.email}. They can set their own password with full access.`,
           targetEmail: owner.email,
@@ -511,7 +527,11 @@ export function CmsTeamRolesPanel({
         setBanner({
           kind: 'warning',
           message: `${
-            data.isResend ? 'Fresh Admin invite link created' : 'Admin invite link created'
+            data.isReset
+              ? 'Password reset link created'
+              : data.isResend
+              ? 'Fresh Admin invite link created'
+              : 'Admin invite link created'
           } for ${owner.email} (Primary owner · full access). ${
             data.mailConfigured
               ? data.mailError || 'Email failed.'
@@ -789,6 +809,25 @@ export function CmsTeamRolesPanel({
         </div>
       )}
 
+      {/* Durable storage warning when serverless /tmp is disabled and no shared DB env is configured */}
+      {durableAuthConfigured === false && (
+        <div
+          role="alert"
+          data-testid="auth-storage-warning-banner"
+          className="rounded-[12px] border border-[#F3D79A] bg-[#FFFBEB] px-4 py-3 text-[12.5px] text-[#7A4B00] flex items-start gap-2.5"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <p className="font-semibold">Supabase Postgres auth storage is not configured</p>
+            <p className="leading-snug">
+              Temporary <code>/tmp</code> auth storage is disabled so passwords and invites cannot be silently wiped on redeploy.
+              Add <code>SUPABASE_URL</code> and <code>SUPABASE_SERVICE_ROLE_KEY</code> to Vercel environment variables to enable invites and password resets.
+              {authStorageLocation ? ` (${authStorageLocation})` : ''}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Top Card: Store team */}
       <section
         aria-label="Store team"
@@ -962,30 +1001,47 @@ export function CmsTeamRolesPanel({
                     <span>{owner.statusLabel}</span>
                   </span>
                 </div>
-                {owner.canSendInvite && (
+                {(owner.canSendInvite || owner.canSendResetLink) && (
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      data-testid={`primary-owner-invite-btn-mobile-${owner.email}`}
-                      onClick={() => void handleSendPrimaryOwnerInvite(owner)}
-                      className="h-7 px-2.5 rounded-[6px] border border-[#D4D4D4] bg-white hover:bg-[#F7F7F7] text-[11.5px] font-medium text-[#1A1A1A] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    >
-                      {isBusy ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      ) : hasBeenSent ? (
-                        <RefreshCw className="w-3 h-3" />
-                      ) : (
-                        <Mail className="w-3 h-3" />
-                      )}
-                      <span>
-                        {isBusy
-                          ? 'Sending...'
-                          : hasBeenSent
-                          ? 'Resend invitation'
-                          : 'Send invitation'}
-                      </span>
-                    </button>
+                    {owner.canSendInvite ? (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        data-testid={`primary-owner-invite-btn-mobile-${owner.email}`}
+                        onClick={() => void handleSendPrimaryOwnerInvite(owner, false)}
+                        className="h-7 px-2.5 rounded-[6px] border border-[#D4D4D4] bg-white hover:bg-[#F7F7F7] text-[11.5px] font-medium text-[#1A1A1A] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        {isBusy ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : hasBeenSent ? (
+                          <RefreshCw className="w-3 h-3" />
+                        ) : (
+                          <Mail className="w-3 h-3" />
+                        )}
+                        <span>
+                          {isBusy
+                            ? 'Sending...'
+                            : hasBeenSent
+                            ? 'Resend invitation'
+                            : 'Send invitation'}
+                        </span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        data-testid={`primary-owner-reset-btn-mobile-${owner.email}`}
+                        onClick={() => void handleSendPrimaryOwnerInvite(owner, true)}
+                        className="h-7 px-2.5 rounded-[6px] border border-[#D4D4D4] bg-white hover:bg-[#F7F7F7] text-[11.5px] font-medium text-[#1A1A1A] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        {isBusy ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <KeyRound className="w-3 h-3" />
+                        )}
+                        <span>{isBusy ? 'Sending...' : 'Reset link'}</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -1139,7 +1195,7 @@ export function CmsTeamRolesPanel({
                           type="button"
                           disabled={isBusy}
                           data-testid={`primary-owner-invite-btn-${owner.email}`}
-                          onClick={() => void handleSendPrimaryOwnerInvite(owner)}
+                          onClick={() => void handleSendPrimaryOwnerInvite(owner, false)}
                           className="h-7 px-2.5 rounded-[6px] border border-[#D4D4D4] bg-white hover:bg-[#F7F7F7] text-[11.5px] font-medium text-[#1A1A1A] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                         >
                           {isBusy ? (
@@ -1157,6 +1213,24 @@ export function CmsTeamRolesPanel({
                               : 'Send invitation'}
                           </span>
                         </button>
+                      ) : owner.canSendResetLink ? (
+                        <div className="inline-flex items-center gap-2">
+                          <span className="text-[11.5px] text-[#8A8A8A]">Protected</span>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            data-testid={`primary-owner-reset-btn-${owner.email}`}
+                            onClick={() => void handleSendPrimaryOwnerInvite(owner, true)}
+                            className="h-7 px-2.5 rounded-[6px] border border-[#D4D4D4] bg-white hover:bg-[#F7F7F7] text-[11.5px] font-medium text-[#1A1A1A] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                          >
+                            {isBusy ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <KeyRound className="w-3 h-3" />
+                            )}
+                            <span>{isBusy ? 'Sending...' : 'Reset link'}</span>
+                          </button>
+                        </div>
                       ) : (
                         'Protected'
                       )}
