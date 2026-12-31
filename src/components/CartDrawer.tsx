@@ -1284,7 +1284,7 @@ export function CartDrawer({
                                 ? 'Inside Dhaka, Gazipur & Narayanganj'
                                 : zoneShipping.zoneLabel
                             }): ${formatTakaPrice(summary.shipping)}`
-                          : 'Delivery charge is calculated by Pathao at checkout based on city, zone, and weight.'
+                          : 'Delivery charge is calculated at checkout based on city, zone, and weight.'
                         : summary.isFreeShippingUnlocked
                         ? `Free Delivery unlocked (${formatTakaPrice(0)})!`
                         : `Add ${formatTakaPrice(summary.freeShippingRemaining)} more to unlock Free Delivery (orders of ${formatTakaPrice(summary.freeShippingThreshold)} or more)!`}
@@ -1993,7 +1993,7 @@ export function CartDrawer({
                       <span>
                         {step === 'checkout' && isDeliveryReady
                           ? activeShippingSource === 'pathao-api'
-                            ? 'Delivery (Pathao)'
+                            ? 'Delivery'
                             : `Delivery (${
                                 zoneShipping.isInsideDhaka
                                   ? 'Inside Dhaka, Gazipur & Narayanganj'

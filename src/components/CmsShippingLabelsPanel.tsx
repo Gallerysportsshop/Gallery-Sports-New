@@ -513,7 +513,7 @@ export function CmsShippingLabelsPanel({
                           {row.status === 'Ready to print'
                             ? 'Print label'
                             : row.status === 'In transit'
-                            ? 'Track'
+                            ? 'Print'
                             : 'View'}
                         </button>
                         {row.status === 'Ready to print' && (

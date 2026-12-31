@@ -50,7 +50,7 @@ export const DEFAULT_CUSTOMER_AUTH_SHOWCASE: AuthPortalShowcaseConfig = {
       id: 'cust-slide-3',
       headline: 'Fast Checkout.\nLive Tracking.\nDoorstep COD.',
       description:
-        'Enjoy delivery via Pathao with live order tracking straight to your door. RedX coming soon.',
+        'Enjoy doorstep delivery with live order tracking straight to your door.',
       image: '',
       active: true,
     },

@@ -649,7 +649,7 @@ export function ProductDetailPage({
                     </p>
                     <p>
                       <span className="font-medium text-[#0A0A0A]">
-                        Calculated by Pathao based on city, zone, and parcel weight — shown at checkout.
+                        Calculated at checkout based on city, zone, and parcel weight.
                       </span>
                     </p>
                     <p className="text-[12.5px] text-[#0A0A0A]/75">

@@ -2252,7 +2252,7 @@ export function registerApiRoutes(
       res.status(503).json({
         ok: false,
         fallback: true,
-        error: 'Pathao city list is currently unavailable.',
+        error: 'City list is currently unavailable.',
       });
       return;
     }
@@ -2293,7 +2293,7 @@ export function registerApiRoutes(
       res.status(503).json({
         ok: false,
         fallback: true,
-        error: 'Pathao zone list is currently unavailable.',
+        error: 'Zone list is currently unavailable.',
       });
       return;
     }
@@ -2335,7 +2335,7 @@ export function registerApiRoutes(
       res.status(503).json({
         ok: false,
         fallback: true,
-        error: 'Pathao area list is currently unavailable.',
+        error: 'Area list is currently unavailable.',
       });
       return;
     }
@@ -2382,7 +2382,7 @@ export function registerApiRoutes(
       res.status(503).json({
         ok: false,
         fallback: true,
-        error: 'Pathao price calculation is currently unavailable.',
+        error: 'Delivery fee calculation is currently unavailable.',
       });
       return;
     }

@@ -21,6 +21,12 @@ interface OrderStatusTrackerCardProps {
   order: CustomerOrderRecord;
 }
 
+function sanitizeCustomerCourierNote(note: string): string {
+  return note
+    .replace(/\b(Pathao|RedX)\s+Courier\b/gi, 'delivery partner')
+    .replace(/\b(Pathao|RedX)\b/gi, 'order');
+}
+
 export function OrderStatusTrackerCard({ order }: OrderStatusTrackerCardProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const controllerRef = useRef<GearInMotionController | null>(null);
@@ -217,7 +223,7 @@ export function OrderStatusTrackerCard({ order }: OrderStatusTrackerCardProps) {
                 <div className="courier-row">
                   <span className="courier-title">
                     <Truck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>Pathao tracking</span>
+                    <span>Order tracking</span>
                   </span>
                   <span
                     data-testid="tracker-pathao-courier-badge"
@@ -244,7 +250,7 @@ export function OrderStatusTrackerCard({ order }: OrderStatusTrackerCardProps) {
                       <li key={`${evt.status}-${evt.timestamp}-${idx}`}>
                         <span>
                           <strong>{evt.status}</strong>
-                          {evt.note ? ` — ${evt.note}` : ''}
+                          {evt.note ? ` — ${sanitizeCustomerCourierNote(evt.note)}` : ''}
                         </span>
                         <span>
                           {new Date(evt.timestamp).toLocaleString('en-US', {
@@ -271,7 +277,7 @@ export function OrderStatusTrackerCard({ order }: OrderStatusTrackerCardProps) {
                 <div className="courier-row">
                   <span className="courier-title">
                     <Truck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>RedX tracking</span>
+                    <span>Order tracking</span>
                   </span>
                   <span
                     data-testid="tracker-redx-courier-badge"
@@ -301,7 +307,7 @@ export function OrderStatusTrackerCard({ order }: OrderStatusTrackerCardProps) {
                       <li key={`${evt.status}-${evt.timestamp}-${idx}`}>
                         <span>
                           <strong>{evt.status}</strong>
-                          {evt.note ? ` — ${evt.note}` : ''}
+                          {evt.note ? ` — ${sanitizeCustomerCourierNote(evt.note)}` : ''}
                         </span>
                         <span>
                           {new Date(evt.timestamp).toLocaleString('en-US', {

@@ -220,7 +220,7 @@ export const SITE_DATA: SiteContent = {
     {
       "id": "fast-cod-delivery",
       "title": "Nationwide COD",
-      "description": "Cash on Delivery across all 64 districts via Pathao, and RedX coming soon.",
+      "description": "Cash on Delivery across all 64 districts in Bangladesh.",
       "image": "/src/assets/images/padel_action_blur_1796308796512.jpg",
       "objectPosition": "center top"
     },
@@ -261,7 +261,7 @@ export const SITE_DATA: SiteContent = {
     {
       "number": "04",
       "title": "Track live to your door",
-      "description": "Follow live dispatch updates for Pathao parcels on our Track Order page. RedX live tracking coming soon.",
+      "description": "Follow live dispatch and delivery updates for your order on our Track Order page.",
       "image": "/src/assets/images/padel_female_player_1796308797166.jpg",
       "objectPosition": "center center"
     }
@@ -460,7 +460,7 @@ export const SITE_DATA: SiteContent = {
     {
       "id": "cash-on-delivery",
       "question": "Do you offer Cash on Delivery across Bangladesh?",
-      "answer": "Yes. We support Cash on Delivery across all 64 districts via Pathao (RedX coming soon), with fast delivery inside Dhaka and nationwide within 72 hours."
+      "answer": "Yes. We support Cash on Delivery across all 64 districts, with fast delivery inside Dhaka and nationwide within 72 hours."
     },
     {
       "id": "track-order",
@@ -906,7 +906,7 @@ export const SITE_DATA: SiteContent = {
       "title": "Delivery Policy",
       "lastUpdated": "10 December 2026",
       "summary": "Learn how Gallery Sports® dispatches authentic sports gear, jerseys, and custom team kits across Dhaka and all 64 districts of Bangladesh.",
-      "articleContent": "## Dispatch & Processing Time\nAll in-stock orders placed before 4:00 PM BST are packed at our assigned fulfillment hub and handed over to our delivery partners the same business day.\n\n## Delivery Charges\n- Delivery charge is calculated by Pathao based on your city, zone, and parcel weight, and shown at checkout before you place your order.\n- Free nationwide delivery applies on orders of ৳2,000 or more.\n\n## Estimated Delivery Windows\n- Inside Dhaka Metro: 24 to 48 hours from order confirmation.\n- Outside Dhaka (All over Bangladesh): 48 to 72 hours via nationwide express courier.\n- Custom Team Kits & Bulk Club Orders: Delivery timeline is confirmed with your team captain on WhatsApp Business after artwork and sizing sign-off.\n\n## Cash on Delivery & Inspection\n- Cash on Delivery (COD) is available nationwide across Bangladesh.\n- Customers may inspect the outer package seal and verify size/item matching before completing payment with the rider.\n- Free nationwide shipping applies automatically on orders qualifying above our current cart threshold.\n\n## Order Tracking & Notifications\nOnce an admin confirms your order from our hub, an Order Received confirmation is dispatched with your unique Order ID so you can track live fulfillment stages directly on the Track Order page (/track-order).",
+      "articleContent": "## Dispatch & Processing Time\nAll in-stock orders placed before 4:00 PM BST are packed at our assigned fulfillment hub and handed over to our delivery partners the same business day.\n\n## Delivery Charges\n- Delivery charge is calculated based on your city, zone, and parcel weight, and shown at checkout before you place your order.\n- Free nationwide delivery applies on orders of ৳2,000 or more.\n\n## Estimated Delivery Windows\n- Inside Dhaka Metro: 24 to 48 hours from order confirmation.\n- Outside Dhaka (All over Bangladesh): 48 to 72 hours via nationwide express courier.\n- Custom Team Kits & Bulk Club Orders: Delivery timeline is confirmed with your team captain on WhatsApp Business after artwork and sizing sign-off.\n\n## Cash on Delivery & Inspection\n- Cash on Delivery (COD) is available nationwide across Bangladesh.\n- Customers may inspect the outer package seal and verify size/item matching before completing payment with the rider.\n- Free nationwide shipping applies automatically on orders qualifying above our current cart threshold.\n\n## Order Tracking & Notifications\nOnce an admin confirms your order from our hub, an Order Received confirmation is dispatched with your unique Order ID so you can track live fulfillment stages directly on the Track Order page (/track-order).",
       "attachments": []
     },
     {
@@ -993,7 +993,7 @@ export const SITE_DATA: SiteContent = {
         {
           "id": "cust-slide-3",
           "headline": "Fast Checkout.\nLive Tracking.\nDoorstep COD.",
-          "description": "Enjoy delivery via Pathao with live order tracking straight to your door. RedX coming soon.",
+          "description": "Enjoy doorstep delivery with live order tracking straight to your door.",
           "image": "",
           "active": true
         }

@@ -88,9 +88,9 @@ export function TrackOrderPage({
     courierStatus.pathaoWebhookActive && courierStatus.redxWebhookActive
       ? 'Enter your Order ID or phone number to check live fulfillment stages and courier updates.'
       : courierStatus.pathaoWebhookActive
-      ? 'Enter your Order ID or phone number for fulfillment stages and live Pathao updates. RedX coming soon.'
+      ? 'Enter your Order ID or phone number for fulfillment stages and live order updates.'
       : courierStatus.redxWebhookActive
-      ? 'Enter your Order ID or phone number for fulfillment stages and live RedX updates.'
+      ? 'Enter your Order ID or phone number for fulfillment stages and live order updates.'
       : 'Enter your Order ID or phone number to check your current fulfillment stage and delivery updates.';
 
   const loadOrderById = async (
@@ -232,9 +232,9 @@ export function TrackOrderPage({
               {courierStatus.pathaoWebhookActive && courierStatus.redxWebhookActive
                 ? 'Live Courier Updates'
                 : courierStatus.pathaoWebhookActive
-                ? 'Live Pathao Tracking'
+                ? 'Live Order Tracking'
                 : courierStatus.redxWebhookActive
-                ? 'Live RedX Tracking'
+                ? 'Live Order Tracking'
                 : 'Order Status Tracking'}
             </span>
           </p>

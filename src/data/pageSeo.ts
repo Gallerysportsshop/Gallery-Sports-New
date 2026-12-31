@@ -183,7 +183,7 @@ export function resolvePageSeo({
     case 'track-order':
       return {
         title: `Track Order — ${brand}`,
-        description: `Enter your ${brand} Order ID (GS-XXXXX) to check live fulfillment and Pathao tracking updates. RedX coming soon.`,
+        description: `Enter your ${brand} Order ID (GS-XXXXX) to check live fulfillment and order tracking updates.`,
       };
     case 'review':
       return {
