@@ -220,7 +220,7 @@ export const SITE_DATA: SiteContent = {
     {
       "id": "fast-cod-delivery",
       "title": "Nationwide COD",
-      "description": "Cash on Delivery across all 64 districts in Bangladesh.",
+      "description": "Cash on Delivery across all 64 districts.",
       "image": "/src/assets/images/padel_action_blur_1796308796512.jpg",
       "objectPosition": "center top"
     },
