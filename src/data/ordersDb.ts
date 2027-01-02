@@ -88,16 +88,16 @@ export const ORDERS_DB: CustomerOrderRecord[] = [
     "shippingWeightKg": 0.5,
     "total": 260,
     "placedAt": "Jan 2, 2027",
-    "status": "Order Placed",
+    "status": "Delivered",
     "stageDates": {
       "Order Placed": "Jan 2 Saturday",
       "Order Processing": "Jan 2 Saturday",
       "In Transit": "Jan 3 Sunday",
       "Out For Delivery": "Jan 3 Sunday",
-      "Delivered": "Jan 4 Monday"
+      "Delivered": "Jan 2 Saturday"
     },
     "estimatedDelivery": "Jan 4 Monday",
-    "updatedAt": "2027-01-02T09:18:41.200Z",
+    "updatedAt": "2027-01-02T09:21:14.054Z",
     "channel": "Online Store",
     "paymentStatus": "Pending",
     "fulfillmentStatus": "Unfulfilled",
@@ -118,6 +118,15 @@ export const ORDERS_DB: CustomerOrderRecord[] = [
     "loyaltyDiscount": 0,
     "loyaltyEarnStatus": "pending",
     "loyaltyRedeemStatus": "none",
-    "loyaltyBalanceAfterOrder": 0
+    "loyaltyBalanceAfterOrder": 0,
+    "whatsappNotification": {
+      "status": "manual",
+      "mode": "whatsapp-link",
+      "recipientDigits": "8801753557125",
+      "messageText": "Order Received — Gallery Sports ✅\n\nHi TEST, your order #GS-TCSME has been confirmed by our team!\n\nOrder Summary:\n• 1x Naruto Shippuden UNO Card Game (Collector Edition) (Special Edition)\nTotal Amount: ৳260\nDelivery Address: Merul Badda, Dhaka 1212, Dhaka\nEstimated Delivery: Jan 4 Monday\n\nWe are preparing your items now. Track live updates anytime in the Gallery Sports Customer Portal.",
+      "whatsappUrl": "https://wa.me/8801753557125?text=Order%20Received%20%E2%80%94%20Gallery%20Sports%20%E2%9C%85%0A%0AHi%20TEST%2C%20your%20order%20%23GS-TCSME%20has%20been%20confirmed%20by%20our%20team!%0A%0AOrder%20Summary%3A%0A%E2%80%A2%201x%20Naruto%20Shippuden%20UNO%20Card%20Game%20(Collector%20Edition)%20(Special%20Edition)%0ATotal%20Amount%3A%20%E0%A7%B3260%0ADelivery%20Address%3A%20Merul%20Badda%2C%20Dhaka%201212%2C%20Dhaka%0AEstimated%20Delivery%3A%20Jan%204%20Monday%0A%0AWe%20are%20preparing%20your%20items%20now.%20Track%20live%20updates%20anytime%20in%20the%20Gallery%20Sports%20Customer%20Portal.",
+      "sentAt": "2027-01-02T09:21:14.054Z",
+      "note": "WhatsApp Cloud API credentials are not configured on the server; generated pre-filled WhatsApp Business dispatch link."
+    }
   }
 ];
