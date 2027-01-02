@@ -21,6 +21,14 @@ import {
 } from 'lucide-react';
 import { formatTaka } from '../data/analyticsData';
 import { extractSafeErrorMessage } from '../data/githubSync';
+import {
+  type AdminLoyaltyDirectoryEntry,
+  type LoyaltyBalanceSummary,
+  formatLoyaltyEntryTypeLabel,
+  formatPointsLabel,
+  normalizeLoyaltyEmail,
+  phonesMatchForLoyalty,
+} from '../data/loyaltyLogic';
 import type { CustomerOrderRecord } from '../data/orderStatusCore';
 import {
   type CustomerSourceFilter,
@@ -107,6 +115,18 @@ export function CmsCustomersPanel({
     message: string;
   } | null>(null);
 
+  // Loyalty directory & drawer state
+  const [loyaltyBalances, setLoyaltyBalances] = useState<AdminLoyaltyDirectoryEntry[]>([]);
+  const [loyaltyStorageReady, setLoyaltyStorageReady] = useState<boolean>(true);
+  const [loyaltyStorageWarning, setLoyaltyStorageWarning] = useState<string | null>(null);
+  const [drawerLoyalty, setDrawerLoyalty] = useState<LoyaltyBalanceSummary | null>(null);
+  const [drawerLoyaltyLoading, setDrawerLoyaltyLoading] = useState(false);
+  const [adjustDeltaDraft, setAdjustDeltaDraft] = useState('');
+  const [adjustReasonDraft, setAdjustReasonDraft] = useState('');
+  const [adjustSubmitting, setAdjustSubmitting] = useState(false);
+  const [adjustError, setAdjustError] = useState<string | null>(null);
+  const [adjustSuccess, setAdjustSuccess] = useState<string | null>(null);
+
   const fetchCustomerSources = useCallback(async () => {
     if (!adminToken) {
       setLoading(false);
@@ -115,7 +135,7 @@ export function CmsCustomersPanel({
     setLoading(true);
     setError(null);
     try {
-      const [custRes, ordersRes] = await Promise.all([
+      const [custRes, ordersRes, loyaltyRes] = await Promise.all([
         fetch('/api/admin/customers', {
           headers: { Authorization: `Bearer ${adminToken}` },
           cache: 'no-store',
@@ -124,6 +144,10 @@ export function CmsCustomersPanel({
           headers: { Authorization: `Bearer ${adminToken}` },
           cache: 'no-store',
         }),
+        fetch('/api/admin/loyalty/customers', {
+          headers: { Authorization: `Bearer ${adminToken}` },
+          cache: 'no-store',
+        }).catch(() => null),
       ]);
 
       const custData = (await custRes.json().catch(() => ({}))) as {
@@ -148,6 +172,18 @@ export function CmsCustomersPanel({
       }
       if (ordersRes.ok && Array.isArray(ordersData.orders)) {
         setOrders(ordersData.orders);
+      }
+      if (loyaltyRes && loyaltyRes.ok) {
+        const lData = (await loyaltyRes.json().catch(() => ({}))) as {
+          balances?: AdminLoyaltyDirectoryEntry[];
+          storageReady?: boolean;
+          storageWarning?: string;
+        };
+        if (Array.isArray(lData.balances)) {
+          setLoyaltyBalances(lData.balances);
+        }
+        setLoyaltyStorageReady(lData.storageReady !== false);
+        setLoyaltyStorageWarning(lData.storageWarning ?? null);
       }
     } catch {
       setError('Network error while loading customer directory.');
@@ -208,14 +244,134 @@ export function CmsCustomersPanel({
     [unifiedCustomers, selectedProfileKey]
   );
 
+  const getLoyaltyBalanceForProfile = useCallback(
+    (cust: UnifiedCustomerProfile): AdminLoyaltyDirectoryEntry | null => {
+      const emailNorm = normalizeLoyaltyEmail(cust.email);
+      if (cust.registeredId) {
+        const byId = loyaltyBalances.find(
+          (b) => b.customerId && b.customerId === cust.registeredId
+        );
+        if (byId) return byId;
+      }
+      if (emailNorm) {
+        const byEmail = loyaltyBalances.find(
+          (b) => normalizeLoyaltyEmail(b.email) === emailNorm
+        );
+        if (byEmail) return byEmail;
+      }
+      if (cust.phone) {
+        const byPhone = loyaltyBalances.find((b) =>
+          phonesMatchForLoyalty(b.phone, cust.phone)
+        );
+        if (byPhone) return byPhone;
+      }
+      return null;
+    },
+    [loyaltyBalances]
+  );
+
+  const fetchDrawerLoyalty = useCallback(
+    async (cust: UnifiedCustomerProfile) => {
+      if (!adminToken) return;
+      setDrawerLoyaltyLoading(true);
+      try {
+        const params = new URLSearchParams();
+        if (cust.registeredId) params.set('customerId', cust.registeredId);
+        if (cust.email) params.set('email', cust.email);
+        if (cust.phone) params.set('phone', cust.phone);
+        if (!params.toString()) {
+          params.set('key', cust.key);
+        }
+        const res = await fetch(`/api/admin/loyalty/customer?${params.toString()}`, {
+          headers: { Authorization: `Bearer ${adminToken}` },
+          cache: 'no-store',
+        });
+        if (!res.ok) return;
+        const data = (await res.json().catch(() => ({}))) as {
+          loyalty?: LoyaltyBalanceSummary;
+        };
+        if (data.loyalty) {
+          setDrawerLoyalty(data.loyalty);
+        }
+      } catch {
+        // Keep last loaded drawer loyalty
+      } finally {
+        setDrawerLoyaltyLoading(false);
+      }
+    },
+    [adminToken]
+  );
+
   useEffect(() => {
     if (selectedProfile) {
       setDrawerNoteDraft(selectedProfile.note);
       setNoteSavedToast(false);
       setCopiedAddress(false);
       setConfirmingDrawerDelete(false);
+      setAdjustDeltaDraft('');
+      setAdjustReasonDraft('');
+      setAdjustError(null);
+      setAdjustSuccess(null);
+      setDrawerLoyalty(null);
+      void fetchDrawerLoyalty(selectedProfile);
     }
-  }, [selectedProfile]);
+  }, [selectedProfile, fetchDrawerLoyalty]);
+
+  const handleManualAdjustPoints = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedProfile || !adminToken || readOnly) return;
+    setAdjustError(null);
+    setAdjustSuccess(null);
+    const delta = Math.trunc(Number(adjustDeltaDraft));
+    if (!Number.isFinite(delta) || delta === 0) {
+      setAdjustError('Enter a non-zero whole number of points (e.g. 50 or -20).');
+      return;
+    }
+    const reason = adjustReasonDraft.trim();
+    if (reason.length < 3) {
+      setAdjustError('A reason (at least 3 characters) is required.');
+      return;
+    }
+
+    setAdjustSubmitting(true);
+    try {
+      const res = await fetch('/api/admin/loyalty/adjust', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          customerKey: drawerLoyalty?.customerKey,
+          customerId: selectedProfile.registeredId,
+          email: selectedProfile.email,
+          phone: selectedProfile.phone,
+          fullName: selectedProfile.fullName,
+          delta,
+          reason,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        loyalty?: LoyaltyBalanceSummary;
+      };
+      if (!res.ok || !data.loyalty) {
+        setAdjustError(data.error || 'Failed to adjust loyalty points.');
+        return;
+      }
+      setDrawerLoyalty(data.loyalty);
+      setAdjustDeltaDraft('');
+      setAdjustReasonDraft('');
+      setAdjustSuccess(`Updated balance to ${formatPointsLabel(data.loyalty.availablePoints)}.`);
+      void fetchCustomerSources();
+      window.setTimeout(() => setAdjustSuccess(null), 3500);
+    } catch {
+      setAdjustError('Network error while adjusting loyalty points.');
+    } finally {
+      setAdjustSubmitting(false);
+    }
+  };
 
   const handleSaveManualCustomer = (e: FormEvent) => {
     e.preventDefault();
@@ -356,6 +512,20 @@ export function CmsCustomersPanel({
         >
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{error}</span>
+        </div>
+      )}
+
+      {!loyaltyStorageReady && (
+        <div
+          role="status"
+          data-testid="loyalty-storage-warning-banner"
+          className="rounded-[12px] border border-amber-200 bg-amber-50 px-4 py-3 text-[12.5px] text-amber-900 flex items-center gap-2"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>
+            {loyaltyStorageWarning ||
+              'Durable loyalty storage is not configured yet. Run the Supabase loyalty SQL setup before enabling live balances.'}
+          </span>
         </div>
       )}
 
@@ -506,6 +676,9 @@ export function CmsCustomersPanel({
                       <p className="text-[11.5px] text-[#737373] mt-1 tabular-nums">
                         Last activity: {cust.lastActivity}
                       </p>
+                      <p className="text-[11.5px] text-[#303030] font-medium mt-0.5 tabular-nums">
+                        Loyalty: {formatPointsLabel(getLoyaltyBalanceForProfile(cust)?.availablePoints ?? 0)}
+                      </p>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
@@ -559,8 +732,9 @@ export function CmsCustomersPanel({
                   <thead>
                     <tr className="border-b border-[#EAEAEA] text-[12px] font-medium text-[#616161]">
                       <th className="py-2.5 px-5 font-medium">Customer</th>
-                      <th className="py-2.5 px-4 font-medium">Source</th>
-                      <th className="py-2.5 px-4 font-medium">Last activity</th>
+                      <th className="py-2.5 px-3 font-medium">Source</th>
+                      <th className="py-2.5 px-3 font-medium">Last activity</th>
+                      <th className="py-2.5 px-3 font-medium whitespace-nowrap">Loyalty Points</th>
                       <th className="py-2.5 px-5 font-medium text-right">Action</th>
                     </tr>
                   </thead>
@@ -609,8 +783,14 @@ export function CmsCustomersPanel({
                             </span>
                           )}
                         </td>
-                        <td className="py-3 px-4 text-[12.5px] text-[#4A4A4A] whitespace-nowrap tabular-nums">
+                        <td className="py-3 px-3 text-[12.5px] text-[#4A4A4A] whitespace-nowrap tabular-nums">
                           {cust.lastActivity}
+                        </td>
+                        <td
+                          data-testid={`customer-loyalty-cell-${idx}`}
+                          className="py-3 px-3 text-[12.5px] font-medium text-[#1A1A1A] whitespace-nowrap tabular-nums"
+                        >
+                          {formatPointsLabel(getLoyaltyBalanceForProfile(cust)?.availablePoints ?? 0)}
                         </td>
                         <td className="py-3 px-5 text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-1.5">
@@ -1051,6 +1231,167 @@ export function CmsCustomersPanel({
                       </button>
                     </div>
                   )}
+                </div>
+
+                {/* Loyalty Points, History & Manual Adjustment */}
+                <div
+                  data-testid="drawer-loyalty-section"
+                  className="rounded-[10px] border border-[#EAEAEA] bg-white p-3.5 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[12.5px] font-semibold text-[#1A1A1A]">
+                      Loyalty points
+                    </p>
+                    {drawerLoyaltyLoading && (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#616161]" />
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="rounded-[8px] border border-[#EAEAEA] bg-[#FAFAFA] p-2.5">
+                      <p className="text-[11px] text-[#616161]">Available</p>
+                      <p
+                        data-testid="drawer-loyalty-available"
+                        className="mt-0.5 text-[15px] font-semibold text-[#1A1A1A] tabular-nums"
+                      >
+                        {drawerLoyalty?.availablePoints ??
+                          getLoyaltyBalanceForProfile(selectedProfile)?.availablePoints ??
+                          0}
+                      </p>
+                    </div>
+                    <div className="rounded-[8px] border border-[#EAEAEA] bg-[#FAFAFA] p-2.5">
+                      <p className="text-[11px] text-[#616161]">Pending</p>
+                      <p
+                        data-testid="drawer-loyalty-pending"
+                        className="mt-0.5 text-[15px] font-semibold text-[#1A1A1A] tabular-nums"
+                      >
+                        {drawerLoyalty?.pendingPoints ??
+                          getLoyaltyBalanceForProfile(selectedProfile)?.pendingPoints ??
+                          0}
+                      </p>
+                    </div>
+                    <div className="rounded-[8px] border border-[#EAEAEA] bg-[#FAFAFA] p-2.5">
+                      <p className="text-[11px] text-[#616161]">Value</p>
+                      <p className="mt-0.5 text-[15px] font-semibold text-[#008060] tabular-nums">
+                        {formatTaka(
+                          drawerLoyalty?.takaValue ??
+                            getLoyaltyBalanceForProfile(selectedProfile)?.takaValue ??
+                            0
+                        )}
+                      </p>
+                    </div>
+                  </div>
+
+                  {!readOnly && (
+                    <form
+                      onSubmit={handleManualAdjustPoints}
+                      className="pt-2 border-t border-[#F1F1F1] space-y-2"
+                    >
+                      <p className="text-[11.5px] font-medium text-[#303030]">
+                        Manual point adjustment
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <input
+                          type="number"
+                          step={1}
+                          data-testid="drawer-loyalty-adjust-delta"
+                          placeholder="+50 or -20"
+                          value={adjustDeltaDraft}
+                          onChange={(e) => setAdjustDeltaDraft(e.target.value)}
+                          className="h-8 px-2.5 rounded-[8px] border border-[#D4D4D4] bg-white text-[12.5px] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
+                        />
+                        <input
+                          type="text"
+                          data-testid="drawer-loyalty-adjust-reason"
+                          placeholder="Required reason"
+                          value={adjustReasonDraft}
+                          onChange={(e) => setAdjustReasonDraft(e.target.value)}
+                          className="sm:col-span-2 h-8 px-2.5 rounded-[8px] border border-[#D4D4D4] bg-white text-[12.5px] focus:outline-none focus:ring-2 focus:ring-[#005BD3]"
+                        />
+                      </div>
+                      {adjustError && (
+                        <p className="text-[11.5px] text-red-700" role="alert">
+                          {adjustError}
+                        </p>
+                      )}
+                      {adjustSuccess && (
+                        <p className="text-[11.5px] text-[#008060] font-medium" role="status">
+                          {adjustSuccess}
+                        </p>
+                      )}
+                      <div className="flex justify-end">
+                        <button
+                          type="submit"
+                          data-testid="drawer-loyalty-adjust-submit"
+                          disabled={adjustSubmitting || !loyaltyStorageReady}
+                          className="h-8 px-3 rounded-[8px] bg-[#1A1A1A] hover:bg-[#303030] disabled:opacity-50 text-white text-[12px] font-medium cursor-pointer"
+                        >
+                          {adjustSubmitting ? 'Saving...' : 'Apply adjustment'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  <div className="pt-2 border-t border-[#F1F1F1] space-y-1.5">
+                    <p className="text-[11.5px] font-medium text-[#616161]">
+                      Loyalty history
+                    </p>
+                    {!drawerLoyalty || drawerLoyalty.history.length === 0 ? (
+                      <p className="text-[12px] text-[#737373] py-1">
+                        No loyalty transactions recorded yet.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-[#F1F1F1] max-h-[210px] overflow-y-auto pr-1">
+                        {drawerLoyalty.history.map((entry) => (
+                          <div
+                            key={entry.id}
+                            className="py-2 flex items-start justify-between gap-2 text-[12px]"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-medium text-[#1A1A1A]">
+                                {formatLoyaltyEntryTypeLabel(entry.type)}
+                                {entry.orderId ? ` · #${entry.orderId}` : ''}
+                              </p>
+                              <p className="text-[11px] text-[#616161] leading-snug">
+                                {entry.note}
+                              </p>
+                              <p className="text-[10.5px] text-[#8A8A8A]">
+                                {new Date(entry.createdAt).toLocaleString('en-US', {
+                                  month: 'short',
+                                  day: 'numeric',
+                                  year: 'numeric',
+                                  hour: 'numeric',
+                                  minute: '2-digit',
+                                })}
+                                {entry.actor ? ` · by ${entry.actor}` : ''} · {entry.status}
+                              </p>
+                            </div>
+                            <div className="text-right shrink-0 tabular-nums">
+                              <p
+                                className={`font-semibold ${
+                                  entry.status === 'pending'
+                                    ? 'text-[#616161]'
+                                    : entry.pointsDelta > 0
+                                    ? 'text-[#008060]'
+                                    : entry.pointsDelta < 0
+                                    ? 'text-[#B91C1C]'
+                                    : 'text-[#616161]'
+                                }`}
+                              >
+                                {entry.pointsDelta > 0
+                                  ? `+${entry.pointsDelta}`
+                                  : entry.pointsDelta}{' '}
+                                {Math.abs(entry.pointsDelta) === 1 ? 'pt' : 'pts'}
+                              </p>
+                              <p className="text-[10.5px] text-[#616161]">
+                                Bal: {entry.resultingBalance}
+                              </p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* Order History */}

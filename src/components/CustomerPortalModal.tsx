@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
   Check,
+  Gift,
   Loader2,
   LogOut,
   Package,
+  Printer,
   RefreshCw,
   RotateCcw,
   Search,
@@ -28,6 +30,13 @@ import {
 } from '../data/customerPortalData';
 import { CartItem, calculateCartTotals, formatTakaPrice } from '../data/shopData';
 import { useGoogleSignIn } from '../hooks/useGoogleSignIn';
+import {
+  type LoyaltyBalanceSummary,
+  formatLoyaltyEarnStatusLabel,
+  formatLoyaltyEntryTypeLabel,
+  formatPointsLabel,
+} from '../data/loyaltyLogic';
+import { OrderInvoiceModal } from './CmsPrintableDocuments';
 import { OrderStatusTrackerCard } from './OrderStatusTrackerCard';
 import {
   ContinueWithGoogleButton,
@@ -42,6 +51,8 @@ interface CustomerPortalModalProps {
   customer: CustomerProfile | null;
   orders: CustomerOrderRecord[];
   cart: CartItem[];
+  loyaltySummary?: LoyaltyBalanceSummary | null;
+  onRefreshLoyalty?: () => Promise<void> | void;
   onClose: () => void;
   onSignIn: (profile: CustomerProfile, token: string) => void;
   onSignOut: () => void;
@@ -58,13 +69,15 @@ interface CustomerPortalModalProps {
 }
 
 type AuthTab = 'signin' | 'signup';
-type PortalTab = 'profile' | 'status' | 'bag' | 'orders';
+type PortalTab = 'profile' | 'loyalty' | 'status' | 'bag' | 'orders';
 
 export function CustomerPortalModal({
   isOpen,
   customer,
   orders,
   cart,
+  loyaltySummary,
+  onRefreshLoyalty,
   onClose,
   onSignIn,
   onSignOut,
@@ -85,6 +98,7 @@ export function CustomerPortalModal({
   const [trackLoading, setTrackLoading] = useState(false);
   const [trackError, setTrackError] = useState<string | null>(null);
   const [refreshingOrders, setRefreshingOrders] = useState(false);
+  const [invoiceOrder, setInvoiceOrder] = useState<CustomerOrderRecord | null>(null);
 
   // Sign-In / Sign-Up Form State
   const [fullName, setFullName] = useState('');
@@ -161,10 +175,14 @@ export function CustomerPortalModal({
   }, [isOpen, onClose]);
 
   useEffect(() => {
-    if (!isOpen || !customer || !onRefreshOrders) return;
-    if (activeTab !== 'status' && activeTab !== 'orders' && activeTab !== 'profile') return;
-    void onRefreshOrders(customer);
-  }, [isOpen, customer, activeTab, onRefreshOrders]);
+    if (!isOpen || !customer) return;
+    if (onRefreshOrders && (activeTab === 'status' || activeTab === 'orders' || activeTab === 'profile')) {
+      void onRefreshOrders(customer);
+    }
+    if (onRefreshLoyalty && (activeTab === 'profile' || activeTab === 'loyalty' || activeTab === 'orders')) {
+      void onRefreshLoyalty();
+    }
+  }, [isOpen, customer, activeTab, onRefreshOrders, onRefreshLoyalty]);
 
   useEffect(() => {
     if (orders.length === 0) {
@@ -692,6 +710,7 @@ export function CustomerPortalModal({
                   {(
                     [
                       { id: 'profile', label: 'Profile & Shipping' },
+                      { id: 'loyalty', label: `Loyalty (${loyaltySummary?.availablePoints ?? 0})` },
                       { id: 'status', label: 'Order Status' },
                       { id: 'bag', label: `Current Cart (${totals.itemCount})` },
                       { id: 'orders', label: `Orders (${orders.length})` },
@@ -721,7 +740,7 @@ export function CustomerPortalModal({
                 {activeTab === 'profile' && (
                   <div className="space-y-6">
                     {/* Summary Metrics Row */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3.5">
                       <div className="rounded-2xl bg-white p-4 border border-black/6">
                         <p className="text-[12.5px] text-[#0A0A0A]/70">Member Tier</p>
                         <p className="mt-1 font-display text-[16px] font-bold text-[#0A0A0A]">
@@ -729,6 +748,22 @@ export function CustomerPortalModal({
                         </p>
                         <p className="mt-0.5 text-[12px] text-[#0A0A0A]/70">
                           Since {customer.memberSince}
+                        </p>
+                      </div>
+                      <div
+                        data-testid="portal-profile-loyalty-card"
+                        className="rounded-2xl bg-white p-4 border border-black/6 cursor-pointer hover:border-black/20 transition-colors"
+                        onClick={() => setActiveTab('loyalty')}
+                      >
+                        <p className="text-[12.5px] text-[#0A0A0A]/70">Available Points</p>
+                        <p className="mt-1 font-display text-[22px] font-bold text-[#0A0A0A] tabular-nums">
+                          {loyaltySummary?.availablePoints ?? 0}
+                        </p>
+                        <p className="mt-0.5 text-[12px] text-[#0A0A0A]/70 tabular-nums">
+                          Value: {formatTakaPrice(loyaltySummary?.takaValue ?? 0)}
+                          {(loyaltySummary?.pendingPoints ?? 0) > 0
+                            ? ` · ${loyaltySummary?.pendingPoints} pending`
+                            : ''}
                         </p>
                       </div>
                       <div className="rounded-2xl bg-white p-4 border border-black/6">
@@ -887,6 +922,133 @@ export function CustomerPortalModal({
                         </button>
                       </div>
                     </form>
+                  </div>
+                )}
+
+                {activeTab === 'loyalty' && (
+                  <div className="space-y-4" data-testid="portal-loyalty-panel">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                      <div className="rounded-2xl bg-white p-4 border border-black/6">
+                        <p className="text-[12.5px] text-[#0A0A0A]/70">Available Balance</p>
+                        <p
+                          data-testid="portal-loyalty-available"
+                          className="mt-1 font-display text-[24px] font-bold text-[#0A0A0A] tabular-nums"
+                        >
+                          {formatPointsLabel(loyaltySummary?.availablePoints ?? 0)}
+                        </p>
+                      </div>
+                      <div className="rounded-2xl bg-white p-4 border border-black/6">
+                        <p className="text-[12.5px] text-[#0A0A0A]/70">Pending Points</p>
+                        <p
+                          data-testid="portal-loyalty-pending"
+                          className="mt-1 font-display text-[24px] font-bold text-[#0A0A0A] tabular-nums"
+                        >
+                          {formatPointsLabel(loyaltySummary?.pendingPoints ?? 0)}
+                        </p>
+                        <p className="mt-0.5 text-[11.5px] text-[#0A0A0A]/60">
+                          Credited when delivered
+                        </p>
+                      </div>
+                      <div className="rounded-2xl bg-white p-4 border border-black/6">
+                        <p className="text-[12.5px] text-[#0A0A0A]/70">Discount Value</p>
+                        <p
+                          data-testid="portal-loyalty-value"
+                          className="mt-1 font-display text-[24px] font-bold text-[#008060] tabular-nums"
+                        >
+                          {formatTakaPrice(loyaltySummary?.takaValue ?? 0)}
+                        </p>
+                        <p className="mt-0.5 text-[11.5px] text-[#0A0A0A]/60">
+                          1 point = ৳1 · Earn 1% on products
+                        </p>
+                      </div>
+                    </div>
+
+                    {loyaltySummary && !loyaltySummary.storageReady && (
+                      <div className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 text-[12.5px] text-amber-900">
+                        Loyalty history is temporarily unavailable. Please try again later.
+                      </div>
+                    )}
+
+                    <div className="rounded-2xl bg-white p-5 border border-black/6 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="font-display text-[17px] font-bold text-[#0A0A0A]">
+                          Loyalty History
+                        </h3>
+                        {onRefreshLoyalty && (
+                          <button
+                            type="button"
+                            onClick={() => void onRefreshLoyalty()}
+                            className="h-8 px-3 rounded-full bg-[#ECEEEF] hover:bg-[#FFFE54] text-[#0A0A0A] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            <span>Refresh</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {!loyaltySummary || loyaltySummary.history.length === 0 ? (
+                        <div className="py-10 text-center">
+                          <div className="w-11 h-11 rounded-full bg-[#ECEEEF] mx-auto flex items-center justify-center text-[#0A0A0A]/65">
+                            <Gift className="w-5 h-5" />
+                          </div>
+                          <p className="mt-3 text-[14px] font-medium text-[#0A0A0A]">
+                            No loyalty activity yet
+                          </p>
+                          <p className="mt-1 text-[12.5px] text-[#0A0A0A]/65">
+                            Place an order to earn 1% back in loyalty points (excluding delivery).
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-black/8">
+                          {loyaltySummary.history.map((entry) => {
+                            const deltaText =
+                              entry.pointsDelta > 0
+                                ? `+${entry.pointsDelta}`
+                                : `${entry.pointsDelta}`;
+                            const deltaClass =
+                              entry.status === 'pending'
+                                ? 'text-[#616161]'
+                                : entry.pointsDelta > 0
+                                ? 'text-[#008060]'
+                                : entry.pointsDelta < 0
+                                ? 'text-[#B91C1C]'
+                                : 'text-[#616161]';
+                            return (
+                              <div
+                                key={entry.id}
+                                className="py-3 flex items-start justify-between gap-4 text-[13px]"
+                              >
+                                <div className="min-w-0 space-y-0.5">
+                                  <p className="font-medium text-[#0A0A0A]">
+                                    {formatLoyaltyEntryTypeLabel(entry.type)}
+                                    {entry.orderId ? ` · #${entry.orderId}` : ''}
+                                  </p>
+                                  <p className="text-[12px] text-[#0A0A0A]/70">{entry.note}</p>
+                                  <p className="text-[11px] text-[#0A0A0A]/55">
+                                    {new Date(entry.createdAt).toLocaleString('en-US', {
+                                      month: 'short',
+                                      day: 'numeric',
+                                      year: 'numeric',
+                                      hour: 'numeric',
+                                      minute: '2-digit',
+                                    })}{' '}
+                                    · Status: {entry.status}
+                                  </p>
+                                </div>
+                                <div className="text-right shrink-0 tabular-nums">
+                                  <p className={`font-semibold ${deltaClass}`}>
+                                    {deltaText} {Math.abs(entry.pointsDelta) === 1 ? 'pt' : 'pts'}
+                                  </p>
+                                  <p className="text-[11.5px] text-[#0A0A0A]/60">
+                                    Bal: {entry.resultingBalance}
+                                  </p>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -1156,12 +1318,56 @@ export function CustomerPortalModal({
                             ))}
                           </div>
 
+                          <div className="rounded-xl bg-[#F7F7F7] border border-black/6 px-3.5 py-2.5 text-[12px] text-[#0A0A0A]/80 space-y-0.5">
+                            <p>
+                              Points earned from this order:{' '}
+                              <span className="font-semibold text-[#0A0A0A] tabular-nums">
+                                +{Math.max(0, Math.floor(order.loyaltyPointsEarned ?? 0))}{' '}
+                                {(order.loyaltyPointsEarned ?? 0) === 1 ? 'point' : 'points'}
+                              </span>{' '}
+                              <span className="text-[#0A0A0A]/60">
+                                ({formatLoyaltyEarnStatusLabel(order.loyaltyEarnStatus)})
+                              </span>
+                            </p>
+                            {(order.loyaltyPointsRedeemed ?? 0) > 0 && (
+                              <p>
+                                Points redeemed:{' '}
+                                <span className="font-semibold text-[#008060] tabular-nums">
+                                  -{order.loyaltyPointsRedeemed}{' '}
+                                  {order.loyaltyPointsRedeemed === 1 ? 'point' : 'points'}
+                                </span>{' '}
+                                <span className="text-[#0A0A0A]/60">
+                                  ({formatTakaPrice(order.loyaltyDiscount ?? order.loyaltyPointsRedeemed ?? 0)} discount)
+                                </span>
+                              </p>
+                            )}
+                            <p>
+                              Total loyalty balance:{' '}
+                              <span className="font-semibold text-[#0A0A0A] tabular-nums">
+                                {formatPointsLabel(
+                                  typeof order.loyaltyBalanceAfterOrder === 'number'
+                                    ? order.loyaltyBalanceAfterOrder
+                                    : loyaltySummary?.availablePoints ?? 0
+                                )}
+                              </span>
+                            </p>
+                          </div>
+
                           <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
                             <span className="text-[12.5px] text-[#0A0A0A]/70">
                               {order.address ? `${order.address}, ${order.city}` : order.city} ·{' '}
                               {order.paymentMethod === 'cod' ? 'Cash on Delivery' : 'Online Card'}
                             </span>
                             <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                data-testid={`invoice-order-shortcut-${normalizeOrderId(order.orderId)}`}
+                                onClick={() => setInvoiceOrder(order)}
+                                className="h-8 px-3.5 rounded-full bg-white border border-black/15 hover:bg-[#F5F5F5] text-[#0A0A0A] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                <span>Invoice</span>
+                              </button>
                               <button
                                 type="button"
                                 data-testid={`track-order-shortcut-${normalizeOrderId(order.orderId)}`}
@@ -1196,6 +1402,13 @@ export function CustomerPortalModal({
 
               </div>
             </motion.div>
+          )}
+          {invoiceOrder && (
+            <OrderInvoiceModal
+              order={invoiceOrder}
+              fallbackLoyaltyBalance={loyaltySummary?.availablePoints}
+              onClose={() => setInvoiceOrder(null)}
+            />
           )}
         </div>
       )}

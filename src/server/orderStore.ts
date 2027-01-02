@@ -454,7 +454,12 @@ export function validateNewOrderPayload(
     };
   }
 
-  const subtotal = Math.max(0, Number(payload.subtotal) || 0);
+  const itemsSum = items.reduce(
+    (sum, item) => sum + (Number(item.price) || 0) * (Number(item.quantity) || 1),
+    0
+  );
+  const rawSubtotal = Math.max(0, Number(payload.subtotal) || 0);
+  const subtotal = itemsSum > 0 && rawSubtotal > 0 ? Math.min(rawSubtotal, itemsSum) : itemsSum > 0 ? itemsSum : rawSubtotal;
   const shipping = Math.max(0, Number(payload.shipping) || 0);
   const shippingSource =
     payload.shippingSource === 'pathao-api' || payload.shippingSource === 'fallback'
@@ -469,15 +474,12 @@ export function validateNewOrderPayload(
     typeof payload.couponCode === 'string' && payload.couponCode.trim()
       ? payload.couponCode.trim().toUpperCase().replace(/\s+/g, '').slice(0, 40)
       : undefined;
-  const couponDiscount = Math.max(0, Number(payload.couponDiscount) || 0);
-  const discountAmount = Math.max(
-    0,
-    Number(payload.discountAmount) || couponDiscount || 0
+  const couponDiscount = Math.min(subtotal, Math.max(0, Number(payload.couponDiscount) || 0));
+  const discountAmount = Math.min(
+    subtotal,
+    Math.max(0, Number(payload.discountAmount) || couponDiscount || 0)
   );
-  const total = Math.max(
-    0,
-    Number(payload.total) || Math.max(0, subtotal - discountAmount + shipping)
-  );
+  const total = Math.max(0, subtotal - discountAmount + shipping);
   const { stageDates, estimatedDelivery } = buildInitialStageDates();
   const channel = sanitizeChannelInput(payload.channel);
   const paymentStatus = sanitizePaymentStatusInput(payload.paymentStatus);
@@ -1385,6 +1387,59 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
     };
   };
 
+  const applyLoyaltySnapshot = (
+    orderId: string,
+    snapshot: Partial<
+      Pick<
+        CustomerOrderRecord,
+        | 'subtotal'
+        | 'total'
+        | 'loyaltyCustomerKey'
+        | 'loyaltyPointsEarned'
+        | 'loyaltyPointsRedeemed'
+        | 'loyaltyDiscount'
+        | 'loyaltyEarnStatus'
+        | 'loyaltyRedeemStatus'
+        | 'loyaltyBalanceAfterOrder'
+      >
+    >
+  ): CustomerOrderRecord | null => {
+    const targetId = normalizeOrderId(orderId);
+    const index = orders.findIndex((o) => normalizeOrderId(o.orderId) === targetId);
+    if (index < 0) return null;
+
+    const existing = orders[index];
+    const nextOrder: CustomerOrderRecord = {
+      ...existing,
+      ...(snapshot.subtotal !== undefined ? { subtotal: Math.max(0, Number(snapshot.subtotal) || 0) } : {}),
+      ...(snapshot.total !== undefined ? { total: Math.max(0, Number(snapshot.total) || 0) } : {}),
+      ...(snapshot.loyaltyCustomerKey ? { loyaltyCustomerKey: snapshot.loyaltyCustomerKey } : {}),
+      ...(snapshot.loyaltyPointsEarned !== undefined
+        ? { loyaltyPointsEarned: Math.max(0, Math.floor(Number(snapshot.loyaltyPointsEarned) || 0)) }
+        : {}),
+      ...(snapshot.loyaltyPointsRedeemed !== undefined
+        ? { loyaltyPointsRedeemed: Math.max(0, Math.floor(Number(snapshot.loyaltyPointsRedeemed) || 0)) }
+        : {}),
+      ...(snapshot.loyaltyDiscount !== undefined
+        ? { loyaltyDiscount: Math.max(0, Number(snapshot.loyaltyDiscount) || 0) }
+        : {}),
+      ...(snapshot.loyaltyEarnStatus ? { loyaltyEarnStatus: snapshot.loyaltyEarnStatus } : {}),
+      ...(snapshot.loyaltyRedeemStatus ? { loyaltyRedeemStatus: snapshot.loyaltyRedeemStatus } : {}),
+      ...(snapshot.loyaltyBalanceAfterOrder !== undefined
+        ? { loyaltyBalanceAfterOrder: Math.max(0, Math.floor(Number(snapshot.loyaltyBalanceAfterOrder) || 0)) }
+        : {}),
+      updatedAt: new Date().toISOString(),
+    };
+
+    orders = [
+      ...orders.slice(0, index),
+      nextOrder,
+      ...orders.slice(index + 1),
+    ];
+    persist();
+    return nextOrder;
+  };
+
   return {
     createOrder,
     createOrderWithError,
@@ -1402,6 +1457,7 @@ export function createOrderStore(options: OrderStoreOptions = {}) {
     applyPathaoWebhookUpdate,
     attachRedxDispatch,
     applyRedxWebhookUpdate,
+    applyLoyaltySnapshot,
     syncToGitHub,
   };
 }

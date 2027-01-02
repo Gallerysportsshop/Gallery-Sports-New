@@ -149,6 +149,7 @@ function AppShell() {
   });
   const [customerProfile, setCustomerProfile] = useState<CustomerProfile | null>(null);
   const [customerToken, setCustomerToken] = useState<string | null>(null);
+  const [customerLoyalty, setCustomerLoyalty] = useState<import('./data/loyaltyLogic').LoyaltyBalanceSummary | null>(null);
   const [orders, setOrders] = useState<CustomerOrderRecord[]>(() => {
     try {
       const saved = window.localStorage.getItem(ORDERS_STORAGE_KEY);
@@ -484,6 +485,29 @@ function AppShell() {
     }
   }, []);
 
+  const refreshCustomerLoyalty = useCallback(async (tokenOverride?: string | null) => {
+    const activeToken = tokenOverride ?? customerToken;
+    if (!activeToken) {
+      setCustomerLoyalty(null);
+      return;
+    }
+    try {
+      const response = await fetch('/api/customers/loyalty', {
+        cache: 'no-store',
+        headers: { Authorization: `Bearer ${activeToken}` },
+      });
+      if (!response.ok) return;
+      const data = (await response.json()) as {
+        loyalty?: import('./data/loyaltyLogic').LoyaltyBalanceSummary;
+      };
+      if (data.loyalty) {
+        setCustomerLoyalty(data.loyalty);
+      }
+    } catch {
+      // Keep last known loyalty summary if offline temporarily
+    }
+  }, [customerToken]);
+
   const handleTrackOrderById = useCallback(
     async (
       orderId: string
@@ -495,7 +519,10 @@ function AppShell() {
       try {
         const response = await fetch(
           `/api/orders/track?orderId=${encodeURIComponent(cleaned)}`,
-          { cache: 'no-store' }
+          {
+            cache: 'no-store',
+            headers: customerToken ? { Authorization: `Bearer ${customerToken}` } : undefined,
+          }
         );
         const data = (await response.json()) as {
           order?: CustomerOrderRecord;
@@ -513,7 +540,7 @@ function AppShell() {
         return { ok: false, error: 'Unable to check live order status right now.' };
       }
     },
-    []
+    [customerToken]
   );
 
   const handleTrackOrdersByPhone = useCallback(
@@ -575,7 +602,10 @@ function AppShell() {
     try {
       const response = await fetch('/api/orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(customerToken ? { Authorization: `Bearer ${customerToken}` } : {}),
+        },
         body: JSON.stringify(apiPayload),
       });
       const data = (await response.json().catch(() => ({}))) as {
@@ -591,6 +621,9 @@ function AppShell() {
       }
 
       setOrders((prev) => mergeOrdersWithServer(prev, [data.order!]));
+      if (customerToken) {
+        void refreshCustomerLoyalty(customerToken);
+      }
       updateContent((prev) => ({
         ...prev,
         shopPage: {
@@ -615,12 +648,14 @@ function AppShell() {
     setCustomerProfile(profile);
     setCustomerToken(token);
     void refreshCustomerOrders(profile);
+    void refreshCustomerLoyalty(token);
   };
 
   const handleCustomerSignOut = () => {
     const token = customerToken;
     setCustomerProfile(null);
     setCustomerToken(null);
+    setCustomerLoyalty(null);
     if (token) {
       void fetch('/api/customers/logout', {
         method: 'POST',
@@ -908,6 +943,8 @@ function AppShell() {
         customer={customerProfile}
         orders={orders}
         cart={cart}
+        loyaltySummary={customerLoyalty}
+        onRefreshLoyalty={() => refreshCustomerLoyalty(customerToken)}
         onClose={() => setCustomerPortalOpen(false)}
         onSignIn={handleCustomerSignIn}
         onSignOut={handleCustomerSignOut}
@@ -925,6 +962,9 @@ function AppShell() {
         products={content.shopPage.products}
         shippingSettings={content.shopPage.shippingSettings}
         initialContact={customerProfile ?? undefined}
+        customerToken={customerToken}
+        customerLoyalty={customerLoyalty}
+        onRefreshLoyalty={() => refreshCustomerLoyalty(customerToken)}
         promotions={content.promotions}
         existingOrders={orders}
         onClose={() => setCartOpen(false)}

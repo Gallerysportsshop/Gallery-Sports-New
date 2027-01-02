@@ -19,7 +19,13 @@ import {
   timingSafeEqualStrings,
 } from './cmsAuth.ts';
 import { createContactMailer } from './contactMailer.ts';
+import {
+  normalizeLoyaltyEmail,
+  phonesMatchForLoyalty,
+  sanitizeRedeemPointsInput,
+} from '../data/loyaltyLogic.ts';
 import { createCustomerStore } from './customerStore.ts';
+import { createLoyaltyStore } from './loyaltyStore.ts';
 import { createTeamMailer } from './teamMailer.ts';
 import {
   AuthPersistenceError,
@@ -127,10 +133,21 @@ export function registerApiRoutes(
   const customerStore = createCustomerStore(process.env, {
     storageFilePath: customersFilePath,
   });
+  const loyaltyStore = createLoyaltyStore({
+    dataDir: safeDataDir,
+    requireDurable: options.requireDurableAuthStorage,
+    env: runtimeAuthEnv,
+  });
   const logisticsConfigStore = createLogisticsConfigStore({
     storageFilePath: logisticsFilePath,
     env: process.env,
   });
+
+  const stripInternalOrderFields = <T extends { loyaltyCustomerKey?: string }>(order: T): Omit<T, 'loyaltyCustomerKey'> => {
+    const copy = { ...order };
+    delete copy.loyaltyCustomerKey;
+    return copy;
+  };
   const whatsappNotifier = createWhatsAppNotifier(process.env);
   const pathaoCourier = createPathaoCourierClient(() =>
     logisticsConfigStore.getPathaoRuntimeEnv()
@@ -1835,21 +1852,188 @@ export function registerApiRoutes(
     res.json(customerStore.logoutCustomer(req.headers.authorization));
   });
 
+  // Authenticated Customer Loyalty Summary & Ledger
+  app.get('/api/customers/loyalty', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verified = customerStore.verifyCustomerToken(req.headers.authorization);
+    if (!verified.valid) {
+      res.status(401).json({ error: 'Customer authentication required.' });
+      return;
+    }
+    const summary = await loyaltyStore.getCustomerSummary({
+      customerId: verified.customer.id,
+      email: verified.customer.email,
+      phone: verified.customer.phone,
+      fullName: verified.customer.fullName,
+    });
+    res.json({ loyalty: summary });
+  });
+
   // Customer Order Creation & Individual Order Tracking
   app.post('/api/orders', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const result = orderStore.createOrderWithError(req.body);
+    const rawBody =
+      req.body && typeof req.body === 'object'
+        ? { ...(req.body as Record<string, unknown>) }
+        : {};
+
+    // Never trust client-supplied loyalty snapshot/discount fields
+    const requestedRedeemPoints = sanitizeRedeemPointsInput(
+      rawBody.redeemPoints,
+      Number.MAX_SAFE_INTEGER
+    );
+    delete rawBody.redeemPoints;
+    delete rawBody.loyaltyPointsEarned;
+    delete rawBody.loyaltyPointsRedeemed;
+    delete rawBody.loyaltyDiscount;
+    delete rawBody.loyaltyEarnStatus;
+    delete rawBody.loyaltyRedeemStatus;
+    delete rawBody.loyaltyBalanceAfterOrder;
+    delete rawBody.loyaltyCustomerKey;
+
+    const authCheck = customerStore.verifyCustomerToken(req.headers.authorization);
+    if (requestedRedeemPoints > 0 && !authCheck.valid) {
+      res.status(401).json({
+        error: 'Please sign in to your account to redeem loyalty points.',
+      });
+      return;
+    }
+
+    const identityInput = authCheck.valid
+      ? {
+          customerId: authCheck.customer.id,
+          email:
+            (typeof rawBody.email === 'string' && normalizeLoyaltyEmail(rawBody.email)) ||
+            authCheck.customer.email,
+          phone:
+            (typeof rawBody.phone === 'string' && rawBody.phone.trim()) ||
+            authCheck.customer.phone,
+          fullName:
+            (typeof rawBody.customerName === 'string' && rawBody.customerName.trim()) ||
+            authCheck.customer.fullName,
+        }
+      : {
+          email: typeof rawBody.email === 'string' ? rawBody.email : undefined,
+          phone: typeof rawBody.phone === 'string' ? rawBody.phone : undefined,
+          fullName:
+            typeof rawBody.customerName === 'string' ? rawBody.customerName : undefined,
+        };
+
+    // Pre-validate redemption before persisting order so rejected attempts never create orphan orders
+    if (requestedRedeemPoints > 0 && authCheck.valid) {
+      const preItems = Array.isArray(rawBody.items) ? rawBody.items : [];
+      const preItemsSum = preItems.reduce((sum: number, item: unknown) => {
+        if (!item || typeof item !== 'object') return sum;
+        const rec = item as Record<string, unknown>;
+        return sum + Math.max(0, Number(rec.price) || 0) * Math.max(1, Math.floor(Number(rec.quantity) || 1));
+      }, 0);
+      const rawSub = Math.max(0, Number(rawBody.subtotal) || 0);
+      const preSub = preItemsSum > 0 && rawSub > 0 ? Math.min(rawSub, preItemsSum) : preItemsSum > 0 ? preItemsSum : rawSub;
+      const prePromo = Math.min(
+        preSub,
+        Math.max(0, Number(rawBody.discountAmount) || Number(rawBody.couponDiscount) || 0)
+      );
+      const preMaxSubtotal = Math.max(0, Math.floor(preSub - prePromo));
+      const summary = await loyaltyStore.getCustomerSummary(identityInput);
+      if (!summary.storageReady) {
+        res.status(503).json({
+          error: 'Loyalty point redemption is temporarily unavailable. Please place your order without redeeming points.',
+        });
+        return;
+      }
+      const maxAllowed = Math.min(summary.availablePoints, preMaxSubtotal);
+      if (requestedRedeemPoints > maxAllowed) {
+        res.status(400).json({
+          error: `Cannot redeem ${requestedRedeemPoints} points. Maximum redeemable for this order is ${maxAllowed} points.`,
+        });
+        return;
+      }
+    }
+
+    const result = orderStore.createOrderWithError(rawBody);
     if (!result.ok) {
       res.status(400).json({ error: result.error });
       return;
     }
-    const created = result.order;
+    let created = result.order;
     if (result.duplicate) {
-      res.status(200).json({ order: created, githubSynced: false, duplicate: true });
+      res.status(200).json({
+        order: stripInternalOrderFields(created),
+        githubSynced: false,
+        duplicate: true,
+      });
       return;
     }
+
+    // Server-authoritative subtotal & promo discount before loyalty redemption
+    const itemsSum = created.items.reduce(
+      (sum, item) => sum + (Number(item.price) || 0) * (Number(item.quantity) || 1),
+      0
+    );
+    const validatedSubtotal =
+      itemsSum > 0 && created.subtotal > 0
+        ? Math.min(created.subtotal, itemsSum)
+        : itemsSum > 0
+        ? itemsSum
+        : created.subtotal;
+    const promoDiscount = Math.min(
+      validatedSubtotal,
+      Math.max(0, Number(created.discountAmount ?? created.couponDiscount) || 0)
+    );
+    const netSubtotalBeforeLoyalty = Math.max(0, validatedSubtotal - promoDiscount);
+
+    const settlement = await loyaltyStore.recordOrderCreated({
+      orderId: created.orderId,
+      identity: {
+        ...identityInput,
+        fallbackId: created.orderId,
+      },
+      netSubtotalBeforeLoyalty,
+      requestedRedeemPoints,
+      allowRedemption: authCheck.valid,
+    });
+
+    if (settlement.error) {
+      orderStore.deleteOrder(created.orderId);
+      res.status(400).json({ error: settlement.error });
+      return;
+    }
+
+    const finalTotal = Math.max(
+      0,
+      netSubtotalBeforeLoyalty - settlement.loyaltyDiscount + (Number(created.shipping) || 0)
+    );
+    created =
+      orderStore.applyLoyaltySnapshot(created.orderId, {
+        subtotal: validatedSubtotal,
+        total: finalTotal,
+        loyaltyCustomerKey: settlement.customerKey,
+        loyaltyPointsEarned: settlement.loyaltyPointsEarned,
+        loyaltyPointsRedeemed: settlement.loyaltyPointsRedeemed,
+        loyaltyDiscount: settlement.loyaltyDiscount,
+        loyaltyEarnStatus: settlement.loyaltyEarnStatus,
+        loyaltyRedeemStatus: settlement.loyaltyRedeemStatus,
+        loyaltyBalanceAfterOrder: settlement.loyaltyBalanceAfterOrder,
+      }) ?? {
+        ...created,
+        subtotal: validatedSubtotal,
+        total: finalTotal,
+        loyaltyCustomerKey: settlement.customerKey,
+        loyaltyPointsEarned: settlement.loyaltyPointsEarned,
+        loyaltyPointsRedeemed: settlement.loyaltyPointsRedeemed,
+        loyaltyDiscount: settlement.loyaltyDiscount,
+        loyaltyEarnStatus: settlement.loyaltyEarnStatus,
+        loyaltyRedeemStatus: settlement.loyaltyRedeemStatus,
+        loyaltyBalanceAfterOrder: settlement.loyaltyBalanceAfterOrder,
+      };
+
     const syncRes = await orderStore.syncToGitHub(`New order #${created.orderId}`);
-    res.status(201).json({ order: created, githubSynced: syncRes.synced });
+    res.status(201).json({
+      order: stripInternalOrderFields(created),
+      githubSynced: syncRes.synced,
+      loyaltyStorageReady: settlement.storageReady,
+      ...(settlement.storageWarning ? { loyaltyWarning: settlement.storageWarning } : {}),
+    });
   });
 
   app.get('/api/orders/coupon-usage', (req, res) => {
@@ -1977,6 +2161,13 @@ export function registerApiRoutes(
       res.status(404).json({ error: `Order #${rawOrderId.trim().replace(/^#+/, '')} was not found.` });
       return;
     }
+    const authCheck = customerStore.verifyCustomerToken(req.headers.authorization);
+    const isAuthenticatedOwner =
+      authCheck.valid &&
+      ((normalizeLoyaltyEmail(authCheck.customer.email) &&
+        normalizeLoyaltyEmail(authCheck.customer.email) === normalizeLoyaltyEmail(found.email)) ||
+        phonesMatchForLoyalty(authCheck.customer.phone, found.phone));
+
     res.json({
       order: {
         orderId: found.orderId,
@@ -1994,8 +2185,94 @@ export function registerApiRoutes(
         courierProvider: found.courierProvider,
         pathao: found.pathao,
         redx: found.redx,
+        ...(isAuthenticatedOwner && found.loyaltyPointsEarned !== undefined
+          ? {
+              loyaltyPointsEarned: found.loyaltyPointsEarned,
+              loyaltyPointsRedeemed: found.loyaltyPointsRedeemed,
+              loyaltyDiscount: found.loyaltyDiscount,
+              loyaltyEarnStatus: found.loyaltyEarnStatus,
+              loyaltyRedeemStatus: found.loyaltyRedeemStatus,
+              loyaltyBalanceAfterOrder: found.loyaltyBalanceAfterOrder,
+            }
+          : {}),
       },
     });
+  });
+
+  // Protected Admin Loyalty Points Management
+  app.get('/api/admin/loyalty/customers', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verified = requireAnyAreaAccess(req, res, [
+      { area: 'customer-info', minLevel: 'view' },
+      { area: 'orders', minLevel: 'view' },
+    ]);
+    if (!verified) return;
+    const data = await loyaltyStore.listAdminDirectoryBalances();
+    res.json(data);
+  });
+
+  app.get('/api/admin/loyalty/customer', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verified = requireAnyAreaAccess(req, res, [
+      { area: 'customer-info', minLevel: 'view' },
+      { area: 'orders', minLevel: 'view' },
+    ]);
+    if (!verified) return;
+    const customerKey = typeof req.query.key === 'string' ? req.query.key.trim() : undefined;
+    const customerId =
+      typeof req.query.customerId === 'string' ? req.query.customerId.trim() : undefined;
+    const email = typeof req.query.email === 'string' ? req.query.email.trim() : undefined;
+    const phone = typeof req.query.phone === 'string' ? req.query.phone.trim() : undefined;
+    if (!customerKey && !customerId && !email && !phone) {
+      res.status(400).json({ error: 'Customer identifier is required.' });
+      return;
+    }
+    const loyalty = await loyaltyStore.getCustomerSummary({
+      customerKey,
+      customerId,
+      email,
+      phone,
+    });
+    res.json({ loyalty });
+  });
+
+  app.post('/api/admin/loyalty/adjust', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verified = requireAnyAreaAccess(req, res, [
+      { area: 'customer-info', minLevel: 'edit' },
+    ]);
+    if (!verified) return;
+    const body = (req.body ?? {}) as {
+      customerKey?: unknown;
+      customerId?: unknown;
+      email?: unknown;
+      phone?: unknown;
+      fullName?: unknown;
+      delta?: unknown;
+      reason?: unknown;
+    };
+    const delta = Number(body.delta);
+    const reason = typeof body.reason === 'string' ? body.reason : '';
+    const actor = verified.name || verified.payload.sub || verified.role;
+    const result = await loyaltyStore.adjustPointsManually({
+      identity: {
+        customerKey:
+          typeof body.customerKey === 'string' ? body.customerKey.trim() : undefined,
+        customerId:
+          typeof body.customerId === 'string' ? body.customerId.trim() : undefined,
+        email: typeof body.email === 'string' ? body.email.trim() : undefined,
+        phone: typeof body.phone === 'string' ? body.phone.trim() : undefined,
+        fullName: typeof body.fullName === 'string' ? body.fullName.trim() : undefined,
+      },
+      delta,
+      reason,
+      actor,
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, loyalty: result.summary });
   });
 
   // Protected Admin Portal Customer Database Export (for GitHub Sync & Inspection)
@@ -2073,7 +2350,8 @@ export function registerApiRoutes(
 
   app.patch('/api/admin/orders/:orderId/status', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!requireAnyAreaAccess(req, res, [{ area: 'orders', minLevel: 'edit' }])) return;
+    const verified = requireAnyAreaAccess(req, res, [{ area: 'orders', minLevel: 'edit' }]);
+    if (!verified) return;
     const body = (req.body ?? {}) as {
       status?: unknown;
       estimatedDelivery?: unknown;
@@ -2108,6 +2386,22 @@ export function registerApiRoutes(
     if (!updated) {
       res.status(404).json({ error: 'Order ID not found.' });
       return;
+    }
+
+    if (updated.status === 'Delivered') {
+      const loyaltyRes = await loyaltyStore.settleOrderDelivered(
+        updated,
+        verified.name || verified.payload.sub || 'Admin'
+      );
+      if (loyaltyRes.storageReady && loyaltyRes.earnStatus) {
+        updated =
+          orderStore.applyLoyaltySnapshot(updated.orderId, {
+            loyaltyCustomerKey: loyaltyRes.customerKey,
+            loyaltyEarnStatus: loyaltyRes.earnStatus,
+            loyaltyRedeemStatus: loyaltyRes.redeemStatus,
+            loyaltyBalanceAfterOrder: loyaltyRes.balanceAfter,
+          }) ?? updated;
+      }
     }
 
     let whatsappNotification = updated.whatsappNotification;
@@ -2155,15 +2449,43 @@ export function registerApiRoutes(
 
   app.patch('/api/admin/orders/:orderId/details', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!requireAnyAreaAccess(req, res, [{ area: 'orders', minLevel: 'edit' }])) return;
+    const verified = requireAnyAreaAccess(req, res, [{ area: 'orders', minLevel: 'edit' }]);
+    if (!verified) return;
 
-    const updated = orderStore.updateOrderDetails(
+    const existingBefore = orderStore.findByOrderId(req.params.orderId);
+    if (!existingBefore) {
+      res.status(404).json({ error: 'Order ID not found.' });
+      return;
+    }
+
+    let updated = orderStore.updateOrderDetails(
       req.params.orderId,
       (req.body ?? {}) as Record<string, unknown>
     );
     if (!updated) {
       res.status(404).json({ error: 'Order ID not found.' });
       return;
+    }
+
+    const becameRefunded =
+      updated.paymentStatus === 'Refunded' && existingBefore.paymentStatus !== 'Refunded';
+    const becameRestocked =
+      updated.fulfillmentStatus === 'Restocked' && existingBefore.fulfillmentStatus !== 'Restocked';
+    if (becameRefunded || becameRestocked) {
+      const loyaltyRes = await loyaltyStore.settleOrderCancelledOrReturned(updated, {
+        wasDelivered: existingBefore.status === 'Delivered',
+        reason: becameRefunded ? 'Order refunded' : 'Order cancelled / restocked',
+        actor: verified.name || verified.payload.sub || 'Admin',
+      });
+      if (loyaltyRes.storageReady && loyaltyRes.earnStatus) {
+        updated =
+          orderStore.applyLoyaltySnapshot(updated.orderId, {
+            loyaltyCustomerKey: loyaltyRes.customerKey,
+            loyaltyEarnStatus: loyaltyRes.earnStatus,
+            loyaltyRedeemStatus: loyaltyRes.redeemStatus,
+            loyaltyBalanceAfterOrder: loyaltyRes.balanceAfter,
+          }) ?? updated;
+      }
     }
 
     const syncRes = await orderStore.syncToGitHub(
@@ -2721,6 +3043,7 @@ export function registerApiRoutes(
       return;
     }
 
+    const wasDeliveredBefore = existing.status === 'Delivered';
     const applied = await orderStore.applyRedxWebhookUpdate(
       {
         trackingId: existing.redx.trackingId,
@@ -2734,9 +3057,41 @@ export function registerApiRoutes(
       }
     );
 
+    let trackedOrder = applied?.order ?? existing;
+    if (applied?.order) {
+      const redxStatus = applied.order.redx?.courierStatus;
+      if (applied.order.status === 'Delivered') {
+        const lRes = await loyaltyStore.settleOrderDelivered(applied.order, 'Courier Tracking');
+        if (lRes.storageReady && lRes.earnStatus) {
+          trackedOrder =
+            orderStore.applyLoyaltySnapshot(applied.order.orderId, {
+              loyaltyCustomerKey: lRes.customerKey,
+              loyaltyEarnStatus: lRes.earnStatus,
+              loyaltyRedeemStatus: lRes.redeemStatus,
+              loyaltyBalanceAfterOrder: lRes.balanceAfter,
+            }) ?? trackedOrder;
+        }
+      } else if (redxStatus === 'Returned' || redxStatus === 'Cancelled') {
+        const lRes = await loyaltyStore.settleOrderCancelledOrReturned(applied.order, {
+          wasDelivered: wasDeliveredBefore,
+          reason: `Courier status: ${redxStatus}`,
+          actor: 'Courier Tracking',
+        });
+        if (lRes.storageReady && lRes.earnStatus) {
+          trackedOrder =
+            orderStore.applyLoyaltySnapshot(applied.order.orderId, {
+              loyaltyCustomerKey: lRes.customerKey,
+              loyaltyEarnStatus: lRes.earnStatus,
+              loyaltyRedeemStatus: lRes.redeemStatus,
+              loyaltyBalanceAfterOrder: lRes.balanceAfter,
+            }) ?? trackedOrder;
+        }
+      }
+    }
+
     res.json({
       ok: true,
-      order: applied?.order ?? existing,
+      order: trackedOrder,
       tracking: trackResult,
     });
   });
@@ -2783,6 +3138,15 @@ export function registerApiRoutes(
       return;
     }
 
+    const matchedBeforePathao =
+      (verified.consignmentId
+        ? orderStore.findByConsignmentId(verified.consignmentId)
+        : null) ??
+      (verified.merchantOrderId
+        ? orderStore.findByOrderId(verified.merchantOrderId)
+        : null);
+    const wasDeliveredBeforePathao = matchedBeforePathao?.status === 'Delivered';
+
     const updated = await orderStore.applyPathaoWebhookUpdate(
       {
         consignmentId: verified.consignmentId,
@@ -2827,8 +3191,32 @@ export function registerApiRoutes(
       note: verified.note || updated.order.pathao?.courierStatusLabel || 'Order status synced.',
     });
 
+    const pathaoStatus = updated.order.pathao?.courierStatus;
     if (updated.order.status === 'Delivered') {
       reviewsStore.ensureInviteTokenForOrder(updated.order.orderId);
+      const lRes = await loyaltyStore.settleOrderDelivered(updated.order, 'Pathao Webhook');
+      if (lRes.storageReady && lRes.earnStatus) {
+        orderStore.applyLoyaltySnapshot(updated.order.orderId, {
+          loyaltyCustomerKey: lRes.customerKey,
+          loyaltyEarnStatus: lRes.earnStatus,
+          loyaltyRedeemStatus: lRes.redeemStatus,
+          loyaltyBalanceAfterOrder: lRes.balanceAfter,
+        });
+      }
+    } else if (pathaoStatus === 'Return' || pathaoStatus === 'Pickup_Cancelled') {
+      const lRes = await loyaltyStore.settleOrderCancelledOrReturned(updated.order, {
+        wasDelivered: wasDeliveredBeforePathao,
+        reason: `Courier status: ${pathaoStatus}`,
+        actor: 'Pathao Webhook',
+      });
+      if (lRes.storageReady && lRes.earnStatus) {
+        orderStore.applyLoyaltySnapshot(updated.order.orderId, {
+          loyaltyCustomerKey: lRes.customerKey,
+          loyaltyEarnStatus: lRes.earnStatus,
+          loyaltyRedeemStatus: lRes.redeemStatus,
+          loyaltyBalanceAfterOrder: lRes.balanceAfter,
+        });
+      }
     }
 
     res.status(200).json({
@@ -2875,6 +3263,11 @@ export function registerApiRoutes(
       return;
     }
 
+    const matchedBeforeRedx =
+      (verified.trackingId ? orderStore.findByRedxTrackingId(verified.trackingId) : null) ??
+      (verified.merchantOrderId ? orderStore.findByOrderId(verified.merchantOrderId) : null);
+    const wasDeliveredBeforeRedx = matchedBeforeRedx?.status === 'Delivered';
+
     const updated = await orderStore.applyRedxWebhookUpdate(
       {
         trackingId: verified.trackingId,
@@ -2919,8 +3312,32 @@ export function registerApiRoutes(
       note: verified.note || updated.order.redx?.courierStatusLabel || 'Order status synced.',
     });
 
+    const redxStatus = updated.order.redx?.courierStatus;
     if (updated.order.status === 'Delivered') {
       reviewsStore.ensureInviteTokenForOrder(updated.order.orderId);
+      const lRes = await loyaltyStore.settleOrderDelivered(updated.order, 'RedX Webhook');
+      if (lRes.storageReady && lRes.earnStatus) {
+        orderStore.applyLoyaltySnapshot(updated.order.orderId, {
+          loyaltyCustomerKey: lRes.customerKey,
+          loyaltyEarnStatus: lRes.earnStatus,
+          loyaltyRedeemStatus: lRes.redeemStatus,
+          loyaltyBalanceAfterOrder: lRes.balanceAfter,
+        });
+      }
+    } else if (redxStatus === 'Returned' || redxStatus === 'Cancelled') {
+      const lRes = await loyaltyStore.settleOrderCancelledOrReturned(updated.order, {
+        wasDelivered: wasDeliveredBeforeRedx,
+        reason: `Courier status: ${redxStatus}`,
+        actor: 'RedX Webhook',
+      });
+      if (lRes.storageReady && lRes.earnStatus) {
+        orderStore.applyLoyaltySnapshot(updated.order.orderId, {
+          loyaltyCustomerKey: lRes.customerKey,
+          loyaltyEarnStatus: lRes.earnStatus,
+          loyaltyRedeemStatus: lRes.redeemStatus,
+          loyaltyBalanceAfterOrder: lRes.balanceAfter,
+        });
+      }
     }
 
     res.status(200).json({

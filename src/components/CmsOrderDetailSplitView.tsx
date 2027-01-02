@@ -45,9 +45,13 @@ import {
   resolveOrderItemImage,
   resolveOrderPaymentStatus,
 } from '../data/ordersWorkflowLogic';
+import {
+  formatLoyaltyEarnStatusLabel,
+  formatPointsLabel,
+} from '../data/loyaltyLogic';
 import type { ShopProduct } from '../data/shopData';
 import { SELVO_EASE } from './CmsMotionPrimitives';
-import { ShippingLabelModal } from './CmsPrintableDocuments';
+import { OrderInvoiceModal, ShippingLabelModal } from './CmsPrintableDocuments';
 
 function OrderItemThumbnail({
   item,
@@ -189,6 +193,7 @@ export function CmsOrderDetailSplitView({
   const [phoneDraft, setPhoneDraft] = useState(order.phone ?? '');
   const [tagInput, setTagInput] = useState('');
   const [showLabelModal, setShowLabelModal] = useState(false);
+  const [showInvoiceModal, setShowInvoiceModal] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const paymentStatus = resolveOrderPaymentStatus(order);
@@ -322,6 +327,15 @@ export function CmsOrderDetailSplitView({
           >
             <Printer className="w-3.5 h-3.5" />
             <span>Print Label</span>
+          </button>
+          <button
+            type="button"
+            data-testid="order-detail-print-invoice-btn"
+            onClick={() => setShowInvoiceModal(true)}
+            className="h-8 px-3 rounded-[8px] border border-[#D4D4D4] bg-white hover:bg-[#FAFAFA] text-[12.5px] font-medium text-[#303030] inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>Print Invoice</span>
           </button>
           {!order.pathao?.consignmentId && !readOnly && (
             <button
@@ -689,9 +703,55 @@ export function CmsOrderDetailSplitView({
                 </span>
                 <span className="tabular-nums">{formatBdt(order.shipping)}</span>
               </div>
+              {(order.loyaltyPointsRedeemed ?? 0) > 0 && (
+                <div className="flex justify-between text-[#008060]">
+                  <span>
+                    Points redeemed (-{order.loyaltyPointsRedeemed}{' '}
+                    {order.loyaltyPointsRedeemed === 1 ? 'point' : 'points'})
+                  </span>
+                  <span className="tabular-nums">
+                    -{formatBdt(order.loyaltyDiscount ?? order.loyaltyPointsRedeemed ?? 0)}
+                  </span>
+                </div>
+              )}
               <div className="pt-2 border-t border-[#EFEFEF] flex justify-between font-semibold text-[#1A1A1A] text-[14px]">
                 <span>Total</span>
                 <span className="tabular-nums">{formatBdt(order.total)}</span>
+              </div>
+              <div
+                data-testid="admin-order-loyalty-summary"
+                className="pt-2 border-t border-[#EFEFEF] space-y-0.5 text-[12px] text-[#4A4A4A]"
+              >
+                <p>
+                  Points earned from this order:{' '}
+                  <span className="font-semibold text-[#1A1A1A] tabular-nums">
+                    +{Math.max(0, Math.floor(order.loyaltyPointsEarned ?? 0))}{' '}
+                    {(order.loyaltyPointsEarned ?? 0) === 1 ? 'point' : 'points'}
+                  </span>{' '}
+                  <span className="text-[#616161]">
+                    ({formatLoyaltyEarnStatusLabel(order.loyaltyEarnStatus)})
+                  </span>
+                </p>
+                {(order.loyaltyPointsRedeemed ?? 0) > 0 && (
+                  <p>
+                    Points redeemed:{' '}
+                    <span className="font-semibold text-[#008060] tabular-nums">
+                      -{order.loyaltyPointsRedeemed}{' '}
+                      {order.loyaltyPointsRedeemed === 1 ? 'point' : 'points'}
+                    </span>{' '}
+                    <span className="text-[#616161]">
+                      ({formatBdt(order.loyaltyDiscount ?? order.loyaltyPointsRedeemed ?? 0)} discount)
+                    </span>
+                  </p>
+                )}
+                {typeof order.loyaltyBalanceAfterOrder === 'number' && (
+                  <p>
+                    Total loyalty balance:{' '}
+                    <span className="font-semibold text-[#1A1A1A] tabular-nums">
+                      {formatPointsLabel(order.loyaltyBalanceAfterOrder)}
+                    </span>
+                  </p>
+                )}
               </div>
             </div>
 
@@ -1065,6 +1125,12 @@ export function CmsOrderDetailSplitView({
               activityNote: `Printed shipping label ${derivedLabel.labelId}.`,
             });
           }}
+        />
+      )}
+      {showInvoiceModal && (
+        <OrderInvoiceModal
+          order={order}
+          onClose={() => setShowInvoiceModal(false)}
         />
       )}
     </motion.div>

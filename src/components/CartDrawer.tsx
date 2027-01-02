@@ -3,8 +3,10 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  Gift,
   Minus,
   Plus,
+  Printer,
   ShoppingBag,
   Tag,
   Trash2,
@@ -45,6 +47,15 @@ import {
 } from '../data/promotionsLogic';
 import { type CartDrawerSeoStep, buildProductImageAlt } from '../data/pageSeo';
 import { normalizeOptionText } from '../data/cmsData';
+import {
+  type LoyaltyBalanceSummary,
+  calculateLoyaltyEarnPoints,
+  calculateMaxRedeemablePoints,
+  formatLoyaltyEarnStatusLabel,
+  formatPointsLabel,
+  sanitizeRedeemPointsInput,
+} from '../data/loyaltyLogic';
+import { OrderInvoiceModal } from './CmsPrintableDocuments';
 import { OrderStatusTrackerCard } from './OrderStatusTrackerCard';
 
 interface CartDrawerProps {
@@ -53,6 +64,9 @@ interface CartDrawerProps {
   products?: readonly ShopProduct[];
   shippingSettings?: ShippingLabelSettings;
   initialContact?: Partial<CheckoutFormValues>;
+  customerToken?: string | null;
+  customerLoyalty?: LoyaltyBalanceSummary | null;
+  onRefreshLoyalty?: () => Promise<void> | void;
   promotions?: PromotionsConfig;
   existingOrders?: readonly CustomerOrderRecord[];
   onClose: () => void;
@@ -104,6 +118,9 @@ export function CartDrawer({
   products,
   shippingSettings,
   initialContact,
+  customerToken,
+  customerLoyalty,
+  onRefreshLoyalty,
   promotions,
   existingOrders = [],
   onClose,
@@ -187,6 +204,8 @@ export function CartDrawer({
   } | null>(null);
   const [couponStatusError, setCouponStatusError] = useState<string | null>(null);
   const [isCheckingCoupon, setIsCheckingCoupon] = useState(false);
+  const [redeemPointsInput, setRedeemPointsInput] = useState('');
+  const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
 
   const effectiveShippingSettings = shippingSettings ?? DEFAULT_SHIPPING_SETTINGS;
   const zoneShipping = resolveZoneShippingFee(formValues.city, effectiveShippingSettings);
@@ -243,6 +262,32 @@ export function CartDrawer({
     existingOrders,
     serverUsageOverride: couponServerUsage,
   });
+
+  const netProductSubtotalBeforeLoyalty = Math.max(
+    0,
+    summary.subtotal - (summary.couponDiscount || 0)
+  );
+  const availableLoyaltyPoints = customerToken
+    ? Math.max(0, Math.floor(customerLoyalty?.availablePoints ?? 0))
+    : 0;
+  const maxRedeemablePoints =
+    customerToken && customerLoyalty?.storageReady !== false
+      ? calculateMaxRedeemablePoints({
+          availablePoints: availableLoyaltyPoints,
+          productSubtotalAfterDiscounts: netProductSubtotalBeforeLoyalty,
+        })
+      : 0;
+  const appliedRedeemPoints =
+    customerToken && customerLoyalty?.storageReady !== false
+      ? sanitizeRedeemPointsInput(redeemPointsInput, maxRedeemablePoints)
+      : 0;
+  const loyaltyDiscount = appliedRedeemPoints;
+  const netProductPaidAfterLoyalty = Math.max(
+    0,
+    netProductSubtotalBeforeLoyalty - loyaltyDiscount
+  );
+  const estimatedPointsEarned = calculateLoyaltyEarnPoints(netProductPaidAfterLoyalty);
+  const displayedGrandTotal = Math.max(0, summary.total - loyaltyDiscount);
 
   useEffect(() => {
     if (!isOpen || !initialContact) return;
@@ -579,24 +624,35 @@ export function CartDrawer({
       zonesAbortRef.current?.abort();
       areasAbortRef.current?.abort();
       priceAbortRef.current?.abort();
+      setInvoiceModalOpen(false);
       // Reset back to cart step if reopening after confirmation
       if (step === 'confirmed') {
         const t = setTimeout(() => {
           setStep('cart');
           setConfirmation(null);
           setLiveTrackedOrder(null);
+          setRedeemPointsInput('');
           pendingRequestIdRef.current = null;
         }, 250);
         return () => clearTimeout(t);
       }
       return;
     }
+    if (customerToken && onRefreshLoyalty) {
+      void onRefreshLoyalty();
+    }
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (invoiceModalOpen) {
+          setInvoiceModalOpen(false);
+          return;
+        }
+        onClose();
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, step, onClose]);
+  }, [isOpen, step, onClose, customerToken, onRefreshLoyalty, invoiceModalOpen]);
 
   useEffect(() => {
     return () => {
@@ -930,7 +986,8 @@ export function CartDrawer({
       shipping: summary.shipping,
       shippingSource: activeShippingSource,
       shippingWeightKg: cartWeightKg,
-      total: summary.total,
+      total: displayedGrandTotal,
+      ...(appliedRedeemPoints > 0 ? { redeemPoints: appliedRedeemPoints } : {}),
       ...(summary.appliedCouponCode && summary.couponDiscount > 0
         ? {
             couponCode: summary.appliedCouponCode,
@@ -972,6 +1029,12 @@ export function CartDrawer({
         subtotal: serverOrder.subtotal,
         shipping: serverOrder.shipping,
         total: serverOrder.total,
+        loyaltyPointsEarned: serverOrder.loyaltyPointsEarned,
+        loyaltyPointsRedeemed: serverOrder.loyaltyPointsRedeemed,
+        loyaltyDiscount: serverOrder.loyaltyDiscount,
+        loyaltyEarnStatus: serverOrder.loyaltyEarnStatus,
+        loyaltyRedeemStatus: serverOrder.loyaltyRedeemStatus,
+        loyaltyBalanceAfterOrder: serverOrder.loyaltyBalanceAfterOrder,
         items: displayItems,
       };
       pendingRequestIdRef.current = null;
@@ -979,6 +1042,7 @@ export function CartDrawer({
       setLiveTrackedOrder(serverOrder);
       resetValidationState();
       handleRemoveCoupon();
+      setRedeemPointsInput('');
       onClearCart();
       setStep('confirmed');
     } catch {
@@ -1217,6 +1281,22 @@ export function CartDrawer({
                           <span>-{formatTakaPrice(confirmation.couponDiscount ?? 0)}</span>
                         </div>
                       )}
+                      {(confirmation.loyaltyPointsRedeemed ?? 0) > 0 && (
+                        <div
+                          data-testid="confirm-loyalty-redeemed"
+                          className="flex items-center justify-between text-[#008060] font-medium"
+                        >
+                          <span>
+                            Points redeemed: -{confirmation.loyaltyPointsRedeemed}{' '}
+                            {confirmation.loyaltyPointsRedeemed === 1 ? 'point' : 'points'} (
+                            {formatTakaPrice(confirmation.loyaltyDiscount ?? confirmation.loyaltyPointsRedeemed ?? 0)}{' '}
+                            discount)
+                          </span>
+                          <span>
+                            -{formatTakaPrice(confirmation.loyaltyDiscount ?? confirmation.loyaltyPointsRedeemed ?? 0)}
+                          </span>
+                        </div>
+                      )}
                       <div className="flex items-center justify-between text-[#0A0A0A]/75">
                         <span>Delivery ({resolveZoneShippingFee(confirmation.city, effectiveShippingSettings).zoneLabel})</span>
                         <span>
@@ -1232,6 +1312,42 @@ export function CartDrawer({
                             : 'Total Paid (Card)'}
                         </span>
                         <span>{formatTakaPrice(confirmation.total)}</span>
+                      </div>
+                      <div
+                        data-testid="confirm-loyalty-summary"
+                        className="mt-2.5 pt-2.5 border-t border-black/10 space-y-1 text-[12px] text-[#0A0A0A]/80"
+                      >
+                        <p>
+                          Points earned from this order:{' '}
+                          <span className="font-semibold text-[#0A0A0A]">
+                            +{Math.max(0, Math.floor(confirmedOrderRecord.loyaltyPointsEarned ?? confirmation.loyaltyPointsEarned ?? 0))}{' '}
+                            {(confirmedOrderRecord.loyaltyPointsEarned ?? confirmation.loyaltyPointsEarned ?? 0) === 1 ? 'point' : 'points'}
+                          </span>{' '}
+                          <span className="text-[#0A0A0A]/60">
+                            ({formatLoyaltyEarnStatusLabel(confirmedOrderRecord.loyaltyEarnStatus ?? confirmation.loyaltyEarnStatus)})
+                          </span>
+                        </p>
+                        {typeof (confirmedOrderRecord.loyaltyBalanceAfterOrder ?? confirmation.loyaltyBalanceAfterOrder) === 'number' && (
+                          <p>
+                            Total loyalty balance:{' '}
+                            <span className="font-semibold text-[#0A0A0A]">
+                              {formatPointsLabel(
+                                (confirmedOrderRecord.loyaltyBalanceAfterOrder ?? confirmation.loyaltyBalanceAfterOrder) as number
+                              )}
+                            </span>
+                          </p>
+                        )}
+                      </div>
+                      <div className="pt-2">
+                        <button
+                          type="button"
+                          data-testid="checkout-confirm-print-invoice"
+                          onClick={() => setInvoiceModalOpen(true)}
+                          className="w-full h-9 px-3.5 rounded-xl border border-black/15 bg-[#F4F6F8] hover:bg-[#FFFE54] text-[#0A0A0A] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>Print Invoice</span>
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -1969,6 +2085,88 @@ export function CartDrawer({
                     )}
                   </div>
 
+                  {/* Loyalty Points Redemption */}
+                  {step === 'checkout' && (
+                    <div
+                      data-testid="checkout-loyalty-box"
+                      className="rounded-xl bg-white border border-black/10 p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[12px]">
+                        <span className="inline-flex items-center gap-1.5 font-medium text-[#0A0A0A]">
+                          <Gift className="w-3.5 h-3.5" />
+                          <span>Loyalty Points</span>
+                        </span>
+                        {customerToken && customerLoyalty?.storageReady !== false ? (
+                          <span className="text-[#0A0A0A]/70 tabular-nums">
+                            Available: {formatPointsLabel(availableLoyaltyPoints)} ({formatTakaPrice(availableLoyaltyPoints)})
+                          </span>
+                        ) : !customerToken ? (
+                          onOpenCustomerPortal && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onClose();
+                                onOpenCustomerPortal();
+                              }}
+                              className="text-[12px] font-medium text-[#01233E] underline underline-offset-2 cursor-pointer"
+                            >
+                              Sign in to redeem
+                            </button>
+                          )
+                        ) : (
+                          <span className="text-[#0A0A0A]/55">Temporarily unavailable</span>
+                        )}
+                      </div>
+
+                      {customerToken && customerLoyalty?.storageReady !== false && (
+                        maxRedeemablePoints > 0 ? (
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="number"
+                              min={0}
+                              max={maxRedeemablePoints}
+                              step={1}
+                              data-testid="checkout-loyalty-redeem-input"
+                              placeholder={`0 – ${maxRedeemablePoints}`}
+                              value={redeemPointsInput}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                if (raw === '') {
+                                  setRedeemPointsInput('');
+                                  return;
+                                }
+                                const clamped = sanitizeRedeemPointsInput(raw, maxRedeemablePoints);
+                                setRedeemPointsInput(String(clamped));
+                              }}
+                              className="flex-1 h-9 px-3 rounded-xl bg-white border border-black/15 text-[13px] font-medium text-[#0A0A0A] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#01233E]"
+                            />
+                            <button
+                              type="button"
+                              data-testid="checkout-loyalty-use-max"
+                              onClick={() => setRedeemPointsInput(String(maxRedeemablePoints))}
+                              className="h-9 px-3 rounded-xl border border-black/15 bg-[#F4F6F8] hover:bg-[#FFFE54] text-[12px] font-medium text-[#0A0A0A] cursor-pointer shrink-0"
+                            >
+                              Use max
+                            </button>
+                            {appliedRedeemPoints > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setRedeemPointsInput('')}
+                                className="h-9 px-2.5 rounded-xl border border-black/15 bg-white hover:bg-black/5 text-[12px] font-medium text-[#0A0A0A]/75 cursor-pointer shrink-0"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="text-[11.5px] text-[#0A0A0A]/60">
+                            No points available to redeem on this order yet. 1 point = ৳1 discount.
+                          </p>
+                        )
+                      )}
+                    </div>
+                  )}
+
                   <div className="space-y-1.5 text-[14px] tabular-nums">
                     <div className="flex items-center justify-between text-[#0A0A0A]/75">
                       <span>Subtotal</span>
@@ -1987,6 +2185,17 @@ export function CartDrawer({
                       >
                         <span>Coupon (Code: {summary.appliedCouponCode})</span>
                         <span>- {formatTakaPrice(summary.couponDiscount)}</span>
+                      </div>
+                    )}
+                    {appliedRedeemPoints > 0 && (
+                      <div
+                        data-testid="cart-loyalty-discount-row"
+                        className="flex items-center justify-between text-[#008060] font-medium"
+                      >
+                        <span>
+                          Points redeemed (-{appliedRedeemPoints} {appliedRedeemPoints === 1 ? 'pt' : 'pts'})
+                        </span>
+                        <span>- {formatTakaPrice(loyaltyDiscount)}</span>
                       </div>
                     )}
                     <div className="flex items-center justify-between text-[#0A0A0A]/75">
@@ -2036,9 +2245,18 @@ export function CartDrawer({
                       >
                         {step === 'checkout' && (!isDeliveryReady || isPriceCalculating)
                           ? 'Pending (excl. delivery)'
-                          : formatTakaPrice(summary.total)}
+                          : formatTakaPrice(displayedGrandTotal)}
                       </span>
                     </div>
+                    {step === 'checkout' && (
+                      <p
+                        data-testid="checkout-loyalty-earn-preview"
+                        className="text-[11.5px] text-[#0A0A0A]/65 text-right"
+                      >
+                        Points earned from this order: +{estimatedPointsEarned}{' '}
+                        {estimatedPointsEarned === 1 ? 'point' : 'points'} (pending until delivered)
+                      </p>
+                    )}
                   </div>
 
                   {step === 'cart' ? (
@@ -2086,7 +2304,7 @@ export function CartDrawer({
                             : isPriceCalculating
                             ? 'Calculating delivery...'
                             : isDeliveryReady
-                            ? `Complete Order · ${formatTakaPrice(summary.total)}`
+                            ? `Complete Order · ${formatTakaPrice(displayedGrandTotal)}`
                             : locationMode === 'pathao'
                             ? formValues.cityId
                               ? 'Select zone to complete order'
@@ -2109,6 +2327,13 @@ export function CartDrawer({
               )
             )}
           </motion.aside>
+          {invoiceModalOpen && confirmedOrderRecord && (
+            <OrderInvoiceModal
+              order={confirmedOrderRecord}
+              fallbackLoyaltyBalance={customerLoyalty?.availablePoints}
+              onClose={() => setInvoiceModalOpen(false)}
+            />
+          )}
         </div>
       )}
     </AnimatePresence>

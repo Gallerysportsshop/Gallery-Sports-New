@@ -4,6 +4,10 @@ import { Printer, X } from 'lucide-react';
 import type { CustomerOrderRecord } from '../data/orderStatusCore';
 import { normalizeOrderId } from '../data/orderStatusCore';
 import {
+  formatLoyaltyEarnStatusLabel,
+  formatPointsLabel,
+} from '../data/loyaltyLogic';
+import {
   type ShippingLabelRow,
   type ShippingLabelSettings,
   DEFAULT_SHIPPING_SETTINGS,
@@ -494,6 +498,351 @@ export function PackingSlipsModal({
           >
             <Printer className="w-3.5 h-3.5" />
             <span>Print All Packing Slips</span>
+          </button>
+        </div>
+      </motion.div>
+    </div>
+  );
+}
+
+export interface OrderInvoiceModalProps {
+  order: CustomerOrderRecord;
+  senderName?: string;
+  senderAddress?: string;
+  senderPhone?: string;
+  fallbackLoyaltyBalance?: number;
+  onClose: () => void;
+}
+
+export function OrderInvoiceModal({
+  order,
+  senderName = 'Gallery Sports® Bangladesh',
+  senderAddress = 'Merul Badda Fulfillment Hub, Dhaka 1212',
+  senderPhone = '+880 1753-557125',
+  fallbackLoyaltyBalance,
+  onClose,
+}: OrderInvoiceModalProps) {
+  const prefersReducedMotion = Boolean(useReducedMotion());
+  const oid = normalizeOrderId(order.orderId);
+  const promoVal = Math.max(0, Number(order.couponDiscount ?? order.discountAmount) || 0);
+  const loyaltyRedeemed = Math.max(0, Math.floor(Number(order.loyaltyPointsRedeemed) || 0));
+  const loyaltyDiscount = Math.max(
+    0,
+    Number(order.loyaltyDiscount ?? loyaltyRedeemed) || 0
+  );
+  const loyaltyEarned = Math.max(0, Math.floor(Number(order.loyaltyPointsEarned) || 0));
+  const earnStatusLabel = formatLoyaltyEarnStatusLabel(order.loyaltyEarnStatus);
+  const totalLoyaltyBalance =
+    typeof order.loyaltyBalanceAfterOrder === 'number' &&
+    Number.isFinite(order.loyaltyBalanceAfterOrder)
+      ? Math.max(0, Math.floor(order.loyaltyBalanceAfterOrder))
+      : typeof fallbackLoyaltyBalance === 'number' && Number.isFinite(fallbackLoyaltyBalance)
+      ? Math.max(0, Math.floor(fallbackLoyaltyBalance))
+      : undefined;
+  const paymentLabel =
+    order.paymentMethod === 'cod'
+      ? `Cash on Delivery (${resolveOrderPaymentStatus(order)})`
+      : `Card (${resolveOrderPaymentStatus(order)})`;
+
+  const handlePrintInvoice = () => {
+    const itemRows = order.items
+      .map((item) => {
+        const subItems =
+          item.bundleItems && item.bundleItems.length > 0
+            ? `<div style="font-size:11px;color:#555;margin-top:2px;">${item.bundleItems
+                .map(
+                  (c) =>
+                    `• ${c.quantity * item.quantity}× ${escapeHtml(c.name)} (${escapeHtml(c.variant)})`
+                )
+                .join('<br/>')}</div>`
+            : '';
+        return `<tr>
+          <td style="padding:8px 0;border-bottom:1px solid #eee;">${escapeHtml(item.name)} <span style="color:#666;">(${escapeHtml(item.variant)})</span>${subItems}</td>
+          <td style="padding:8px 0;border-bottom:1px solid #eee;text-align:right;">${item.quantity}</td>
+          <td style="padding:8px 0;border-bottom:1px solid #eee;text-align:right;">${escapeHtml(formatBdt(item.price))}</td>
+          <td style="padding:8px 0;border-bottom:1px solid #eee;text-align:right;font-weight:600;">${escapeHtml(formatBdt(item.price * item.quantity))}</td>
+        </tr>`;
+      })
+      .join('');
+
+    const loyaltyRedeemRow =
+      loyaltyRedeemed > 0
+        ? `<div class="sum-row" style="color:#008060;"><span>Points redeemed: -${loyaltyRedeemed} ${loyaltyRedeemed === 1 ? 'point' : 'points'} (${escapeHtml(formatBdt(loyaltyDiscount))} discount)</span><span>-${escapeHtml(formatBdt(loyaltyDiscount))}</span></div>`
+        : '';
+
+    const loyaltyBalanceRow =
+      totalLoyaltyBalance !== undefined
+        ? `<div><strong>Total loyalty balance: ${escapeHtml(formatPointsLabel(totalLoyaltyBalance))}</strong></div>`
+        : '';
+
+    const html = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Invoice #${escapeHtml(oid)} - ${escapeHtml(senderName)}</title>
+<style>
+  @page { size: A4; margin: 14mm; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #111; margin: 0; padding: 0; }
+  .sheet { max-width: 680px; margin: 0 auto; border: 1px solid #d4d4d4; padding: 24px; border-radius: 10px; }
+  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; border-bottom: 1px solid #e5e5e5; padding-bottom: 14px; }
+  .muted { color: #555; font-size: 12px; line-height: 1.45; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 14px; }
+  th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #666; padding-bottom: 8px; border-bottom: 1.5px solid #111; }
+  .sum { margin-top: 14px; margin-left: auto; max-width: 340px; font-size: 13px; }
+  .sum-row { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+  .total-row { border-top: 1.5px solid #111; margin-top: 6px; padding-top: 8px; font-size: 15px; font-weight: 700; }
+  .loyalty-box { margin-top: 18px; padding: 12px 14px; border: 1px solid #e3e3e3; border-radius: 8px; background: #fafafa; font-size: 12.5px; line-height: 1.6; }
+</style>
+</head>
+<body>
+  <div class="sheet">
+    <div class="top">
+      <div>
+        <div style="font-size:18px;font-weight:800;">${escapeHtml(senderName)}</div>
+        <div class="muted">${escapeHtml(senderAddress)}</div>
+        <div class="muted">Tel: ${escapeHtml(senderPhone)}</div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-size:16px;font-weight:700;">INVOICE</div>
+        <div class="muted">Order #${escapeHtml(oid)}</div>
+        <div class="muted">${escapeHtml(order.placedAt)}</div>
+      </div>
+    </div>
+
+    <div style="display:flex;justify-content:space-between;gap:16px;margin-top:14px;font-size:12.5px;">
+      <div>
+        <div style="font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:#666;font-weight:700;">Bill / Ship To</div>
+        <div style="font-weight:700;margin-top:2px;">${escapeHtml(order.customerName)}</div>
+        ${order.phone ? `<div>${escapeHtml(order.phone)}</div>` : ''}
+        ${order.email ? `<div>${escapeHtml(order.email)}</div>` : ''}
+        <div>${escapeHtml(order.address)}${order.city ? `, ${escapeHtml(order.city)}` : ''}</div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:#666;font-weight:700;">Payment & Status</div>
+        <div style="margin-top:2px;font-weight:600;">${escapeHtml(paymentLabel)}</div>
+        <div class="muted">Order Status: ${escapeHtml(order.status)}</div>
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Item</th>
+          <th style="text-align:right;">Qty</th>
+          <th style="text-align:right;">Unit</th>
+          <th style="text-align:right;">Amount</th>
+        </tr>
+      </thead>
+      <tbody>${itemRows}</tbody>
+    </table>
+
+    <div class="sum">
+      <div class="sum-row"><span>Subtotal</span><span>${escapeHtml(formatBdt(order.subtotal))}</span></div>
+      ${
+        promoVal > 0
+          ? `<div class="sum-row" style="color:#008060;"><span>Discount ${
+              order.couponCode ? `(${escapeHtml(order.couponCode)})` : ''
+            }</span><span>-${escapeHtml(formatBdt(promoVal))}</span></div>`
+          : ''
+      }
+      ${loyaltyRedeemRow}
+      <div class="sum-row"><span>Delivery</span><span>${
+        order.shipping === 0 ? 'FREE' : escapeHtml(formatBdt(order.shipping))
+      }</span></div>
+      <div class="sum-row total-row"><span>Total</span><span>${escapeHtml(formatBdt(order.total))}</span></div>
+    </div>
+
+    <div class="loyalty-box">
+      <div>Points earned from this order: <strong>+${loyaltyEarned} ${loyaltyEarned === 1 ? 'point' : 'points'}</strong> (${escapeHtml(earnStatusLabel)})</div>
+      ${
+        loyaltyRedeemed > 0
+          ? `<div>Points redeemed: <strong>-${loyaltyRedeemed} ${loyaltyRedeemed === 1 ? 'point' : 'points'}</strong> (${escapeHtml(formatBdt(loyaltyDiscount))} discount)</div>`
+          : ''
+      }
+      ${loyaltyBalanceRow}
+    </div>
+  </div>
+</body>
+</html>`;
+
+    triggerIframePrint(html);
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Invoice for order #${oid}`}
+      data-testid="order-invoice-modal"
+      className="fixed inset-0 z-[90] bg-black/50 flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <motion.div
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 12, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 8 }}
+        transition={{ duration: 0.2, ease: SELVO_EASE }}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-[660px] max-h-[88vh] flex flex-col rounded-[14px] border border-[#E3E3E3] bg-white text-[#1A1A1A] shadow-[0_24px_60px_rgba(0,0,0,0.25)] overflow-hidden"
+      >
+        <div className="px-5 py-3.5 border-b border-[#EAEAEA] flex items-center justify-between gap-3">
+          <div>
+            <h2 className="text-[15px] font-semibold text-[#1A1A1A]">
+              Invoice · Order #{oid}
+            </h2>
+            <p className="text-[12px] text-[#616161]">
+              {order.placedAt} · {order.status}
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Close invoice modal"
+            onClick={onClose}
+            className="w-8 h-8 rounded-[8px] hover:bg-[#F5F5F5] flex items-center justify-center text-[#616161] cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 overflow-y-auto bg-[#F7F7F7]">
+          <div className="rounded-[10px] border border-[#E3E3E3] bg-white p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[#EAEAEA]">
+              <div>
+                <p className="text-[15px] font-bold text-[#1A1A1A]">{senderName}</p>
+                <p className="text-[12px] text-[#616161]">{senderAddress}</p>
+                <p className="text-[12px] text-[#616161]">Tel: {senderPhone}</p>
+              </div>
+              <div className="text-right">
+                <p className="text-[14px] font-bold tracking-wide text-[#1A1A1A]">INVOICE</p>
+                <p className="text-[12px] text-[#616161]">Order #{oid}</p>
+                <p className="text-[12px] text-[#616161]">{order.placedAt}</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12.5px]">
+              <div>
+                <p className="text-[10.5px] uppercase tracking-[0.06em] font-semibold text-[#616161]">
+                  Customer
+                </p>
+                <p className="font-semibold text-[#1A1A1A] mt-0.5">{order.customerName}</p>
+                {order.phone && <p className="text-[#4A4A4A]">{order.phone}</p>}
+                {order.email && <p className="text-[#4A4A4A]">{order.email}</p>}
+                <p className="text-[#4A4A4A]">
+                  {order.address}
+                  {order.city ? `, ${order.city}` : ''}
+                </p>
+              </div>
+              <div className="sm:text-right">
+                <p className="text-[10.5px] uppercase tracking-[0.06em] font-semibold text-[#616161]">
+                  Payment
+                </p>
+                <p className="font-semibold text-[#1A1A1A] mt-0.5">{paymentLabel}</p>
+                <p className="text-[#616161]">Status: {order.status}</p>
+              </div>
+            </div>
+
+            <div className="border-t border-[#EAEAEA] pt-3 space-y-2">
+              {order.items.map((item) => (
+                <div
+                  key={`${oid}-${item.key}`}
+                  className="flex items-start justify-between gap-3 text-[13px]"
+                >
+                  <div className="min-w-0">
+                    <p className="font-medium text-[#1A1A1A]">
+                      {item.quantity} × {item.name}
+                    </p>
+                    <p className="text-[11.5px] text-[#616161]">{item.variant}</p>
+                  </div>
+                  <span className="font-medium text-[#1A1A1A] tabular-nums shrink-0">
+                    {formatBdt(item.price * item.quantity)}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="border-t border-[#EAEAEA] pt-3 space-y-1.5 text-[13px] tabular-nums">
+              <div className="flex items-center justify-between text-[#4A4A4A]">
+                <span>Subtotal</span>
+                <span>{formatBdt(order.subtotal)}</span>
+              </div>
+              {promoVal > 0 && (
+                <div className="flex items-center justify-between text-[#008060] font-medium">
+                  <span>
+                    Discount {order.couponCode ? `(Code: ${order.couponCode})` : ''}
+                  </span>
+                  <span>-{formatBdt(promoVal)}</span>
+                </div>
+              )}
+              {loyaltyRedeemed > 0 && (
+                <div
+                  data-testid="invoice-loyalty-redeemed"
+                  className="flex items-center justify-between text-[#008060] font-medium"
+                >
+                  <span>
+                    Points redeemed: -{loyaltyRedeemed}{' '}
+                    {loyaltyRedeemed === 1 ? 'point' : 'points'} ({formatBdt(loyaltyDiscount)} discount)
+                  </span>
+                  <span>-{formatBdt(loyaltyDiscount)}</span>
+                </div>
+              )}
+              <div className="flex items-center justify-between text-[#4A4A4A]">
+                <span>Delivery</span>
+                <span>{order.shipping === 0 ? 'FREE' : formatBdt(order.shipping)}</span>
+              </div>
+              <div className="pt-2 border-t border-[#EAEAEA] flex items-center justify-between text-[15px] font-bold text-[#1A1A1A]">
+                <span>Total</span>
+                <span>{formatBdt(order.total)}</span>
+              </div>
+            </div>
+
+            <div
+              data-testid="invoice-loyalty-summary"
+              className="rounded-[8px] border border-[#E3E3E3] bg-[#FAFAFA] px-3.5 py-3 space-y-1 text-[12.5px] text-[#303030]"
+            >
+              <p data-testid="invoice-loyalty-earned">
+                Points earned from this order:{' '}
+                <strong className="text-[#1A1A1A] tabular-nums">
+                  +{loyaltyEarned} {loyaltyEarned === 1 ? 'point' : 'points'}
+                </strong>{' '}
+                <span className="text-[#616161]">({earnStatusLabel})</span>
+              </p>
+              {loyaltyRedeemed > 0 && (
+                <p>
+                  Points redeemed:{' '}
+                  <strong className="text-[#008060] tabular-nums">
+                    -{loyaltyRedeemed} {loyaltyRedeemed === 1 ? 'point' : 'points'}
+                  </strong>{' '}
+                  <span className="text-[#616161]">({formatBdt(loyaltyDiscount)} discount)</span>
+                </p>
+              )}
+              {totalLoyaltyBalance !== undefined && (
+                <p data-testid="invoice-loyalty-balance">
+                  Total loyalty balance:{' '}
+                  <strong className="text-[#1A1A1A] tabular-nums">
+                    {formatPointsLabel(totalLoyaltyBalance)}
+                  </strong>
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="px-5 py-3.5 border-t border-[#EAEAEA] bg-white flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-9 px-3.5 rounded-[8px] border border-[#D4D4D4] bg-white text-[13px] font-medium text-[#303030] cursor-pointer"
+          >
+            Close
+          </button>
+          <button
+            type="button"
+            data-testid="print-order-invoice-btn"
+            onClick={handlePrintInvoice}
+            className="h-9 px-4 rounded-[8px] bg-[#1A1A1A] hover:bg-[#303030] text-white text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>Print Invoice</span>
           </button>
         </div>
       </motion.div>

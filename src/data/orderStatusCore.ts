@@ -57,6 +57,13 @@ export interface CoreOrderConfirmation {
   couponCode?: string;
   couponDiscount?: number;
   clientRequestId?: string;
+  redeemPoints?: number;
+  loyaltyPointsEarned?: number;
+  loyaltyPointsRedeemed?: number;
+  loyaltyDiscount?: number;
+  loyaltyEarnStatus?: 'pending' | 'credited' | 'voided' | 'reversed';
+  loyaltyRedeemStatus?: 'none' | 'reserved' | 'restored' | 'consumed';
+  loyaltyBalanceAfterOrder?: number;
 }
 
 export type ShippingFeeSource = 'pathao-api' | 'fallback';
@@ -200,6 +207,7 @@ export interface CustomerOrderRecord extends CoreOrderConfirmation {
   archived?: boolean;
   labelInfo?: OrderLabelInfo;
   activityLog?: OrderActivityEntry[];
+  loyaltyCustomerKey?: string;
 }
 
 export function formatOrderDayLabel(date: Date): string {

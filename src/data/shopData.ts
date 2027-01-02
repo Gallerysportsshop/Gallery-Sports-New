@@ -148,6 +148,13 @@ export interface OrderConfirmation {
   discountAmount?: number;
   discountLabel?: string;
   clientRequestId?: string;
+  redeemPoints?: number;
+  loyaltyPointsEarned?: number;
+  loyaltyPointsRedeemed?: number;
+  loyaltyDiscount?: number;
+  loyaltyEarnStatus?: 'pending' | 'credited' | 'voided' | 'reversed';
+  loyaltyRedeemStatus?: 'none' | 'reserved' | 'restored' | 'consumed';
+  loyaltyBalanceAfterOrder?: number;
   channel?: 'Online Store' | 'WhatsApp' | 'Facebook' | 'Phone Call';
   paymentStatus?: 'Paid' | 'Pending' | 'Refunded';
   fulfillmentStatus?: 'Unfulfilled' | 'Fulfilled' | 'Partial' | 'Restocked';
