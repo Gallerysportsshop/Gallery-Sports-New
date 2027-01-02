@@ -97,14 +97,21 @@ export const ORDERS_DB: CustomerOrderRecord[] = [
       "Delivered": "Jan 2 Saturday"
     },
     "estimatedDelivery": "Jan 4 Monday",
-    "updatedAt": "2027-01-02T09:21:14.054Z",
+    "updatedAt": "2027-01-02T09:21:23.002Z",
     "channel": "Online Store",
-    "paymentStatus": "Pending",
+    "paymentStatus": "Paid",
     "fulfillmentStatus": "Unfulfilled",
     "deliveryMethod": "Pathao Express",
     "notes": "TEST ORDER - DO NOT DISPATCH",
     "clientRequestId": "chk_804478dda4b746e198220092154c5bfa",
     "activityLog": [
+      {
+        "id": "act-1798881683002-yyf9",
+        "timestamp": "2027-01-02T09:21:23.002Z",
+        "actor": "Studio Admin",
+        "message": "Payment verified & marked Paid.",
+        "tone": "neutral"
+      },
       {
         "id": "created-GS-TCSME",
         "timestamp": "2027-01-02T09:18:38.184Z",
