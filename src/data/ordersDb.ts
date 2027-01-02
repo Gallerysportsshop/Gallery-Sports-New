@@ -104,7 +104,7 @@ export const ORDERS_DB: CustomerOrderRecord[] = [
       "Delivered": "Jan 2 Saturday"
     },
     "estimatedDelivery": "Jan 4 Monday",
-    "updatedAt": "2027-01-02T09:21:23.002Z",
+    "updatedAt": "2027-01-02T09:23:14.008Z",
     "channel": "Online Store",
     "paymentStatus": "Paid",
     "fulfillmentStatus": "Unfulfilled",
@@ -112,6 +112,13 @@ export const ORDERS_DB: CustomerOrderRecord[] = [
     "notes": "TEST ORDER - DO NOT DISPATCH",
     "clientRequestId": "chk_804478dda4b746e198220092154c5bfa",
     "activityLog": [
+      {
+        "id": "act-1798881794008-hwew",
+        "timestamp": "2027-01-02T09:23:14.008Z",
+        "actor": "Studio Admin",
+        "message": "Order archived",
+        "tone": "neutral"
+      },
       {
         "id": "act-1798881683002-yyf9",
         "timestamp": "2027-01-02T09:21:23.002Z",
@@ -141,6 +148,7 @@ export const ORDERS_DB: CustomerOrderRecord[] = [
       "whatsappUrl": "https://wa.me/8801753557125?text=Order%20Received%20%E2%80%94%20Gallery%20Sports%20%E2%9C%85%0A%0AHi%20TEST%2C%20your%20order%20%23GS-TCSME%20has%20been%20confirmed%20by%20our%20team!%0A%0AOrder%20Summary%3A%0A%E2%80%A2%201x%20Naruto%20Shippuden%20UNO%20Card%20Game%20(Collector%20Edition)%20(Special%20Edition)%0ATotal%20Amount%3A%20%E0%A7%B3260%0ADelivery%20Address%3A%20Merul%20Badda%2C%20Dhaka%201212%2C%20Dhaka%0AEstimated%20Delivery%3A%20Jan%204%20Monday%0A%0AWe%20are%20preparing%20your%20items%20now.%20Track%20live%20updates%20anytime%20in%20the%20Gallery%20Sports%20Customer%20Portal.",
       "sentAt": "2027-01-02T09:21:14.054Z",
       "note": "WhatsApp Cloud API credentials are not configured on the server; generated pre-filled WhatsApp Business dispatch link."
-    }
+    },
+    "archived": true
   }
 ];
