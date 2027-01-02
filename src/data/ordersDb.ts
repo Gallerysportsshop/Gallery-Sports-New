@@ -35,13 +35,20 @@ export const ORDERS_DB: CustomerOrderRecord[] = [
       "Delivered": "Jan 4 Monday"
     },
     "estimatedDelivery": "Jan 4 Monday",
-    "updatedAt": "2027-01-02T09:20:01.702Z",
+    "updatedAt": "2027-01-02T09:22:52.113Z",
     "channel": "WhatsApp",
     "paymentStatus": "Pending",
     "fulfillmentStatus": "Unfulfilled",
     "deliveryMethod": "Inside Dhaka",
-    "archived": false,
+    "archived": true,
     "activityLog": [
+      {
+        "id": "act-1798881772114-b8q5",
+        "timestamp": "2027-01-02T09:22:52.113Z",
+        "actor": "Studio Admin",
+        "message": "Order archived",
+        "tone": "neutral"
+      },
       {
         "id": "created-GS-A3UDL",
         "timestamp": "2027-01-02T09:20:00.899Z",
