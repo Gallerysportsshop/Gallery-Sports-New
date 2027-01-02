@@ -1,4 +1,68 @@
 import type { CustomerOrderRecord } from './orderStatusCore.ts';
 
 // Live customer orders database synced automatically from the server (when GITHUB_TOKEN & GITHUB_REPO are set).
-export const ORDERS_DB: CustomerOrderRecord[] = [];
+export const ORDERS_DB: CustomerOrderRecord[] = [
+  {
+    "orderId": "GS-TCSME",
+    "customerName": "TEST ORDER - Shoikot",
+    "email": "gallerysportsshop@gmail.com",
+    "phone": "01753557125",
+    "address": "Merul Badda, Dhaka 1212",
+    "area": "Middle Badda",
+    "zone": "Badda",
+    "city": "Dhaka",
+    "pathaoCityId": 1,
+    "pathaoZoneId": 30,
+    "pathaoAreaId": 17094,
+    "paymentMethod": "cod",
+    "items": [
+      {
+        "key": "custom-product-1796910142624__Special Edition",
+        "productId": "custom-product-1796910142624",
+        "name": "Naruto Shippuden UNO Card Game (Collector Edition)",
+        "category": "outdoor",
+        "variant": "Special Edition",
+        "price": 200,
+        "image": "",
+        "quantity": 1
+      }
+    ],
+    "subtotal": 200,
+    "shipping": 60,
+    "shippingSource": "pathao-api",
+    "shippingWeightKg": 0.5,
+    "total": 260,
+    "placedAt": "Jan 2, 2027",
+    "status": "Order Placed",
+    "stageDates": {
+      "Order Placed": "Jan 2 Saturday",
+      "Order Processing": "Jan 2 Saturday",
+      "In Transit": "Jan 3 Sunday",
+      "Out For Delivery": "Jan 3 Sunday",
+      "Delivered": "Jan 4 Monday"
+    },
+    "estimatedDelivery": "Jan 4 Monday",
+    "updatedAt": "2027-01-02T09:18:41.200Z",
+    "channel": "Online Store",
+    "paymentStatus": "Pending",
+    "fulfillmentStatus": "Unfulfilled",
+    "deliveryMethod": "Pathao Express",
+    "notes": "TEST ORDER - DO NOT DISPATCH",
+    "clientRequestId": "chk_804478dda4b746e198220092154c5bfa",
+    "activityLog": [
+      {
+        "id": "created-GS-TCSME",
+        "timestamp": "2027-01-02T09:18:38.184Z",
+        "actor": "Online Store",
+        "message": "Order #GS-TCSME created for TEST ORDER - Shoikot.",
+        "tone": "neutral"
+      }
+    ],
+    "loyaltyPointsEarned": 2,
+    "loyaltyPointsRedeemed": 0,
+    "loyaltyDiscount": 0,
+    "loyaltyEarnStatus": "pending",
+    "loyaltyRedeemStatus": "none",
+    "loyaltyBalanceAfterOrder": 0
+  }
+];
