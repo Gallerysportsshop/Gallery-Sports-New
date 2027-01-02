@@ -3,6 +3,61 @@ import type { CustomerOrderRecord } from './orderStatusCore.ts';
 // Live customer orders database synced automatically from the server (when GITHUB_TOKEN & GITHUB_REPO are set).
 export const ORDERS_DB: CustomerOrderRecord[] = [
   {
+    "orderId": "GS-A3UDL",
+    "customerName": "TEST ORDER - Shoikot",
+    "email": "gallerysportsshop@gmail.com",
+    "phone": "01753557125",
+    "address": "Merul Badda, Dhaka 1212 - TEST DO NOT DISPATCH",
+    "city": "Dhaka",
+    "paymentMethod": "cod",
+    "items": [
+      {
+        "key": "custom-product-1796910142624__Special Edition",
+        "productId": "custom-product-1796910142624",
+        "name": "Naruto Shippuden UNO Card Game (Collector Edition)",
+        "category": "outdoor",
+        "variant": "Special Edition",
+        "price": 200,
+        "image": "",
+        "quantity": 1
+      }
+    ],
+    "subtotal": 200,
+    "shipping": 80,
+    "total": 280,
+    "placedAt": "Jan 2, 2027",
+    "status": "Order Placed",
+    "stageDates": {
+      "Order Placed": "Jan 2 Saturday",
+      "Order Processing": "Jan 2 Saturday",
+      "In Transit": "Jan 3 Sunday",
+      "Out For Delivery": "Jan 3 Sunday",
+      "Delivered": "Jan 4 Monday"
+    },
+    "estimatedDelivery": "Jan 4 Monday",
+    "updatedAt": "2027-01-02T09:20:01.702Z",
+    "channel": "WhatsApp",
+    "paymentStatus": "Pending",
+    "fulfillmentStatus": "Unfulfilled",
+    "deliveryMethod": "Inside Dhaka",
+    "archived": false,
+    "activityLog": [
+      {
+        "id": "created-GS-A3UDL",
+        "timestamp": "2027-01-02T09:20:00.899Z",
+        "actor": "WhatsApp",
+        "message": "Order #GS-A3UDL created for TEST ORDER - Shoikot.",
+        "tone": "neutral"
+      }
+    ],
+    "loyaltyPointsEarned": 2,
+    "loyaltyPointsRedeemed": 0,
+    "loyaltyDiscount": 0,
+    "loyaltyEarnStatus": "pending",
+    "loyaltyRedeemStatus": "none",
+    "loyaltyBalanceAfterOrder": 0
+  },
+  {
     "orderId": "GS-TCSME",
     "customerName": "TEST ORDER - Shoikot",
     "email": "gallerysportsshop@gmail.com",
